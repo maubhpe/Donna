@@ -47,7 +47,13 @@ const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
   },
 ];
 
-export function LegalAssistant() {
+export function LegalAssistant({
+  resumeConvoId = "",
+  resumeMatterId = "",
+}: {
+  resumeConvoId?: string;
+  resumeMatterId?: string;
+} = {}) {
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
   const [matterId, setMatterId] = useState("");
@@ -101,7 +107,10 @@ export function LegalAssistant() {
     if (cos?.model_name) setModel(cos.model_name);
 
     const listed = await api<{ matters: MatterRow[] }>("/matters");
-    let matter = (listed.matters || []).find((m) => m.title === "Legal Assistant") || listed.matters?.[0];
+    let matter =
+      (resumeMatterId && (listed.matters || []).find((m) => m.id === resumeMatterId)) ||
+      (listed.matters || []).find((m) => m.title === "Legal Assistant") ||
+      listed.matters?.[0];
     if (!matter) {
       const created = await api<{ matter: { id: string; title: string } }>("/matters", {
         method: "POST",
@@ -112,16 +121,27 @@ export function LegalAssistant() {
     setMatterId(matter.id);
     touchRecent(matter.id);
 
-    const convos = await api<{ conversations: { id: string; model_name?: string }[] }>(
-      `/matters/${matter.id}/conversations`,
-    );
-    const latest = (convos.conversations || []).at(-1);
-    if (latest) {
-      setConvoId(latest.id);
-      if (latest.model_name) setModel(latest.model_name);
-      const hist = await api<{ messages: Msg[]; model_name?: string }>(`/conversations/${latest.id}/messages`);
+    if (resumeConvoId) {
+      setConvoId(resumeConvoId);
+      const hist = await api<{ messages: Msg[]; model_name?: string }>(
+        `/conversations/${resumeConvoId}/messages`,
+      );
       setMessages(hist.messages || []);
       if (hist.model_name) setModel(hist.model_name);
+    } else {
+      const convos = await api<{ conversations: { id: string; model_name?: string }[] }>(
+        `/matters/${matter.id}/conversations`,
+      );
+      const latest = (convos.conversations || []).at(-1);
+      if (latest) {
+        setConvoId(latest.id);
+        if (latest.model_name) setModel(latest.model_name);
+        const hist = await api<{ messages: Msg[]; model_name?: string }>(
+          `/conversations/${latest.id}/messages`,
+        );
+        setMessages(hist.messages || []);
+        if (hist.model_name) setModel(hist.model_name);
+      }
     }
 
     const wf = await api<{ workflows: WorkflowRow[] }>("/workflows").catch(() => ({ workflows: [] as WorkflowRow[] }));
@@ -129,7 +149,7 @@ export function LegalAssistant() {
     setWorkflows(enabled);
 
     setReady(true);
-  }, []);
+  }, [resumeConvoId, resumeMatterId]);
 
   useEffect(() => {
     boot().catch((err) => setError(err instanceof Error ? err.message : "load failed"));

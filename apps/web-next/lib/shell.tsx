@@ -34,6 +34,7 @@ export function AppShell({ me }: Props) {
   const sp = useSearchParams();
   const pane = parsePane(sp.get("pane"));
   const matterId = sp.get("matter") || "";
+  const convoId = sp.get("convo") || "";
   const query = sp.get("q") || "";
   const admin = isAdmin(me);
   const [matters, setMatters] = useState<MatterRow[]>([]);
@@ -67,14 +68,15 @@ export function AppShell({ me }: Props) {
   }, [pane, loadMatters]);
 
   const go = useCallback(
-    (next: Pane, extra?: { matter?: string; q?: string }) => {
+    (next: Pane, extra?: { matter?: string; q?: string; convo?: string }) => {
       const target = migratePane(next);
       const p = new URLSearchParams();
       if (target !== "home") p.set("pane", target);
-      const mid = extra?.matter ?? (target === "matter" ? matterId : "");
-      if (mid) p.set("matter", mid);
+      if (extra?.matter) p.set("matter", extra.matter);
+      else if (target === "matter" && matterId) p.set("matter", matterId);
       const q = extra?.q ?? (target === "matters" ? query : "");
       if (q) p.set("q", q);
+      if (extra?.convo) p.set("convo", extra.convo);
       const qs = p.toString();
       router.replace(qs ? `/?${qs}` : "/");
     },
@@ -241,6 +243,7 @@ export function AppShell({ me }: Props) {
           <RightPane
             pane={pane}
             matterId={matterId}
+            convoId={convoId}
             query={query}
             admin={admin}
             displayName={me.display_name}
@@ -249,6 +252,7 @@ export function AppShell({ me }: Props) {
             onMatters={setMatters}
             onOpenMatter={openMatter}
             onQuery={(q) => go("matters", { q })}
+            onContinueConvo={(matter, convo) => go("home", { matter, convo })}
             onGo={go}
           />
         </div>
