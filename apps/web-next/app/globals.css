@@ -316,3 +316,60 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+
+/* Admin collapsed cards (providers / storage / knowledge) */
+.admin-cards-pane { max-width: 40rem; display: flex; flex-direction: column; gap: 0.85rem; }
+.admin-cards-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.admin-cards-toolbar .provider-lead { margin: 0; }
+.admin-card-list { display: flex; flex-direction: column; gap: 0.65rem; }
+.admin-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.admin-card-open { border-color: var(--muted); }
+.admin-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+}
+.admin-card-titleblock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.admin-card-name {
+  font-weight: 600;
+  font-size: 0.98rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-card-status {
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0 1rem 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+}
+.admin-card-body .field input,
+.admin-card-body .field select { text-align: left; }

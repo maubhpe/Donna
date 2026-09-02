@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { Pencil } from "./icons";
 
 const KEY_MASK = "••••••••";
 
@@ -95,22 +96,46 @@ function vectorPayload(draft: VectorDraft) {
   };
 }
 
+function s3Status(row: S3Row): string {
+  const host = row.endpoint || "no endpoint";
+  const bucket = row.bucket || "no bucket";
+  return `${host} · ${bucket}`;
+}
+
+function vectorStatus(row: VectorRow): string {
+  const host = row.url || "no url";
+  const coll = row.collection || "no collection";
+  return `${host} · ${coll}`;
+}
+
+const emptyS3Draft = (): S3Draft => ({
+  name: "default",
+  endpoint: DEFAULT_S3_URL,
+  region: "us-east-1",
+  bucket: "donna",
+  access_key: "",
+  secret_key: "",
+  secure: false,
+  prefix: "vault",
+});
+
+const emptyVectorDraft = (): VectorDraft => ({
+  name: "default",
+  driver: "qdrant",
+  url: DEFAULT_VECTOR_URL,
+  collection: "donna_chunks",
+  api_key: "",
+});
+
 export function StoragePane() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [row, setRow] = useState<S3Row | null>(null);
-  const [draft, setDraft] = useState<S3Draft>({
-    name: "default",
-    endpoint: DEFAULT_S3_URL,
-    region: "us-east-1",
-    bucket: "donna",
-    access_key: "",
-    secret_key: "",
-    secure: false,
-    prefix: "vault",
-  });
+  const [draft, setDraft] = useState<S3Draft>(emptyS3Draft);
   const [edit, setEdit] = useState<S3Draft | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   async function reload() {
     const r = await api<{ s3: S3Row | null }>("/admin/s3");
@@ -129,6 +154,7 @@ export function StoragePane() {
       });
     } else {
       setEdit(null);
+      setExpanded(false);
     }
   }
 
@@ -136,15 +162,15 @@ export function StoragePane() {
     reload().catch((err) => setError(err instanceof Error ? err.message : "load failed"));
   }, []);
 
-  async function testStorage() {
-    if (!draft.endpoint.trim()) return;
+  async function testStorage(target: S3Draft) {
+    if (!target.endpoint.trim()) return;
     setError("");
     setNote("");
     setPending(true);
     try {
       const r = await api("/admin/s3/test", {
         method: "POST",
-        body: JSON.stringify(s3Payload(draft)),
+        body: JSON.stringify(s3Payload(target)),
       });
       const result = testNote(r);
       if (result.ok) setNote(result.text);
@@ -167,6 +193,8 @@ export function StoragePane() {
         body: JSON.stringify(s3Payload(draft)),
       });
       setNote("Storage saved");
+      setCreating(false);
+      setExpanded(true);
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "add failed");
@@ -194,124 +222,175 @@ export function StoragePane() {
     }
   }
 
+  function openCreate() {
+    setCreating(true);
+    setExpanded(false);
+    setDraft(emptyS3Draft());
+    setError("");
+    setNote("");
+  }
+
   const urlReady = Boolean(draft.endpoint.trim());
 
   return (
-    <div className="provider-split">
-      <section className="provider-col">
-        <p className="provider-lead">Configure your local object store here</p>
-        <label className="field">
-          Name
-          <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          URL
-          <input value={draft.endpoint} onChange={(e) => setDraft({ ...draft, endpoint: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Bucket
-          <input value={draft.bucket} onChange={(e) => setDraft({ ...draft, bucket: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Region
-          <input value={draft.region} onChange={(e) => setDraft({ ...draft, region: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Prefix
-          <input value={draft.prefix} onChange={(e) => setDraft({ ...draft, prefix: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Access key
-          <input value={draft.access_key} onChange={(e) => setDraft({ ...draft, access_key: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Secret key
-          <input value={draft.secret_key} onChange={(e) => setDraft({ ...draft, secret_key: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Secure
-          <select
-            value={draft.secure ? "true" : "false"}
-            onChange={(e) => setDraft({ ...draft, secure: e.target.value === "true" })}
-          >
-            <option value="false">false</option>
-            <option value="true">true</option>
-          </select>
-        </label>
-        <div className="row">
-          <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testStorage()}>
-            Test
-          </button>
-          <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addStorage()}>
-            Add
-          </button>
-        </div>
-        <Err text={error} />
-        {note ? <p className="muted">{note}</p> : null}
-      </section>
-      <section className="provider-col">
-        <h2 className="provider-lead">Configured Storage</h2>
-        {!row || !edit ? (
-          <p className="muted">None yet</p>
-        ) : (
-          <article className="provider-card">
-            <p className="provider-num">1</p>
+    <div className="admin-cards-pane">
+      <div className="admin-cards-toolbar">
+        <p className="provider-lead">Configure local object store</p>
+        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
+          New
+        </button>
+      </div>
+      <Err text={error} />
+      {note ? <p className="muted">{note}</p> : null}
+
+      {creating ? (
+        <article className="admin-card admin-card-open">
+          <div className="admin-card-head">
+            <div className="admin-card-titleblock">
+              <span className="admin-card-name">New storage</span>
+              <span className="admin-card-status">Test uses fail-closed allowlist</span>
+            </div>
+            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+              Cancel
+            </button>
+          </div>
+          <div className="admin-card-body">
             <label className="field">
               Name
-              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoComplete="off" />
+              <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               URL
-              <input value={edit.endpoint} onChange={(e) => setEdit({ ...edit, endpoint: e.target.value })} autoComplete="off" />
+              <input value={draft.endpoint} onChange={(e) => setDraft({ ...draft, endpoint: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Bucket
-              <input value={edit.bucket} onChange={(e) => setEdit({ ...edit, bucket: e.target.value })} autoComplete="off" />
+              <input value={draft.bucket} onChange={(e) => setDraft({ ...draft, bucket: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Region
-              <input value={edit.region} onChange={(e) => setEdit({ ...edit, region: e.target.value })} autoComplete="off" />
+              <input value={draft.region} onChange={(e) => setDraft({ ...draft, region: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Prefix
-              <input value={edit.prefix} onChange={(e) => setEdit({ ...edit, prefix: e.target.value })} autoComplete="off" />
+              <input value={draft.prefix} onChange={(e) => setDraft({ ...draft, prefix: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Access key
-              <input
-                type="password"
-                value={edit.access_key}
-                onChange={(e) => setEdit({ ...edit, access_key: e.target.value })}
-                autoComplete="off"
-              />
+              <input value={draft.access_key} onChange={(e) => setDraft({ ...draft, access_key: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Secret key
-              <input
-                type="password"
-                value={edit.secret_key}
-                onChange={(e) => setEdit({ ...edit, secret_key: e.target.value })}
-                autoComplete="off"
-              />
+              <input value={draft.secret_key} onChange={(e) => setDraft({ ...draft, secret_key: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Secure
               <select
-                value={edit.secure ? "true" : "false"}
-                onChange={(e) => setEdit({ ...edit, secure: e.target.value === "true" })}
+                value={draft.secure ? "true" : "false"}
+                onChange={(e) => setDraft({ ...draft, secure: e.target.value === "true" })}
               >
                 <option value="false">false</option>
                 <option value="true">true</option>
               </select>
             </label>
             <div className="row">
-              <button className="btn" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void modifyStorage()}>
-                Modify
+              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testStorage(draft)}>
+                Test
+              </button>
+              <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addStorage()}>
+                Add
               </button>
             </div>
+          </div>
+        </article>
+      ) : null}
+
+      {!row || !edit ? (
+        !creating ? <p className="muted">None yet — use New to configure storage.</p> : null
+      ) : (
+        <div className="admin-card-list">
+          <article className={`admin-card${expanded ? " admin-card-open" : ""}`}>
+            <div className="admin-card-head">
+              <div className="admin-card-titleblock">
+                <span className="admin-card-name">{row.name || "Storage"}</span>
+                <span className="admin-card-status">{s3Status(row)}</span>
+              </div>
+              <button
+                className="icon-btn"
+                type="button"
+                aria-label={expanded ? "Collapse editor" : "Edit storage"}
+                aria-expanded={expanded}
+                onClick={() => {
+                  setExpanded((v) => !v);
+                  setCreating(false);
+                }}
+              >
+                <Pencil />
+              </button>
+            </div>
+            {expanded ? (
+              <div className="admin-card-body">
+                <label className="field">
+                  Name
+                  <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  URL
+                  <input value={edit.endpoint} onChange={(e) => setEdit({ ...edit, endpoint: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  Bucket
+                  <input value={edit.bucket} onChange={(e) => setEdit({ ...edit, bucket: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  Region
+                  <input value={edit.region} onChange={(e) => setEdit({ ...edit, region: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  Prefix
+                  <input value={edit.prefix} onChange={(e) => setEdit({ ...edit, prefix: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  Access key
+                  <input
+                    type="password"
+                    value={edit.access_key}
+                    onChange={(e) => setEdit({ ...edit, access_key: e.target.value })}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="field">
+                  Secret key
+                  <input
+                    type="password"
+                    value={edit.secret_key}
+                    onChange={(e) => setEdit({ ...edit, secret_key: e.target.value })}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="field">
+                  Secure
+                  <select
+                    value={edit.secure ? "true" : "false"}
+                    onChange={(e) => setEdit({ ...edit, secure: e.target.value === "true" })}
+                  >
+                    <option value="false">false</option>
+                    <option value="true">true</option>
+                  </select>
+                </label>
+                <div className="row">
+                  <button className="btn" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void testStorage(edit)}>
+                    Test
+                  </button>
+                  <button className="btn" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void modifyStorage()}>
+                    Modify
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </article>
-        )}
-      </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -321,14 +400,10 @@ export function KnowledgePane() {
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [row, setRow] = useState<VectorRow | null>(null);
-  const [draft, setDraft] = useState<VectorDraft>({
-    name: "default",
-    driver: "qdrant",
-    url: DEFAULT_VECTOR_URL,
-    collection: "donna_chunks",
-    api_key: "",
-  });
+  const [draft, setDraft] = useState<VectorDraft>(emptyVectorDraft);
   const [edit, setEdit] = useState<VectorDraft | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   async function reload() {
     const r = await api<{ vector: VectorRow | null }>("/admin/vector");
@@ -345,6 +420,7 @@ export function KnowledgePane() {
       });
     } else {
       setEdit(null);
+      setExpanded(false);
     }
   }
 
@@ -352,15 +428,15 @@ export function KnowledgePane() {
     reload().catch((err) => setError(err instanceof Error ? err.message : "load failed"));
   }, []);
 
-  async function testKnowledge() {
-    if (!draft.url.trim()) return;
+  async function testKnowledge(target: VectorDraft) {
+    if (!target.url.trim()) return;
     setError("");
     setNote("");
     setPending(true);
     try {
       const r = await api("/admin/vector/test", {
         method: "POST",
-        body: JSON.stringify(vectorPayload(draft)),
+        body: JSON.stringify(vectorPayload(target)),
       });
       const result = testNote(r);
       if (result.ok) setNote(result.text);
@@ -383,6 +459,8 @@ export function KnowledgePane() {
         body: JSON.stringify(vectorPayload(draft)),
       });
       setNote("Knowledge saved");
+      setCreating(false);
+      setExpanded(true);
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "add failed");
@@ -410,61 +488,50 @@ export function KnowledgePane() {
     }
   }
 
+  function openCreate() {
+    setCreating(true);
+    setExpanded(false);
+    setDraft(emptyVectorDraft());
+    setError("");
+    setNote("");
+  }
+
   const urlReady = Boolean(draft.url.trim());
 
   return (
-    <div className="provider-split">
-      <section className="provider-col">
-        <p className="provider-lead">Configure your local Qdrant here</p>
-        <label className="field">
-          Name
-          <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          URL
-          <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Collection
-          <input value={draft.collection} onChange={(e) => setDraft({ ...draft, collection: e.target.value })} autoComplete="off" />
-        </label>
-        <label className="field">
-          Driver
-          <input value="qdrant" readOnly disabled />
-        </label>
-        <label className="field">
-          API key
-          <input value={draft.api_key} onChange={(e) => setDraft({ ...draft, api_key: e.target.value })} autoComplete="off" />
-        </label>
-        <div className="row">
-          <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testKnowledge()}>
-            Test
-          </button>
-          <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addKnowledge()}>
-            Add
-          </button>
-        </div>
-        <Err text={error} />
-        {note ? <p className="muted">{note}</p> : null}
-      </section>
-      <section className="provider-col">
-        <h2 className="provider-lead">Configured Knowledge</h2>
-        {!row || !edit ? (
-          <p className="muted">None yet</p>
-        ) : (
-          <article className="provider-card">
-            <p className="provider-num">1</p>
+    <div className="admin-cards-pane">
+      <div className="admin-cards-toolbar">
+        <p className="provider-lead">Configure local Qdrant</p>
+        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
+          New
+        </button>
+      </div>
+      <Err text={error} />
+      {note ? <p className="muted">{note}</p> : null}
+
+      {creating ? (
+        <article className="admin-card admin-card-open">
+          <div className="admin-card-head">
+            <div className="admin-card-titleblock">
+              <span className="admin-card-name">New knowledge store</span>
+              <span className="admin-card-status">Test uses fail-closed allowlist</span>
+            </div>
+            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+              Cancel
+            </button>
+          </div>
+          <div className="admin-card-body">
             <label className="field">
               Name
-              <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoComplete="off" />
+              <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               URL
-              <input value={edit.url} onChange={(e) => setEdit({ ...edit, url: e.target.value })} autoComplete="off" />
+              <input value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Collection
-              <input value={edit.collection} onChange={(e) => setEdit({ ...edit, collection: e.target.value })} autoComplete="off" />
+              <input value={draft.collection} onChange={(e) => setDraft({ ...draft, collection: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
               Driver
@@ -472,21 +539,83 @@ export function KnowledgePane() {
             </label>
             <label className="field">
               API key
-              <input
-                type="password"
-                value={edit.api_key}
-                onChange={(e) => setEdit({ ...edit, api_key: e.target.value })}
-                autoComplete="off"
-              />
+              <input value={draft.api_key} onChange={(e) => setDraft({ ...draft, api_key: e.target.value })} autoComplete="off" />
             </label>
             <div className="row">
-              <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void modifyKnowledge()}>
-                Modify
+              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testKnowledge(draft)}>
+                Test
+              </button>
+              <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addKnowledge()}>
+                Add
               </button>
             </div>
+          </div>
+        </article>
+      ) : null}
+
+      {!row || !edit ? (
+        !creating ? <p className="muted">None yet — use New to configure knowledge.</p> : null
+      ) : (
+        <div className="admin-card-list">
+          <article className={`admin-card${expanded ? " admin-card-open" : ""}`}>
+            <div className="admin-card-head">
+              <div className="admin-card-titleblock">
+                <span className="admin-card-name">{row.name || "Knowledge"}</span>
+                <span className="admin-card-status">{vectorStatus(row)}</span>
+              </div>
+              <button
+                className="icon-btn"
+                type="button"
+                aria-label={expanded ? "Collapse editor" : "Edit knowledge"}
+                aria-expanded={expanded}
+                onClick={() => {
+                  setExpanded((v) => !v);
+                  setCreating(false);
+                }}
+              >
+                <Pencil />
+              </button>
+            </div>
+            {expanded ? (
+              <div className="admin-card-body">
+                <label className="field">
+                  Name
+                  <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  URL
+                  <input value={edit.url} onChange={(e) => setEdit({ ...edit, url: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  Collection
+                  <input value={edit.collection} onChange={(e) => setEdit({ ...edit, collection: e.target.value })} autoComplete="off" />
+                </label>
+                <label className="field">
+                  Driver
+                  <input value="qdrant" readOnly disabled />
+                </label>
+                <label className="field">
+                  API key
+                  <input
+                    type="password"
+                    value={edit.api_key}
+                    onChange={(e) => setEdit({ ...edit, api_key: e.target.value })}
+                    autoComplete="off"
+                  />
+                </label>
+                <div className="row">
+                  <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void testKnowledge(edit)}>
+                    Test
+                  </button>
+                  <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void modifyKnowledge()}>
+                    Modify
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </article>
-        )}
-      </section>
+        </div>
+      )}
     </div>
   );
 }
