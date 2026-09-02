@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { Pencil } from "./icons";
 
 const DEFAULT_URL = "http://localhost:11434/v1";
 const DEFAULT_KEY = "DUMMY_API_KEY";
@@ -40,6 +41,16 @@ function Err({ text }: { text: string }) {
   ) : null;
 }
 
+function providerStatus(p: ProviderRow, cos: AgentRow | null): string {
+  const bits: string[] = [];
+  if (p.enabled === false) bits.push("Disabled");
+  else bits.push("Enabled");
+  const n = (p.models || []).length;
+  bits.push(n ? `${n} model${n === 1 ? "" : "s"}` : "No models");
+  if (cos?.provider_id === p.id) bits.push("Legal Assistant");
+  return bits.join(" · ");
+}
+
 async function bindCos(providerId: string, modelName: string) {
   const listed = await api<{ agents: AgentRow[] }>("/agents");
   const cos = (listed.agents || []).find((a) => a.kind === "chief_of_staff");
@@ -72,6 +83,8 @@ export function ProvidersPane() {
   const [models, setModels] = useState<string[]>([]);
   const [model, setModel] = useState("");
   const [pending, setPending] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, { url: string; key: string; model: string }>>({});
 
   async function reload() {
@@ -147,13 +160,15 @@ export function ProvidersPane() {
         const disc = await api<{ models: string[] }>(`/admin/providers/${created.provider.id}/discover`);
         names = disc.models || names;
       } catch {
-        /* discover after save is best-effort */
+        /* discover after save is best-effort; fail-closed allowlist lives server-side */
       }
       const chosen = model || names[0] || "";
       if (chosen) await bindCos(created.provider.id, chosen);
       setModels(names);
       if (chosen) setModel(chosen);
       setNote("Provider added");
+      setCreating(false);
+      setExpandedId(created.provider.id);
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "add failed");
@@ -205,6 +220,7 @@ export function ProvidersPane() {
     try {
       await api(`/admin/providers/${id}`, { method: "DELETE" });
       setNote("Provider removed");
+      if (expandedId === id) setExpandedId(null);
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "remove failed");
@@ -213,102 +229,153 @@ export function ProvidersPane() {
     }
   }
 
+  function toggleExpand(id: string) {
+    setExpandedId((cur) => (cur === id ? null : id));
+    setCreating(false);
+  }
+
+  function openCreate() {
+    setCreating(true);
+    setExpandedId(null);
+    setError("");
+    setNote("");
+  }
+
   return (
-    <div className="provider-split">
-      <section className="provider-col">
-        <p className="provider-lead">Configure your local models here</p>
-        <label className="field">
-          URL
-          <input value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" />
-        </label>
-        <label className="field">
-          Key
-          <input value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
-        </label>
-        <label className="field">
-          Models
-          <select value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
-            {models.length ? (
-              models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))
-            ) : (
-              <option value="">No models</option>
-            )}
-          </select>
-        </label>
-        <div className="row">
-          <button className="btn" type="button" disabled={pending || !url.trim()} onClick={() => void testProvider()}>
-            Test Provider
-          </button>
-          <button className="btn primary" type="button" disabled={pending || !url.trim()} onClick={() => void addProvider()}>
-            Add Provider
-          </button>
-        </div>
-        <Err text={error} />
-        {note ? <p className="muted">{note}</p> : null}
-      </section>
-      <section className="provider-col">
-        <h2 className="provider-lead">Configured Models/Providers</h2>
-        {rows.length === 0 ? <p className="muted">None yet</p> : null}
-        {rows.map((p, i) => {
+    <div className="admin-cards-pane">
+      <div className="admin-cards-toolbar">
+        <p className="provider-lead">Configure local model providers</p>
+        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
+          New
+        </button>
+      </div>
+      <Err text={error} />
+      {note ? <p className="muted">{note}</p> : null}
+
+      {creating ? (
+        <article className="admin-card admin-card-open">
+          <div className="admin-card-head">
+            <div className="admin-card-titleblock">
+              <span className="admin-card-name">New provider</span>
+              <span className="admin-card-status">Test uses fail-closed allowlist</span>
+            </div>
+            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+              Cancel
+            </button>
+          </div>
+          <div className="admin-card-body">
+            <label className="field">
+              URL
+              <input value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" />
+            </label>
+            <label className="field">
+              Key
+              <input value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
+            </label>
+            <label className="field">
+              Models
+              <select value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
+                {models.length ? (
+                  models.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">No models</option>
+                )}
+              </select>
+            </label>
+            <div className="row">
+              <button className="btn" type="button" disabled={pending || !url.trim()} onClick={() => void testProvider()}>
+                Test Provider
+              </button>
+              <button className="btn primary" type="button" disabled={pending || !url.trim()} onClick={() => void addProvider()}>
+                Add Provider
+              </button>
+            </div>
+          </div>
+        </article>
+      ) : null}
+
+      {rows.length === 0 && !creating ? <p className="muted">None yet — use New to add a provider.</p> : null}
+
+      <div className="admin-card-list">
+        {rows.map((p) => {
+          const open = expandedId === p.id;
           const edit = edits[p.id] || { url: p.base_url, key: p.has_key ? KEY_MASK : "", model: "" };
           const options = Array.from(new Set([...(p.models || []).map((m) => m.name), edit.model].filter(Boolean)));
           return (
-            <article key={p.id} className="provider-card">
-              <p className="provider-num">{i + 1}</p>
-              <label className="field">
-                URL
-                <input
-                  value={edit.url}
-                  onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, url: e.target.value } }))}
-                  autoComplete="off"
-                />
-              </label>
-              <label className="field">
-                Key
-                <input
-                  type="password"
-                  value={edit.key}
-                  onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, key: e.target.value } }))}
-                  autoComplete="off"
-                />
-              </label>
-              <label className="field">
-                Model
-                <select
-                  value={edit.model}
-                  onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, model: e.target.value } }))}
-                  disabled={!options.length}
+            <article key={p.id} className={`admin-card${open ? " admin-card-open" : ""}`}>
+              <div className="admin-card-head">
+                <div className="admin-card-titleblock">
+                  <span className="admin-card-name">{p.name || "Provider"}</span>
+                  <span className="admin-card-status">{providerStatus(p, cos)}</span>
+                </div>
+                <button
+                  className="icon-btn"
+                  type="button"
+                  aria-label={open ? "Collapse editor" : "Edit provider"}
+                  aria-expanded={open}
+                  onClick={() => toggleExpand(p.id)}
                 >
-                  {options.length ? (
-                    options.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="">No models</option>
-                  )}
-                </select>
-              </label>
-              <div className="row">
-                <button className="btn" type="button" disabled={pending} onClick={() => void modifyProvider(p.id)}>
-                  Modify
-                </button>
-                <button className="btn" type="button" disabled={pending} onClick={() => void removeProvider(p.id)}>
-                  Remove
+                  <Pencil />
                 </button>
               </div>
-              {cos?.provider_id === p.id && cos.model_name ? (
-                <p className="faint">Legal Assistant uses this provider</p>
+              {open ? (
+                <div className="admin-card-body">
+                  <label className="field">
+                    URL
+                    <input
+                      value={edit.url}
+                      onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, url: e.target.value } }))}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="field">
+                    Key
+                    <input
+                      type="password"
+                      value={edit.key}
+                      onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, key: e.target.value } }))}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="field">
+                    Model
+                    <select
+                      value={edit.model}
+                      onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, model: e.target.value } }))}
+                      disabled={!options.length}
+                    >
+                      {options.length ? (
+                        options.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">No models</option>
+                      )}
+                    </select>
+                  </label>
+                  <div className="row">
+                    <button className="btn" type="button" disabled={pending} onClick={() => void modifyProvider(p.id)}>
+                      Modify
+                    </button>
+                    <button className="btn" type="button" disabled={pending} onClick={() => void removeProvider(p.id)}>
+                      Remove
+                    </button>
+                  </div>
+                  {cos?.provider_id === p.id && cos.model_name ? (
+                    <p className="faint">Legal Assistant uses this provider · {cos.model_name}</p>
+                  ) : null}
+                </div>
               ) : null}
             </article>
           );
         })}
-      </section>
+      </div>
     </div>
   );
 }

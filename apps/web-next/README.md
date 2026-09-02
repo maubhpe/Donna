@@ -68,3 +68,15 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - **New table** uses `POST /v1/matters/{matter_id}/review-tables` with default Extract / Risk schema.
 - **Run stub** → `POST /v1/review-tables/{id}/run`; **Export CSV** → `GET /v1/review-tables/{id}/export`.
 - Empty states when no matters / no tables / no rows; existing `/v1` only; no AGPL paste; vault upload still held.
+
+## Administration cards (phase 8)
+
+- **Model Providers**, **Storage**, and **Knowledge** panes: collapsed cards show name + light status; pencil expands the existing inline editor; **New** opens the create form.
+- Reuses `GET/POST/PATCH/DELETE /v1/admin/providers` (+ `/test`, `/{id}/discover`), `GET/PUT /v1/admin/s3` (+ `/test`), `GET/PUT /v1/admin/vector` (+ `/test`). Test/Discover remain fail-closed allowlist on the API.
+- Users/Groups left as-is (phase 10). Security egress Admin not changed this phase. No AGPL; vault upload still held.
+
+## Admin cards (phase 8)
+
+- Model Providers, Storage, and Knowledge panes use collapsed cards: name + light status, pencil expands the existing editor, New opens the create form.
+- Test (and Discover where used) stay on existing `/v1/admin/...` endpoints with fail-closed allowlist — no new sockets.
+- Users/Groups unchanged (phase 10).
