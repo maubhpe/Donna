@@ -17,6 +17,36 @@ type Msg = { id: string; role: string; content: string };
 
 type PlanStep = { id: string; worker_type?: string; instruction?: string; status?: string };
 
+type WorkflowRow = { id: string; name: string; enabled?: boolean };
+
+/** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
+const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
+  {
+    id: "cite_sources",
+    label: "Cite sources",
+    prompt:
+      "Using the cite_sources skill, attach vault quote locators (file and span) to the claims in the current matter context. Stay closed-tool; do not use web_search or fetch_url.",
+  },
+  {
+    id: "search_vault",
+    label: "Search vault",
+    prompt:
+      "Using the search_vault skill, search this matter's vault for material relevant to the question below and return locators for citation. Stay closed-tool; do not use web_search or fetch_url.\n\nQuestion: ",
+  },
+  {
+    id: "read_matter_files",
+    label: "Read matter files",
+    prompt:
+      "Using the read_matter_files skill, list and read the documents in this matter's data room, then summarize what is available for work. Stay closed-tool; do not use web_search or fetch_url.",
+  },
+  {
+    id: "write_deliverable",
+    label: "Write deliverable",
+    prompt:
+      "Using the write_deliverable skill, draft a matter deliverable into the local output folder from the vault and chat context. Stay closed-tool; do not use web_search, fetch_url, HTTP, Graph, or MCP.",
+  },
+];
+
 export function LegalAssistant() {
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -30,7 +60,13 @@ export function LegalAssistant() {
   const [runId, setRunId] = useState("");
   const [planSteps, setPlanSteps] = useState<PlanStep[]>([]);
   const [planStatus, setPlanStatus] = useState("");
+  const [workflows, setWorkflows] = useState<WorkflowRow[]>([]);
+  const [workflowId, setWorkflowId] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
@@ -87,6 +123,11 @@ export function LegalAssistant() {
       setMessages(hist.messages || []);
       if (hist.model_name) setModel(hist.model_name);
     }
+
+    const wf = await api<{ workflows: WorkflowRow[] }>("/workflows").catch(() => ({ workflows: [] as WorkflowRow[] }));
+    const enabled = (wf.workflows || []).filter((w) => w.enabled !== false);
+    setWorkflows(enabled);
+
     setReady(true);
   }, []);
 
@@ -162,12 +203,90 @@ export function LegalAssistant() {
     void send();
   }
 
+  function applyQuickAction(action: (typeof QUICK_ACTIONS)[number], sendNow: boolean) {
+    if (sendNow && !action.prompt.endsWith("Question: ")) {
+      void send({ text: action.prompt });
+      return;
+    }
+    setDraft(action.prompt);
+    requestAnimationFrame(() => {
+      const el = draftRef.current;
+      if (!el) return;
+      el.focus();
+      const len = action.prompt.length;
+      el.setSelectionRange(len, len);
+    });
+  }
+
+  function onPickWorkflow(id: string) {
+    setWorkflowId(id);
+    const wf = workflows.find((w) => w.id === id);
+    if (!wf) return;
+    const prompt = `Run the local workflow "${wf.name}" on this matter using only enabled closed-tool skills already available in Donna. Do not use web_search, fetch_url, HTTP, Graph, or MCP. Summarize each step and wait for approval if a plan is required.`;
+    setDraft(prompt);
+    requestAnimationFrame(() => draftRef.current?.focus());
+  }
+
+  async function onUploadSelected(fileList: FileList | null) {
+    if (!fileList?.length) return;
+    if (!matterId) {
+      setError("Matter is not ready for upload");
+      return;
+    }
+    setUploading(true);
+    setUploadNote("");
+    setError("");
+    const names: string[] = [];
+    try {
+      for (const file of Array.from(fileList)) {
+        const fd = new FormData();
+        fd.append("upload", file);
+        const res = await api<{ file: { id: string; filename: string; deduped?: boolean } }>(
+          `/matters/${matterId}/files`,
+          { method: "POST", body: fd },
+        );
+        names.push(res.file?.filename || file.name);
+      }
+      setUploadNote(
+        names.length === 1
+          ? `Uploaded ${names[0]} into this matter vault.`
+          : `Uploaded ${names.length} files into this matter vault.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
   const empty = messages.length === 0;
+  const canCompose = ready && !pending;
 
   return (
     <div className="chat">
       <div className="chat-thread">
-        {empty ? <p className="chat-prompt">What&apos;s the Matter?</p> : null}
+        {empty ? (
+          <div className="chat-empty">
+            <p className="chat-prompt">What&apos;s the Matter?</p>
+            <p className="chat-empty-hint muted">
+              Compose a question, attach files to this matter, or start from a local skill or workflow.
+            </p>
+            <div className="chat-quick" role="group" aria-label="Quick actions">
+              {QUICK_ACTIONS.map((action) => (
+                <button
+                  key={action.id}
+                  className="chat-chip"
+                  type="button"
+                  disabled={!canCompose}
+                  onClick={() => applyQuickAction(action, action.id !== "search_vault")}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {messages.map((m) => (
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
             <p>{m.content}</p>
@@ -195,6 +314,7 @@ export function LegalAssistant() {
             ) : null}
           </div>
         ) : null}
+        {uploadNote ? <p className="muted chat-upload-note">{uploadNote}</p> : null}
         {error ? (
           <p className="danger" role="alert">
             {error}
@@ -203,6 +323,21 @@ export function LegalAssistant() {
         <div ref={bottom} />
       </div>
       <form className="chat-composer" onSubmit={onSubmit}>
+        {!empty ? (
+          <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
+            {QUICK_ACTIONS.map((action) => (
+              <button
+                key={action.id}
+                className="chat-chip"
+                type="button"
+                disabled={!canCompose}
+                onClick={() => applyQuickAction(action, false)}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="chat-tools">
           <label className="field model-field">
             Model
@@ -214,17 +349,51 @@ export function LegalAssistant() {
               ))}
             </select>
           </label>
+          <label className="field workflow-field">
+            Workflow
+            <select
+              value={workflowId}
+              onChange={(e) => onPickWorkflow(e.target.value)}
+              disabled={!canCompose || workflows.length === 0}
+            >
+              <option value="">{workflows.length ? "Seed a workflow…" : "No workflows"}</option>
+              {workflows.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <textarea
+          ref={draftRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           rows={3}
           disabled={!ready || pending}
-          placeholder={ready ? "" : "Loading"}
+          placeholder={ready ? "Ask about this matter…" : "Loading"}
         />
-        <button className="btn primary" type="submit" disabled={!ready || pending || !draft.trim()}>
-          Send
-        </button>
+        <div className="chat-actions">
+          <input
+            ref={fileInput}
+            type="file"
+            className="sr-only"
+            multiple
+            disabled={!canCompose || uploading}
+            onChange={(e) => void onUploadSelected(e.target.files)}
+          />
+          <button
+            className="btn"
+            type="button"
+            disabled={!canCompose || uploading}
+            onClick={() => fileInput.current?.click()}
+          >
+            {uploading ? "Uploading…" : "Upload"}
+          </button>
+          <button className="btn primary" type="submit" disabled={!ready || pending || !draft.trim()}>
+            Send
+          </button>
+        </div>
       </form>
     </div>
   );

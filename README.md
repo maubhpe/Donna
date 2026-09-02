@@ -59,6 +59,8 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Left navigation (primary rail):** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins still see the Administration group. Agents and Skills remain reachable from the profile / Settings menu (not on the primary rail).
 
+**Legal Assistant home:** compose and plan-then-approve chat; upload files into the current Legal Assistant matter vault; pick an enabled workflow to seed the composer; four quick actions (Cite sources, Search vault, Read matter files, Write deliverable) that send closed-tool skill prompts — no web_search, fetch_url, or external upload.
+
 ## More docs
 
 - [Docker Compose install](docs/install-docker.md)
