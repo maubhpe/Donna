@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { LegalAssistant } from "./legal-assistant";
 import { AgentsPane } from "./agents";
+import { ReviewTablesPane } from "./review-tables";
 import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
@@ -108,7 +109,7 @@ export function RightPane(props: {
     case "workflows":
       return <WorkflowsPane matters={props.matters} />;
     case "review-tables":
-      return <Note>Placeholder</Note>;
+      return <ReviewTablesPane matters={props.matters} />;
     case "recent-matters":
       return <RecentMattersPane matters={props.matters} onOpen={props.onOpenMatter} />;
     case "assistant-history":

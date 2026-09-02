@@ -279,3 +279,40 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 }
 .workflow-run { max-width: 22rem; }
 .workflow-run .field select { text-align: left; }
+
+/* Review Tables */
+.review-tables-layout { min-height: 55vh; }
+.review-columns .matter-card-meta { display: inline; }
+.review-table-wrap {
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.review-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.review-grid th,
+.review-grid td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.review-grid th {
+  font-weight: 600;
+  background: var(--elevated);
+  position: sticky;
+  top: 0;
+}
+.review-grid tr:last-child td { border-bottom: 0; }
+.review-grid-source {
+  color: var(--muted);
+  white-space: nowrap;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

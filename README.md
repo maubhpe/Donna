@@ -69,6 +69,8 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Workflows:** list `/v1/workflows` (name, enabled, step count); open detail via `GET /v1/workflows/{id}`; run on a matter with `POST /v1/workflows/{id}/run` (existing endpoints only; fail closed when disabled or missing matter).
 
+**Review Tables:** matter-scoped list via `GET /v1/matters/{id}/review-tables`; open detail with `GET /v1/review-tables/{id}`; create with `POST …/review-tables` (default Extract/Risk schema); stub run `POST …/run`; CSV export `GET …/export`. Empty states for no matters / no tables / no rows — existing `/v1` only; no extraction rewrite.
+
 **Libraries:** browse matter vault files (selectable matter or all-matters firm list) via existing `/v1/matters/{id}/files`, with light preview/download through `/v1/files/{id}/content` and `/download`. Empty states when no files or object store unset; no general vault upload in this cut (upload remains in Legal Assistant).
 
 ## More docs
