@@ -100,3 +100,5 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - Admin-only shell against local `/v1/admin/usage/summary` (window week|month|quarter; optional user_id/group_id/model_name). No egress analytics; chart cards deferred to later cuts.
 
 Command Center (admin): Top Power Users and Active Users history from local `/v1/admin/usage/by-user` and `/v1/admin/usage/active-users` (display_name + ids; no email/prompt egress).
+
+Command Center (admin): Matters managed/resolved + Files per Matter from local /v1/admin/usage/matters-overview, /files-per-matter, /by-matter (titles/ids only; no vault bytes).
