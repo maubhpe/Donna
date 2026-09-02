@@ -71,7 +71,7 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Review Tables:** matter-scoped list via `GET /v1/matters/{id}/review-tables`; open detail with `GET /v1/review-tables/{id}`; create with `POST …/review-tables` (default Extract/Risk schema); stub run `POST …/run`; CSV export `GET …/export`. Empty states for no matters / no tables / no rows — existing `/v1` only; no extraction rewrite.
 
-**Administration cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + light status; pencil expands the existing editor; New opens the create form). Test/Discover stay on existing fail-closed allowlisted `/v1/admin/*` endpoints. Users/Groups unchanged this phase.
+**Administration cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + light status; pencil expands the existing editor; New opens the create form). Test/Discover stay on existing fail-closed allowlisted `/v1/admin/*` endpoints. **Users/Groups:** create/edit against `/v1/users`, `/v1/roles`, `/v1/groups` (default role Lawyer); Business Unit / AI Tokens shown as disabled TBD placeholders. Security egress Admin left fail-closed (no UI change).
 
 **Profile / password:** Profile pane shows email and editable display name (`PATCH /v1/auth/me`); Change password uses local auth only (`POST /v1/auth/password` with current + new). No OIDC/IdP. Agents and Skills stay reachable from the profile / Settings menu.
 

@@ -7,6 +7,7 @@ import { AgentsPane } from "./agents";
 import { ReviewTablesPane } from "./review-tables";
 import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
+import { UsersPane } from "./users";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 
@@ -1274,43 +1275,6 @@ function ListPane({
     </ul>
   );
 }
-
-function UsersPane() {
-  const [error, setError] = useState("");
-  const [users, setUsers] = useState<{ id: string; email: string; display_name: string; roles: string[] }[]>([]);
-  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
-  useEffect(() => {
-    Promise.all([
-      api<{ users: typeof users }>("/admin/users"),
-      api<{ groups: typeof groups }>("/admin/groups"),
-    ])
-      .then(([u, g]) => {
-        setUsers(u.users || []);
-        setGroups(g.groups || []);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "load failed"));
-  }, []);
-  if (error) return <Err text={error} />;
-  return (
-    <div className="stack">
-      <h2>Users</h2>
-      <ul className="plain-list">
-        {users.map((u) => (
-          <li key={u.id}>
-            {u.display_name || u.email} {u.roles?.join(", ")}
-          </li>
-        ))}
-      </ul>
-      <h2>Groups</h2>
-      <ul className="plain-list">
-        {groups.map((g) => (
-          <li key={g.id}>{g.name}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 
 function ProfilePane({
   displayName,
