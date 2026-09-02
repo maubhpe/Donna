@@ -67,6 +67,8 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Assistant History:** list past chat threads from `GET /v1/conversations` (filter + message preview); Continue opens Legal Assistant on that matter/conversation. Existing `/v1` only.
 
+**Workflows:** list `/v1/workflows` (name, enabled, step count); open detail via `GET /v1/workflows/{id}`; run on a matter with `POST /v1/workflows/{id}/run` (existing endpoints only; fail closed when disabled or missing matter).
+
 **Libraries:** browse matter vault files (selectable matter or all-matters firm list) via existing `/v1/matters/{id}/files`, with light preview/download through `/v1/files/{id}/content` and `/download`. Empty states when no files or object store unset; no general vault upload in this cut (upload remains in Legal Assistant).
 
 ## More docs
