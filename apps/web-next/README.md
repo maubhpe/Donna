@@ -74,3 +74,9 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - **Model Providers**, **Storage**, and **Knowledge** panes: collapsed cards show name + light status; pencil expands the existing inline editor; **New** opens the create form.
 - Reuses `GET/POST/PATCH/DELETE /v1/admin/providers` (+ `/test`, `/{id}/discover`), `GET/PUT /v1/admin/s3` (+ `/test`), `GET/PUT /v1/admin/vector` (+ `/test`). Test/Discover remain fail-closed allowlist on the API.
 - Users/Groups left as-is (phase 10). Security egress Admin not changed this phase. No AGPL; vault upload still held.
+
+## Profile / password (phase 9)
+
+- Profile pane: editable display name via `PATCH /v1/auth/me`.
+- Change password via `POST /v1/auth/password` (current + new); local auth only; other sessions cleared.
+- Agents / Skills / Settings shortcuts remain on the profile surface. No OIDC/IdP.

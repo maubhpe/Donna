@@ -153,12 +153,11 @@ export function RightPane(props: {
       return <UsersPane />;
     case "profile":
       return (
-        <dl className="kv">
-          <dt>Name</dt>
-          <dd>{props.displayName || props.email}</dd>
-          <dt>Email</dt>
-          <dd>{props.email}</dd>
-        </dl>
+        <ProfilePane
+          displayName={props.displayName}
+          email={props.email}
+          onGo={props.onGo}
+        />
       );
     case "privacy":
       return <Note>Placeholder</Note>;
@@ -1306,6 +1305,162 @@ function UsersPane() {
           <li key={g.id}>{g.name}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+
+function ProfilePane({
+  displayName,
+  email,
+  onGo,
+}: {
+  displayName: string;
+  email: string;
+  onGo?: (pane: Pane) => void;
+}) {
+  const [name, setName] = useState(displayName || "");
+  const [nameNote, setNameNote] = useState("");
+  const [nameError, setNameError] = useState("");
+  const [namePending, setNamePending] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwNote, setPwNote] = useState("");
+  const [pwError, setPwError] = useState("");
+  const [pwPending, setPwPending] = useState(false);
+
+  useEffect(() => {
+    setName(displayName || "");
+  }, [displayName]);
+
+  async function saveName(e: FormEvent) {
+    e.preventDefault();
+    setNameError("");
+    setNameNote("");
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setNameError("Display name required");
+      return;
+    }
+    setNamePending(true);
+    try {
+      await api<{ user: { display_name: string } }>("/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify({ display_name: trimmed }),
+      });
+      setNameNote("Display name updated");
+    } catch (err) {
+      setNameError(err instanceof Error ? err.message : "update failed");
+    } finally {
+      setNamePending(false);
+    }
+  }
+
+  async function changePassword(e: FormEvent) {
+    e.preventDefault();
+    setPwError("");
+    setPwNote("");
+    if (newPassword.length < 8) {
+      setPwError("New password must be at least 8 characters");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("New password and confirmation do not match");
+      return;
+    }
+    setPwPending(true);
+    try {
+      await api("/auth/password", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+      setPwNote("Password changed. Sign in again on other devices.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : "password change failed");
+    } finally {
+      setPwPending(false);
+    }
+  }
+
+  return (
+    <div className="stack profile-pane">
+      <dl className="kv">
+        <dt>Email</dt>
+        <dd>{email}</dd>
+      </dl>
+      <form className="stack profile-block" onSubmit={(e) => void saveName(e)}>
+        <h2 className="workflows-section-title">Display name</h2>
+        <label className="field">
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" />
+        </label>
+        <Err text={nameError} />
+        {nameNote ? <p className="muted">{nameNote}</p> : null}
+        <button className="btn primary" type="submit" disabled={namePending}>
+          Save name
+        </button>
+      </form>
+      <form className="stack profile-block" onSubmit={(e) => void changePassword(e)}>
+        <h2 className="workflows-section-title">Change password</h2>
+        <p className="muted">Local account only — no identity provider.</p>
+        <label className="field">
+          Current password
+          <input
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        </label>
+        <label className="field">
+          New password
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+        </label>
+        <label className="field">
+          Confirm new password
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+        </label>
+        <Err text={pwError} />
+        {pwNote ? <p className="muted">{pwNote}</p> : null}
+        <button className="btn primary" type="submit" disabled={pwPending}>
+          Change password
+        </button>
+      </form>
+      {onGo ? (
+        <div className="row">
+          <button className="btn" type="button" onClick={() => onGo("agents")}>
+            Agents
+          </button>
+          <button className="btn" type="button" onClick={() => onGo("skills")}>
+            Skills
+          </button>
+          <button className="btn" type="button" onClick={() => onGo("settings")}>
+            Settings
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
