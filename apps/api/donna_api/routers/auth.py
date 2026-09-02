@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -213,10 +213,15 @@ def patch_me(
 @router.post("/password")
 def change_password(
     body: PasswordChangeIn,
+    request: Request,
     actor: Actor = Depends(get_actor),
     db: Session = Depends(get_db),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    """Change local password. Requires current password. No IdP/OIDC."""
+    """Change local password. Requires current password. No IdP/OIDC.
+
+    Revokes other Session rows for this user; keeps the current cookie session.
+    """
     user = actor.user
     if not user.password_hash:
         raise HTTPException(
@@ -230,6 +235,12 @@ def change_password(
     if len(body.new_password) < 8:
         raise HTTPException(status_code=400, detail="new password must be at least 8 characters")
     user.password_hash = hash_password(body.new_password)
+    other = db.query(Sess).filter(Sess.user_id == user.id)
+    cookie = request.cookies.get(cookie_name(config))
+    if cookie:
+        keep = hash_token(cookie)
+        other = other.filter(Sess.token_hash != keep)
+    other.delete(synchronize_session=False)
     audit(db, actor.id, actor.org_id, "auth.password_change", "user", actor.id)
     db.commit()
     return {"ok": True}
