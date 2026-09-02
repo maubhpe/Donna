@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
+from donna_api.usage import estimate_tokens, record_usage, resolve_group_id
 from donna_api.db import get_db, session_factory
 from donna_api.deps import Actor, get_actor, settings_dep
 from donna_api.models import (
@@ -596,6 +597,7 @@ def chat_stream(
         for ev in stored_events:
             yield _sse(ev)
         parts: list[str] = []
+        usage_out: dict = {}
         db3 = session_factory()()
         try:
             cos_row = db3.get(Agent, stored_cos_id)
@@ -613,6 +615,7 @@ def chat_stream(
                         plan=stored_plan,
                         notes=stored_notes,
                         history=stored_history,
+                        usage_out=usage_out,
                     ):
                         parts.append(token)
                         yield _sse({"type": "token", "text": token})
@@ -631,6 +634,14 @@ def chat_stream(
         finally:
             db3.close()
         text = "".join(parts)
+        prompt_tokens = int(usage_out.get("prompt_tokens") or 0)
+        completion_tokens = int(usage_out.get("completion_tokens") or 0)
+        tokens_estimated = bool(usage_out.get("estimated", True))
+        if prompt_tokens == 0 and completion_tokens == 0:
+            hist_parts = [str(m.get("content") or "") for m in stored_history]
+            prompt_tokens = estimate_tokens(user_text, *hist_parts)
+            completion_tokens = estimate_tokens(text)
+            tokens_estimated = True
         db2 = session_factory()()
         try:
             assistant = Message(conversation_id=convo_id, role="assistant", content=text)
@@ -646,6 +657,21 @@ def chat_stream(
             if c:
                 c.model_name = display_model
             audit(db2, actor.id, actor.org_id, "chat.turn", "conversation", convo_id)
+            record_usage(
+                db2,
+                org_id=actor.org_id,
+                user_id=actor.id,
+                group_id=resolve_group_id(db2, actor.id),
+                business_unit_id=None,
+                matter_id=matter_pk,
+                conversation_id=convo_id,
+                agent_run_id=chat_run_id,
+                model_name=display_model,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                event_type="chat.turn",
+                tokens_estimated=tokens_estimated,
+            )
             db2.commit()
         finally:
             db2.close()
