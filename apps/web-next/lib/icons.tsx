@@ -98,3 +98,27 @@ export function User(p: P) {
     </svg>
   );
 }
+export function Chat(p: P) {
+  return (
+    <svg {...s} className={p.className} aria-hidden>
+      <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H11l-4 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5z" />
+    </svg>
+  );
+}
+export function Library(p: P) {
+  return (
+    <svg {...s} className={p.className} aria-hidden>
+      <path d="M4 5h3v14H4zM9 5h3v14H9zM14 6.5l5-1.5v14l-5 1.5z" />
+    </svg>
+  );
+}
+export function Workflow(p: P) {
+  return (
+    <svg {...s} className={p.className} aria-hidden>
+      <rect x="3" y="4" width="6" height="6" rx="1" />
+      <rect x="15" y="14" width="6" height="6" rx="1" />
+      <path d="M9 7h4a3 3 0 0 1 3 3v4" />
+      <path d="m14 12 2 2 2-2" />
+    </svg>
+  );
+}
