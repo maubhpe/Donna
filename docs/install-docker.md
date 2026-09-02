@@ -1,0 +1,48 @@
+# Install with Docker Compose
+
+**Default:** build from source with `deploy/compose.yml`.
+
+**Optional, non-default:** `deploy/compose.pull.yml` uses already-loaded
+`donna-web`, `donna-api`, and `donna-worker` images. It is not the default
+installer path.
+
+## Bind split
+
+- Host publish: `APP__BIND` from `app.bind`, default `127.0.0.1`.
+- In-container overlay: `DONNA_CONTAINER_BIND=0.0.0.0` so the process
+  accepts Docker-network traffic. That is not the native default.
+
+## Build from source (default)
+
+```bash
+./deploy/install-docker.sh
+```
+
+Or without the installer, after copying the example into the sibling runtime dir:
+
+mkdir -p ../donna-run/config
+cp -n config/donna.yaml.example ../donna-run/config/donna.yaml
+python3 deploy/seed_secrets.py --config ../donna-run/config/donna.yaml
+python3 deploy/render_env.py --config ../donna-run/config/donna.yaml --out ../donna-run/config/compose.env
+export DONNA_CONFIG_FILE="$PWD/../donna-run/config/donna.yaml"
+docker compose -f deploy/compose.yml --env-file ../donna-run/config/compose.env config
+docker compose -f deploy/compose.yml --env-file ../donna-run/config/compose.env up --build -d
+
+The first `up --build` may pull public base images and PyPI unless those
+layers already exist locally. Mirror them first for an air-gapped host. Do
+not clone GitHub at build time.
+
+## Optional pull file
+
+```bash
+./deploy/install-docker.sh --pull
+```
+
+This does not build. Load the three application images into the local engine
+first.
+
+## Validate Compose
+
+```bash
+docker compose -f deploy/compose.yml config
+```

@@ -1,0 +1,167 @@
+"""Closed-tool sandbox. No network. Documents read-only; outputs writable."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+from sqlalchemy.orm import Session
+
+from donna_api.citations import emit_cite
+from donna_api.models import Chunk, File, Output, Skill
+from donna_api.retrieve import hybrid_retrieve
+from donna_harness.policy import FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
+
+
+def enabled_slugs(db: Session) -> set[str]:
+    return {s.slug for s in db.query(Skill).filter(Skill.enabled.is_(True)).all()}
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    data: dict = field(default_factory=dict)
+    error: str = ""
+
+
+class Sandbox:
+    def __init__(self, db: Session, config: dict, matter_id: str, actor_id: str = ""):
+        self.db = db
+        self.config = config
+        self.matter_id = matter_id
+        self.actor_id = actor_id
+        self.citations: list[dict] = []
+        self._slugs = enabled_slugs(db)
+
+    def invoke(self, name: str, **kwargs) -> ToolResult:
+        try:
+            if name in FORBIDDEN_TOOLS:
+                raise ToolDenied(
+                    f"{name} is disabled: sandbox is network-off; Graph, MCP, and generic HTTP stay off"
+                )
+            tool = assert_closed_tool(name, self._slugs)
+        except ToolDenied as exc:
+            return ToolResult(ok=False, error=str(exc))
+        fn = getattr(self, tool)
+        return fn(**kwargs)
+
+    def list_files(self, **_kwargs) -> ToolResult:
+        files = (
+            self.db.query(File)
+            .filter(File.matter_id == self.matter_id, File.deleted_at.is_(None))
+            .all()
+        )
+        return ToolResult(
+            ok=True,
+            data={
+                "files": [
+                    {"id": f.id, "filename": f.filename, "byte_size": f.byte_size, "mime": f.mime}
+                    for f in files
+                ]
+            },
+        )
+
+    def read_file(self, file_id: str = "", **_kwargs) -> ToolResult:
+        f = self.db.get(File, file_id)
+        if f is None or f.matter_id != self.matter_id or f.deleted_at is not None:
+            return ToolResult(ok=False, error="file not found")
+        chunks = (
+            self.db.query(Chunk)
+            .filter(Chunk.file_id == f.id)
+            .order_by(Chunk.ordinal, Chunk.locator)
+            .all()
+        )
+        text = "\n\n".join(c.text for c in chunks) if chunks else ""
+        return ToolResult(
+            ok=True,
+            data={"file_id": f.id, "filename": f.filename, "locator": chunks[0].locator if chunks else "", "text": text[:20000]},
+        )
+
+    def vault_search(self, query: str = "", k: int = 8, **_kwargs) -> ToolResult:
+        hits = hybrid_retrieve(self.db, self.config, self.matter_id, query, k=k)
+        self.citations.extend(hits)
+        return ToolResult(ok=True, data={"hits": hits})
+
+    def grep_files(self, pattern: str = "", k: int = 20, **_kwargs) -> ToolResult:
+        try:
+            rx = re.compile(pattern, re.I)
+        except re.error:
+            rx = re.compile(re.escape(pattern), re.I)
+        chunks = (
+            self.db.query(Chunk)
+            .join(File, File.id == Chunk.file_id)
+            .filter(Chunk.matter_id == self.matter_id, File.deleted_at.is_(None))
+            .all()
+        )
+        hits = []
+        for ch in chunks:
+            if rx.search(ch.text or ""):
+                f = self.db.get(File, ch.file_id)
+                snippet = (ch.text or "")[:400]
+                hits.append(
+                    {
+                        "chunk_id": ch.id,
+                        "file_id": ch.file_id,
+                        "filename": f.filename if f else "",
+                        "locator": ch.locator,
+                        "ordinal": ch.ordinal or 0,
+                        "quote": snippet,
+                        "snippet": snippet,
+                        "start": getattr(ch, "char_start", None),
+                        "end": getattr(ch, "char_end", None),
+                        "source": "grep",
+                    }
+                )
+                if len(hits) >= k:
+                    break
+        self.citations.extend(hits)
+        return ToolResult(ok=True, data={"hits": hits})
+
+    def cite(
+        self,
+        filename: str = "",
+        locator: str = "",
+        quote: str = "",
+        file_id: str = "",
+        chunk_id: str = "",
+        ordinal=None,
+        start=None,
+        end=None,
+        **_kwargs,
+    ) -> ToolResult:
+        item = emit_cite(
+            self.db,
+            matter_id=self.matter_id,
+            file_id=file_id or "",
+            chunk_id=chunk_id or "",
+            filename=filename,
+            locator=locator,
+            quote=quote,
+            ordinal=None if ordinal in (None, "") else int(ordinal),
+            start=start,
+            end=end,
+        )
+        self.citations.append(item)
+        return ToolResult(ok=True, data=item)
+
+    def write_output(self, filename: str = "deliverable.md", content: str = "", mime: str = "text/markdown", **_kwargs) -> ToolResult:
+        rec = Output(
+            matter_id=self.matter_id,
+            filename=filename or "deliverable.md",
+            mime=mime,
+            text_body=content or "",
+            byte_size=len((content or "").encode("utf-8")),
+            created_by=self.actor_id,
+        )
+        self.db.add(rec)
+        self.db.flush()
+        return ToolResult(ok=True, data={"id": rec.id, "filename": rec.filename, "byte_size": rec.byte_size})
+
+    def edit_output(self, output_id: str = "", content: str = "", **_kwargs) -> ToolResult:
+        rec = self.db.get(Output, output_id)
+        if rec is None or rec.matter_id != self.matter_id:
+            return ToolResult(ok=False, error="output not found")
+        rec.text_body = content
+        rec.byte_size = len((content or "").encode("utf-8"))
+        return ToolResult(ok=True, data={"id": rec.id, "filename": rec.filename})

@@ -1,0 +1,38 @@
+{{- $vs := .Values.pcai.virtualService | default dict }}
+{{- $endpoint := $vs.endpoint | default .Values.pcai.istio.host }}
+{{- $gateway := $vs.istioGateway | default .Values.pcai.istio.gateway }}
+{{- $enabled := or .Values.pcai.istio.enabled $endpoint }}
+{{- if $enabled }}
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: {{ include "donna.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "donna.labels" . | nindent 4 }}
+spec:
+  hosts:
+    - {{ required "pcai.virtualService.endpoint or pcai.istio.host is required" $endpoint | quote }}
+  gateways:
+    - {{ required "pcai.virtualService.istioGateway or pcai.istio.gateway is required" $gateway | quote }}
+  http:
+    - match:
+        - uri:
+            prefix: /api
+        - uri:
+            prefix: /health
+        - uri:
+            prefix: /ready
+        - uri:
+            prefix: /office
+      route:
+        - destination:
+            host: {{ printf "%s-api.%s.svc.cluster.local" (include "donna.fullname" .) .Release.Namespace }}
+            port:
+              number: {{ .Values.app.api_port }}
+    - route:
+        - destination:
+            host: {{ printf "%s-web.%s.svc.cluster.local" (include "donna.fullname" .) .Release.Namespace }}
+            port:
+              number: {{ .Values.app.web_port }}
+{{- end }}

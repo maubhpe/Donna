@@ -1,0 +1,1 @@
+# packages/connectors\n\nGraph, MCP, generic HTTP, web_search, and fetch_url stay off through P3.\nThis package ships policy only (`donna_connectors.policy`): enable is refused.\nNo Graph/MCP/HTTP client modules (no egress).\n

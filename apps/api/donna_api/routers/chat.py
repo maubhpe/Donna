@@ -1,0 +1,666 @@
+from __future__ import annotations
+
+import json
+import re
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from donna_api.audit import audit
+from donna_api.db import get_db, session_factory
+from donna_api.deps import Actor, get_actor, settings_dep
+from donna_api.models import (
+    Agent,
+    AgentRun,
+    Citation,
+    Conversation,
+    File,
+    Message,
+    Output,
+    Provider,
+)
+from donna_api.orchestrate import (
+    PlanDenied,
+    approve_plan,
+    persist_plan,
+    plan_from_request,
+    plan_from_run,
+    plan_view,
+    reject_plan,
+    synthesize,
+    tasks_for_run,
+)
+from donna_api.citations import citation_row_values, emit_cite, pin_from_citation
+from donna_api.retrieve import hybrid_retrieve
+from donna_api.routers.matters import _can_edit, _get_matter
+from donna_api.security import decrypt_secret
+from donna_api.tools import ToolDenied, assert_tool_allowed
+from donna_shared.egress import EgressDenied
+from donna_shared.inference import InferenceNotConfigured
+
+router = APIRouter(tags=["chat"])
+
+
+class PlanStepIn(BaseModel):
+    worker_type: str
+    instruction: str = ""
+    tools: list[str] = []
+
+
+class ChatIn(BaseModel):
+    text: str
+    conversation_id: str | None = None
+    assign: list[str] = []
+    action: str = ""
+    run_id: str | None = None
+    run: bool = False
+    step_ids: list[str] = []
+    steps: list[PlanStepIn] = []
+
+
+class PlanIn(BaseModel):
+    text: str = ""
+    conversation_id: str | None = None
+    assign: list[str] = []
+    steps: list[PlanStepIn] = []
+    run: bool = False
+
+
+class ApproveIn(BaseModel):
+    step_ids: list[str] = []
+    run: bool = False
+
+
+class RejectIn(BaseModel):
+    reason: str = ""
+
+
+class RetrieveIn(BaseModel):
+    query: str
+    k: int = 8
+
+
+class ToolIn(BaseModel):
+    name: str
+    matter_id: str | None = None
+    query: str = ""
+    file_id: str | None = None
+    pattern: str = ""
+    filename: str = ""
+    content: str = ""
+    output_id: str | None = None
+    locator: str = ""
+    quote: str = ""
+    chunk_id: str | None = None
+    ordinal: int | None = None
+    start: int | None = None
+    end: int | None = None
+
+
+def _inf(config: dict) -> dict:
+    return config.get("inference") or {}
+
+
+def _cos(db: Session, org_id: str) -> Agent:
+    agent = (
+        db.query(Agent)
+        .filter(Agent.org_id == org_id, Agent.kind == "chief_of_staff", Agent.enabled.is_(True))
+        .first()
+    )
+    if agent is None:
+        raise HTTPException(status_code=500, detail="Chief of Staff is not configured")
+    return agent
+
+
+def _provider_pair(db: Session, config: dict, agent: Agent) -> tuple[str, str, str, str, str, str]:
+    inf = _inf(config)
+    base = str(inf.get("base_url") or "")
+    key = str(inf.get("api_key") or "")
+    model = agent.model_name or str(inf.get("chat_model") or inf.get("model") or "")
+    fb_base = fb_key = fb_model = ""
+    if agent.provider_id:
+        p = db.get(Provider, agent.provider_id)
+        if p and p.enabled:
+            base = p.base_url or base
+            key = decrypt_secret(p.api_key_enc, config) or key
+    if agent.fallback_provider_id:
+        fp = db.get(Provider, agent.fallback_provider_id)
+        if fp and fp.enabled:
+            fb_base = fp.base_url
+            fb_key = decrypt_secret(fp.api_key_enc, config)
+            fb_model = agent.fallback_model_name
+    return base, key, model, fb_base, fb_key, fb_model
+
+
+def _grep(db: Session, matter_id: str, pattern: str) -> list[dict]:
+    files = db.query(File).filter(File.matter_id == matter_id, File.deleted_at.is_(None)).all()
+    try:
+        rx = re.compile(pattern, re.I)
+    except re.error:
+        rx = re.compile(re.escape(pattern), re.I)
+    from donna_api.models import Chunk
+
+    hits = []
+    ids = [f.id for f in files]
+    if not ids:
+        return []
+    chunks = db.query(Chunk).filter(Chunk.file_id.in_(ids)).all()
+    for ch in chunks:
+        if rx.search(ch.text or ""):
+            f = db.get(File, ch.file_id)
+            snippet = (ch.text or "")[:400]
+            hits.append(
+                {
+                    "file_id": ch.file_id,
+                    "chunk_id": ch.id,
+                    "filename": f.filename if f else "",
+                    "locator": ch.locator,
+                    "ordinal": ch.ordinal or 0,
+                    "quote": snippet,
+                    "snippet": snippet,
+                    "start": getattr(ch, "char_start", None),
+                    "end": getattr(ch, "char_end", None),
+                }
+            )
+            if len(hits) >= 20:
+                break
+    return hits
+
+
+def _raise_plan(exc: Exception) -> None:
+    if isinstance(exc, PlanDenied):
+        raise HTTPException(status_code=int(exc.status_code or 403), detail=str(exc)) from exc
+    if isinstance(exc, ToolDenied):
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    raise exc
+
+
+def _step_dicts(steps: list[PlanStepIn]) -> list[dict]:
+    return [
+        {"worker_type": s.worker_type, "instruction": s.instruction, "tools": list(s.tools or [])}
+        for s in steps
+    ]
+
+
+def _latest_plan(db: Session, matter_id: str, conversation_id: str | None = None) -> AgentRun | None:
+    q = db.query(AgentRun).filter(AgentRun.matter_id == matter_id, AgentRun.kind == "plan")
+    if conversation_id:
+        q = q.filter(AgentRun.conversation_id == conversation_id)
+    return q.order_by(AgentRun.created_at.desc()).first()
+
+
+def _require_plan_run(db: Session, actor: Actor, run_id: str) -> AgentRun:
+    run = db.get(AgentRun, run_id)
+    if run is None or run.kind != "plan":
+        raise HTTPException(status_code=404, detail="plan not found")
+    _get_matter(db, actor, run.matter_id)
+    return run
+
+
+@router.post("/tools/invoke")
+def invoke_closed_tool(
+    body: ToolIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    try:
+        name = assert_tool_allowed(body.name)
+    except ToolDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if not body.matter_id:
+        raise HTTPException(status_code=400, detail="matter_id required")
+    matter = _get_matter(db, actor, body.matter_id)
+    if name == "vault_search":
+        hits = hybrid_retrieve(db, config, matter.id, body.query or "", 8)
+        return {"tool": name, "hits": hits, "mode": "hybrid" if hits and hits[0].get("source") == "hybrid" else "fts"}
+    if name == "list_files":
+        files = db.query(File).filter(File.matter_id == matter.id, File.deleted_at.is_(None)).all()
+        return {"tool": name, "files": [{"id": f.id, "filename": f.filename} for f in files]}
+    if name == "read_file":
+        if not body.file_id:
+            raise HTTPException(status_code=400, detail="file_id required")
+        f = db.get(File, body.file_id)
+        if f is None or f.matter_id != matter.id or f.deleted_at is not None:
+            raise HTTPException(status_code=404, detail="file not found")
+        from donna_api.models import Chunk
+
+        chunks = db.query(Chunk).filter(Chunk.file_id == f.id).all()
+        return {"tool": name, "filename": f.filename, "content": "\n".join(c.text for c in chunks[:12])}
+    if name == "grep_files":
+        return {"tool": name, "hits": _grep(db, matter.id, body.pattern or body.query)}
+    if name in {"write_output", "edit_output"}:
+        if not _can_edit(db, actor, matter):
+            raise HTTPException(status_code=403, detail="cannot write outputs")
+        if name == "edit_output" and body.output_id:
+            row = db.get(Output, body.output_id)
+            if row is None or row.matter_id != matter.id:
+                raise HTTPException(status_code=404, detail="output not found")
+            row.filename = body.filename or row.filename
+            db.commit()
+            return {"tool": name, "output": {"id": row.id, "filename": row.filename}}
+        row = Output(matter_id=matter.id, filename=body.filename or "output.txt", mime="text/plain")
+        db.add(row)
+        db.commit()
+        return {"tool": name, "output": {"id": row.id, "filename": row.filename}}
+    if name == "cite":
+        pin = emit_cite(
+            db,
+            matter_id=matter.id,
+            file_id=body.file_id or "",
+            chunk_id=body.chunk_id or "",
+            filename=body.filename,
+            locator=body.locator,
+            quote=body.quote or body.query,
+            ordinal=body.ordinal,
+            start=body.start,
+            end=body.end,
+        )
+        return {"tool": name, "ok": True, "pin": pin, **pin}
+    raise HTTPException(status_code=400, detail="unknown closed tool")
+
+
+@router.post("/matters/{matter_id}/retrieve")
+def retrieve(
+    matter_id: str,
+    body: RetrieveIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    _get_matter(db, actor, matter_id)
+    hits = hybrid_retrieve(db, config, matter_id, body.query, body.k)
+    mode = "hybrid" if any(h.get("source") == "hybrid" for h in hits) else "fts"
+    return {"hits": hits, "mode": mode}
+
+
+@router.get("/conversations")
+def search_conversations(
+    q: str = "",
+    matter_id: str | None = None,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    from donna_api.routers.matters import _visible_ids
+
+    visible = _visible_ids(db, actor)
+    if not visible:
+        return {"conversations": [], "q": q}
+    query = db.query(Conversation).filter(Conversation.matter_id.in_(visible))
+    if matter_id:
+        _get_matter(db, actor, matter_id)
+        query = query.filter(Conversation.matter_id == matter_id)
+    needle = (q or "").strip().lower()
+    rows = query.order_by(Conversation.created_at.desc()).all()
+    out = []
+    for c in rows:
+        if needle:
+            blob = (c.title or "").lower()
+            msgs = db.query(Message).filter(Message.conversation_id == c.id).all()
+            blob += " " + " ".join((m.content or "").lower() for m in msgs)
+            if needle not in blob:
+                continue
+        out.append(
+            {
+                "id": c.id,
+                "matter_id": c.matter_id,
+                "title": c.title,
+                "model_name": c.model_name,
+                "created_at": c.created_at.isoformat() if c.created_at else "",
+            }
+        )
+    return {"conversations": out, "q": q}
+
+
+@router.get("/matters/{matter_id}/conversations")
+def list_convos(matter_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+    _get_matter(db, actor, matter_id)
+    rows = db.query(Conversation).filter(Conversation.matter_id == matter_id).all()
+    return {"conversations": [{"id": c.id, "title": c.title, "model_name": c.model_name} for c in rows]}
+
+
+@router.get("/conversations/{conversation_id}/messages")
+def list_messages(conversation_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+    convo = db.get(Conversation, conversation_id)
+    if convo is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    _get_matter(db, actor, convo.matter_id)
+    msgs = db.query(Message).filter(Message.conversation_id == convo.id).order_by(Message.created_at).all()
+    out = []
+    for m in msgs:
+        cites = db.query(Citation).filter(Citation.message_id == m.id).all()
+        out.append(
+            {
+                "id": m.id,
+                "role": m.role,
+                "content": m.content,
+                "citations": [pin_from_citation(c) for c in cites],
+            }
+        )
+    return {"messages": out, "model_name": convo.model_name}
+
+
+def _ensure_convo(db: Session, matter, actor: Actor, body_convo_id: str | None, title: str, agent_id: str, model: str):
+    if body_convo_id:
+        convo = db.get(Conversation, body_convo_id)
+        if convo is None or convo.matter_id != matter.id:
+            raise HTTPException(status_code=404, detail="conversation not found")
+        return convo
+    convo = Conversation(
+        matter_id=matter.id,
+        user_id=actor.id,
+        title=(title[:60] or "Thread"),
+        agent_id=agent_id,
+        model_name=model or "unconfigured",
+    )
+    db.add(convo)
+    db.flush()
+    return convo
+
+
+@router.post("/matters/{matter_id}/plan")
+def create_plan(
+    matter_id: str,
+    body: PlanIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    matter = _get_matter(db, actor, matter_id)
+    if not actor.has("reviewer"):
+        raise HTTPException(status_code=403, detail="viewers cannot plan")
+    cos = _cos(db, actor.org_id)
+    _, _, model, _, _, _ = _provider_pair(db, config, cos)
+    convo = None
+    if body.conversation_id or body.text:
+        convo = _ensure_convo(
+            db, matter, actor, body.conversation_id, body.text or "Plan", cos.id, model or "unconfigured"
+        )
+    try:
+        plan = plan_from_request(
+            db,
+            actor.org_id,
+            body.text,
+            config,
+            assign=body.assign,
+            steps=_step_dicts(body.steps) if body.steps else None,
+        )
+        run, _tasks = persist_plan(
+            db,
+            matter_id=matter.id,
+            org_id=actor.org_id,
+            actor_id=actor.id,
+            conversation_id=convo.id if convo else None,
+            agent_id=cos.id,
+            query=body.text,
+            plan=plan,
+        )
+        view = plan_view(run, _tasks)
+        if body.run:
+            view = approve_plan(db, config, run, actor, run_now=True)
+    except (PlanDenied, ToolDenied) as exc:
+        _raise_plan(exc)
+    audit(db, actor.id, actor.org_id, "plan.create", "agent_run", run.id)
+    db.commit()
+    return view
+
+
+@router.get("/matters/{matter_id}/plans")
+def list_plans(matter_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+    _get_matter(db, actor, matter_id)
+    runs = (
+        db.query(AgentRun)
+        .filter(AgentRun.matter_id == matter_id, AgentRun.kind == "plan")
+        .order_by(AgentRun.created_at.desc())
+        .all()
+    )
+    return {"plans": [plan_view(r, tasks_for_run(db, r)) for r in runs]}
+
+
+@router.get("/runs/{run_id}")
+def get_plan_run(run_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+    run = _require_plan_run(db, actor, run_id)
+    return plan_view(run, tasks_for_run(db, run))
+
+
+@router.post("/runs/{run_id}/approve")
+def approve_plan_run(
+    run_id: str,
+    body: ApproveIn | None = None,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    if not actor.has("reviewer"):
+        raise HTTPException(status_code=403, detail="viewers cannot approve")
+    run = _require_plan_run(db, actor, run_id)
+    body = body or ApproveIn()
+    try:
+        view = approve_plan(
+            db,
+            config,
+            run,
+            actor,
+            step_ids=list(body.step_ids or []),
+            run_now=bool(body.run),
+        )
+    except (PlanDenied, ToolDenied) as exc:
+        _raise_plan(exc)
+    audit(db, actor.id, actor.org_id, "plan.approve", "agent_run", run.id)
+    db.commit()
+    return view
+
+
+@router.post("/runs/{run_id}/reject")
+def reject_plan_run(
+    run_id: str,
+    body: RejectIn | None = None,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    if not actor.has("reviewer"):
+        raise HTTPException(status_code=403, detail="viewers cannot reject")
+    run = _require_plan_run(db, actor, run_id)
+    body = body or RejectIn()
+    try:
+        view = reject_plan(db, run, reason=body.reason)
+    except PlanDenied as exc:
+        _raise_plan(exc)
+    audit(db, actor.id, actor.org_id, "plan.reject", "agent_run", run.id)
+    db.commit()
+    return view
+
+
+@router.post("/matters/{matter_id}/chat")
+def chat_stream(
+    matter_id: str,
+    body: ChatIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+):
+    matter = _get_matter(db, actor, matter_id)
+    if not actor.has("reviewer"):
+        raise HTTPException(status_code=403, detail="viewers cannot chat")
+    cos = _cos(db, actor.org_id)
+    base, key, model, fb_base, fb_key, fb_model = _provider_pair(db, config, cos)
+    display_model = model or "unconfigured"
+    convo = _ensure_convo(db, matter, actor, body.conversation_id, body.text or "Thread", cos.id, display_model)
+    user_msg = Message(conversation_id=convo.id, role="user", content=body.text)
+    db.add(user_msg)
+    chat_run = AgentRun(
+        matter_id=matter.id,
+        conversation_id=convo.id,
+        agent_id=cos.id,
+        status="running",
+        summary="Chief of Staff turn",
+        kind="chat",
+    )
+    db.add(chat_run)
+    db.flush()
+
+    action = (body.action or "").strip().lower()
+    plan_run: AgentRun | None = None
+    plan_obj = None
+    notes: list[dict] = []
+    events: list[dict] = []
+    try:
+        if action in {"approve", "reject"}:
+            plan_run = db.get(AgentRun, body.run_id) if body.run_id else _latest_plan(db, matter.id, convo.id)
+            if plan_run is None or plan_run.kind != "plan" or plan_run.matter_id != matter.id:
+                raise HTTPException(status_code=404, detail="plan not found")
+            if action == "reject":
+                reject_plan(db, plan_run, reason=body.text or "")
+                audit(db, actor.id, actor.org_id, "plan.reject", "agent_run", plan_run.id)
+            else:
+                view = approve_plan(
+                    db,
+                    config,
+                    plan_run,
+                    actor,
+                    step_ids=list(body.step_ids or []),
+                    run_now=bool(body.run),
+                )
+                notes = view.get("notes") or []
+                events = view.get("events") or []
+                audit(db, actor.id, actor.org_id, "plan.approve", "agent_run", plan_run.id)
+            plan_obj = plan_from_run(plan_run, tasks_for_run(db, plan_run))
+        else:
+            plan_obj = plan_from_request(
+                db,
+                actor.org_id,
+                body.text,
+                config,
+                assign=body.assign,
+                steps=_step_dicts(body.steps) if body.steps else None,
+            )
+            plan_run, _tasks = persist_plan(
+                db,
+                matter_id=matter.id,
+                org_id=actor.org_id,
+                actor_id=actor.id,
+                conversation_id=convo.id,
+                agent_id=cos.id,
+                query=body.text,
+                plan=plan_obj,
+            )
+            if body.run:
+                view = approve_plan(db, config, plan_run, actor, run_now=True)
+                notes = view.get("notes") or []
+                events = view.get("events") or []
+            audit(db, actor.id, actor.org_id, "plan.create", "agent_run", plan_run.id)
+    except HTTPException:
+        raise
+    except (PlanDenied, ToolDenied) as exc:
+        _raise_plan(exc)
+
+    hits = hybrid_retrieve(db, config, matter.id, body.text, 6)
+    prior = (
+        db.query(Message)
+        .filter(Message.conversation_id == convo.id)
+        .order_by(Message.created_at)
+        .all()
+    )
+    history = [{"role": m.role, "content": m.content} for m in prior if m.role in {"user", "assistant"}]
+    db.commit()
+
+    convo_id = convo.id
+    chat_run_id = chat_run.id
+    plan_run_id = plan_run.id if plan_run is not None else ""
+    plan_view_payload = plan_view(plan_run, tasks_for_run(db, plan_run)) if plan_run is not None else {}
+    matter_pk = matter.id
+    user_text = body.text
+    stored_events = list(events)
+    stored_notes = list(notes)
+    stored_plan = plan_obj
+    stored_hits = hits
+    stored_history = history
+    stored_cos_id = cos.id
+
+    def gen():
+        yield _sse(
+            {
+                "type": "meta",
+                "conversation_id": convo_id,
+                "model": display_model,
+                "agent": "Chief of Staff",
+                "run_id": plan_run_id,
+            }
+        )
+        if plan_view_payload:
+            yield _sse({"type": "plan", **plan_view_payload})
+        if stored_hits:
+            yield _sse({"type": "citations", "citations": stored_hits})
+        for ev in stored_events:
+            yield _sse(ev)
+        parts: list[str] = []
+        db3 = session_factory()()
+        try:
+            cos_row = db3.get(Agent, stored_cos_id)
+            if cos_row is None:
+                text = "Chief of Staff is not configured"
+                parts.append(text)
+                yield _sse({"type": "error", "error": text})
+            else:
+                try:
+                    for token in synthesize(
+                        db3,
+                        config,
+                        cos=cos_row,
+                        query=user_text,
+                        plan=stored_plan,
+                        notes=stored_notes,
+                        history=stored_history,
+                    ):
+                        parts.append(token)
+                        yield _sse({"type": "token", "text": token})
+                except InferenceNotConfigured as exc:
+                    msg = str(exc)
+                    parts.append(msg)
+                    yield _sse({"type": "error", "error": msg})
+                except EgressDenied as exc:
+                    msg = str(exc)
+                    parts.append(msg)
+                    yield _sse({"type": "error", "error": msg})
+                except Exception as exc:
+                    msg = f"model call failed: {exc}"
+                    parts.append(msg)
+                    yield _sse({"type": "error", "error": msg})
+        finally:
+            db3.close()
+        text = "".join(parts)
+        db2 = session_factory()()
+        try:
+            assistant = Message(conversation_id=convo_id, role="assistant", content=text)
+            db2.add(assistant)
+            db2.flush()
+            if stored_hits:
+                for h in stored_hits:
+                    db2.add(Citation(message_id=assistant.id, **citation_row_values(h)))
+            r = db2.get(AgentRun, chat_run_id)
+            if r:
+                r.status = "completed"
+            c = db2.get(Conversation, convo_id)
+            if c:
+                c.model_name = display_model
+            audit(db2, actor.id, actor.org_id, "chat.turn", "conversation", convo_id)
+            db2.commit()
+        finally:
+            db2.close()
+        yield _sse(
+            {
+                "type": "done",
+                "conversation_id": convo_id,
+                "model": display_model,
+                "run_id": plan_run_id,
+                "status": (plan_view_payload.get("run") or {}).get("status") or "",
+            }
+        )
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}\n\n"

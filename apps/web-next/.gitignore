@@ -1,0 +1,6 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+npm_audit*.report
+npm_fund.out

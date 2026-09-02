@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Donna</title>
+  <link rel="stylesheet" href="taskpane.css" />
+</head>
+<body>
+  <header>
+    <span class="wordmark">Donna</span>
+    <span class="badge">Private</span>
+  </header>
+  <main>
+    <p class="faint" id="origin-line">API origin is loaded from local config. This add-in never calls Graph or Microsoft 365 cloud APIs.</p>
+    <p class="danger" id="error" hidden></p>
+    <section id="login">
+      <label>Email <input id="email" type="email" autocomplete="username" /></label>
+      <label>Password <input id="password" type="password" autocomplete="current-password" /></label>
+      <button class="primary" id="signin" type="button">Sign in to local Donna</button>
+    </section>
+    <section id="workspace" hidden>
+      <label>Matter
+        <select id="matters"></select>
+      </label>
+      <label>Output
+        <select id="outputs"></select>
+      </label>
+      <label>Thread
+        <select id="threads"></select>
+      </label>
+      <div class="row">
+        <button class="primary" id="insert-output" type="button">Insert output</button>
+        <button id="insert-cite" type="button">Insert citations</button>
+        <button id="insert-message" type="button">Insert last answer</button>
+      </div>
+      <div class="paper" id="preview">Select a matter. Insert uses Donna /v1 then the Word host.</div>
+      <p class="faint">Citation pins (file_id, ordinal, start/end) from /v1/office/cite and /v1/files/{id}/span</p>
+      <div class="paper" id="pins">No citation pins.</div>
+      <p class="faint" id="model-line"></p>
+      <button id="signout" type="button">Sign out</button>
+    </section>
+  </main>
+  <script src="office-local.js"></script>
+  <script src="taskpane.js"></script>
+</body>
+</html>

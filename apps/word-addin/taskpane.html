@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <!-- Donna API origin: same-origin, or app.public_url from donna.yaml after render. -->
+  <meta name="donna-public-url" content="{{app.public_url}}"/>
+  <title>Donna</title>
+  <link rel="stylesheet" href="taskpane.css"/>
+</head>
+<body>
+  <header>
+    <div class="mark" aria-hidden="true">D</div>
+    <div>
+      <p class="kicker">Private</p>
+      <h1>Donna</h1>
+    </div>
+  </header>
+  <main>
+    <p class="lede">This task pane talks only to the Donna API (same-origin or <code>app.public_url</code>). Microsoft Graph and arbitrary URLs are off.</p>
+    <button type="button" id="ping">Ping Donna /health</button>
+    <pre id="out" class="paper" aria-live="polite">Not checked yet.</pre>
+  </main>
+  <script src="taskpane.js"></script>
+</body>
+</html>

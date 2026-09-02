@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Donna Word add-in scaffold (P3). Not required for web v1.
+  URLs are placeholders from config/donna.yaml — no hardcoded hosts.
+  Substitute {{app.public_url}} (and related) with apps/word-addin/render_manifest.py.
+  This add-in talks only to the Donna API (same-origin or config public_url).
+  No Microsoft Graph. No public model vendor hosts.
+-->
+<OfficeApp
+  xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+  xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+  xsi:type="TaskPaneApp">
+
+  <Id>a3f1c8e2-4b7d-4e19-9f06-7c2d1b8a4e31</Id>
+  <Version>0.3.0.0</Version>
+  <ProviderName>Donna</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Donna"/>
+  <Description DefaultValue="Donna legal work platform. Task pane talks only to the Donna API."/>
+  <IconUrl DefaultValue="{{app.public_url}}/word-addin/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="{{app.public_url}}/word-addin/assets/icon-64.png"/>
+  <SupportUrl DefaultValue="{{app.public_url}}/"/>
+  <AppDomains>
+    <AppDomain>{{app.public_url}}</AppDomain>
+  </AppDomains>
+
+  <Hosts>
+    <Host Name="Document"/>
+  </Hosts>
+
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="WordApi" MinVersion="1.1"/>
+    </Sets>
+  </Requirements>
+
+  <DefaultSettings>
+    <SourceLocation DefaultValue="{{app.public_url}}/word-addin/taskpane.html"/>
+  </DefaultSettings>
+
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="GetStarted.Title"/>
+            <Description resid="GetStarted.Description"/>
+            <LearnMoreUrl resid="GetStarted.LearnMoreUrl"/>
+          </GetStarted>
+          <FunctionFile resid="Commands.Url"/>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Donna.Group">
+                <Label resid="Donna.GroupLabel"/>
+                <Icon>
+                  <bt:Image size="16" resid="Donna.Icon16"/>
+                  <bt:Image size="32" resid="Donna.Icon32"/>
+                  <bt:Image size="80" resid="Donna.Icon80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Donna.TaskpaneButton">
+                  <Label resid="Donna.TaskpaneButton.Label"/>
+                  <Supertip>
+                    <Title resid="Donna.TaskpaneButton.Label"/>
+                    <Description resid="Donna.TaskpaneButton.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Donna.Icon16"/>
+                    <bt:Image size="32" resid="Donna.Icon32"/>
+                    <bt:Image size="80" resid="Donna.Icon80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>DonnaTaskpane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Donna.Icon16" DefaultValue="{{app.public_url}}/word-addin/assets/icon-16.png"/>
+        <bt:Image id="Donna.Icon32" DefaultValue="{{app.public_url}}/word-addin/assets/icon-32.png"/>
+        <bt:Image id="Donna.Icon80" DefaultValue="{{app.public_url}}/word-addin/assets/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="{{app.public_url}}/"/>
+        <bt:Url id="Commands.Url" DefaultValue="{{app.public_url}}/word-addin/commands.html"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="{{app.public_url}}/word-addin/taskpane.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GetStarted.Title" DefaultValue="Donna"/>
+        <bt:String id="Donna.GroupLabel" DefaultValue="Donna"/>
+        <bt:String id="Donna.TaskpaneButton.Label" DefaultValue="Donna"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="GetStarted.Description" DefaultValue="Open the Donna task pane. It talks only to the Donna API."/>
+        <bt:String id="Donna.TaskpaneButton.Tooltip" DefaultValue="Open Donna"/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

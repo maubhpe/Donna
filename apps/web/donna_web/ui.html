@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="theme-color" content="#0c0e10"/>
+<title>Donna</title>
+<style>
+:root{--bg:#0c0e10;--surface:#14171c;--elevated:#1b1f26;--fg:#ecece8;--muted:#8b8d92;--faint:#6a6d73;--primary:#c5c9d0;--primary-fg:#0c0e10;--border:#2a2e35;--paper:#e8e4d9;--ink:#1a1916;--danger:#c45c4a;--ok:#7d9a7e;--sans:"Segoe UI","Helvetica Neue",ui-sans-serif,system-ui,sans-serif;--display:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font-family:var(--sans)}
+a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit;color:inherit}button:not(:disabled){cursor:pointer}
+.top{position:sticky;top:0;border-bottom:1px solid var(--border);background:rgba(12,14,16,.95);backdrop-filter:blur(8px);z-index:5}
+.inner{max-width:72rem;margin:0 auto;display:flex;align-items:center;gap:.75rem;padding:.75rem 1.25rem;flex-wrap:wrap}
+.wordmark{font-family:var(--display);font-size:1.2rem}
+.nav a{height:44px;display:inline-flex;align-items:center;padding:0 .7rem;border-radius:10px;color:var(--muted)}
+.nav a.on,.nav a:hover{background:var(--elevated);color:var(--fg)}
+.badge{margin-left:auto;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ok);border:1px solid var(--border);border-radius:999px;padding:.2rem .5rem}
+.wrap{max-width:72rem;margin:0 auto;padding:1.5rem 1.25rem 5rem}
+h1,.display{font-family:var(--display);font-weight:400;letter-spacing:-.02em}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.danger{color:var(--danger)}.ok{color:var(--ok)}
+.kicker{font-size:.72rem;letter-spacing:.2em;text-transform:uppercase;color:var(--faint)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:1.15rem}
+.grid{display:grid;gap:1rem}.g3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.btn{height:44px;padding:0 1rem;border-radius:10px;border:1px solid var(--border);background:var(--elevated)}
+.btn.p{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+.field{display:flex;flex-direction:column;gap:.35rem;color:var(--muted);font-size:.9rem}
+.field input,.field textarea,.field select,.btn.in{height:44px;border-radius:10px;border:1px solid var(--border);background:var(--elevated);padding:0 .75rem;color:var(--fg)}
+.field textarea,.btn.area{height:5.5rem;padding:.6rem .75rem}
+.tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+.tab{height:44px;padding:0 1rem;border-radius:10px;border:1px solid var(--border);background:transparent;color:var(--muted);text-transform:capitalize}
+.tab.on{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+.paper{background:var(--paper);color:var(--ink);border-radius:16px;padding:1.25rem;min-height:12rem}
+.row{display:flex;gap:.75rem;flex-wrap:wrap;align-items:center}
+table.gridish{width:100%;border-collapse:collapse;font-size:.9rem}
+table.gridish th,table.gridish td{border:1px solid var(--border);padding:.55rem .7rem;vertical-align:top}
+table.gridish th{background:var(--elevated);text-align:left;font-weight:500}
+mark.hl{background:#f3e0a3;color:var(--ink);padding:0 .1em}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const API = (window.DONNA_API_BASE || "").replace(/\/$/, "");
+function csrf(){const n="donna_session_csrf=";const h=document.cookie.split("; ").find(c=>c.startsWith(n)||c.startsWith("donna_csrf="));if(!h)return "";return decodeURIComponent(h.split("=").slice(1).join("="))}
+async function api(path, init={}){
+  const headers=new Headers(init.headers||{});
+  if(init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type","application/json");
+  if(init.method && init.method!=="GET") headers.set("X-CSRF-Token", csrf());
+  const res=await fetch(API+path,{...init,headers,credentials:"include"});
+  const text=await res.text(); let data=null; try{data=text?JSON.parse(text):null}catch{data={detail:text}}
+  if(!res.ok) throw new Error((data&& (typeof data.detail==="string"?data.detail:JSON.stringify(data.detail)))||res.statusText);
+  return data;
+}
+async function downloadPath(path, fallbackName){
+  const headers=new Headers();
+  const res=await fetch(API+path,{credentials:"include",headers});
+  if(!res.ok){ const t=await res.text(); throw new Error(t||res.statusText); }
+  const blob=await res.blob();
+  const disp=res.headers.get("content-disposition")||"";
+  const m=disp.match(/filename\*?=(?:UTF-8\'\')?"?([^";]+)"?/i);
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=(m&&decodeURIComponent(m[1].replace(/\+/g," ")))||fallbackName||"download";
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(a.href);
+}
+const state={me:null, page:location.hash.slice(2)||"", error:""};
+function go(p){location.hash="#/"+p; route()}
+async function loadMe(){try{state.me=(await api("/auth/me")).user}catch{state.me=null}}
+function shell(inner){
+  const path=state.page.split("/")[0]||"";
+  return `<header class="top"><div class="inner">
+    <a class="wordmark" href="#/">Donna</a>
+    <nav class="nav">
+      <a href="#/" class="${path===""?"on":""}">Home</a>
+      <a href="#/matters" class="${path==="matters"?"on":""}">Matters</a>
+      <a href="#/agents" class="${path==="agents"?"on":""}">Agents</a>
+      <a href="#/skills" class="${path==="skills"?"on":""}">Skills</a>
+      <a href="#/workflows" class="${path==="workflows"?"on":""}">Workflows</a>
+      <a href="#/admin" class="${path==="admin"?"on":""}">Admin</a>
+    </nav>
+    <span class="badge">Private</span>
+    ${state.me?`<span class="faint">${state.me.display_name||""}</span><button class="btn" id="out">Sign out</button>`:`<a href="#/login">Sign in</a>`}
+  </div></header><div class="wrap">${inner}</div>`;
+}
+function landing(){
+  return `<header class="top"><div class="inner"><div class="wordmark">Donna</div><span class="badge">Private</span><a class="btn p" href="#/login">Sign in</a></div></header>
+  <div class="wrap"><p class="kicker">Local-first legal work</p>
+  <h1 class="display" style="font-size:clamp(2rem,5vw,3.25rem);max-width:18ch">Your vault, your models, your network.</h1>
+  <p class="muted" style="max-width:38rem">Matter-centric workspace. Chief of Staff plans and coordinates specialists. Public endpoints stay off until an administrator allowlists them.</p>
+  <div class="grid g3" style="margin-top:2rem">
+    <article class="card"><h2>Vault</h2><p class="muted">Files live in your object store. Metadata in Postgres. Bytes are never stored in the database.</p></article>
+    <article class="card"><h2>Chief of Staff</h2><p class="muted">You always chat with CoS. Retriever, Reviewer, Drafter, and Researcher run when CoS delegates.</p></article>
+    <article class="card"><h2>Fail-closed egress</h2><p class="muted">If a destination is not on the allowlist, the call is denied. Fallbacks use the same gate.</p></article>
+  </div></div>`;
+}
+function login(){
+  return `<div class="wrap" style="max-width:26rem"><p class="wordmark">Donna</p>
+  <h1 class="display">Sign in</h1><p class="muted">First registered user becomes app_admin. HttpOnly cookie plus CSRF.</p>
+  <form id="f" class="grid" style="margin-top:1rem">
+    <label class="field">Email<input name="email" type="email" required></label>
+    <label class="field">Password<input name="password" type="password" minlength="8" required></label>
+    <p class="danger" id="err"></p>
+    <button class="btn p" type="submit">Sign in</button>
+    <button class="btn" type="button" id="reg">Register instead</button>
+  </form></div>`;
+}
+async function render(){
+  const root=document.getElementById("root");
+  const p=state.page;
+  if(!state.me && p!=="login" && p!=="") { root.innerHTML=landing(); return }
+  if(!state.me && p==="") { root.innerHTML=landing(); return }
+  if(p==="login"){ root.innerHTML=login(); bindLogin(); return }
+  if(p==="matters"){ await viewMatters(root); return }
+  if(p.startsWith("matters/")){ await viewMatter(root,p.split("/")[1]); return }
+  if(p==="agents"){ await viewAgents(root); return }
+  if(p==="skills"){ await viewSkills(root); return }
+  if(p==="workflows"){ await viewWorkflows(root); return }
+  if(p==="admin"){ await viewAdmin(root); return }
+  root.innerHTML=shell(`<p class="kicker">Workspace</p><h1 class="display">Home</h1>
+    <p class="muted">Open a matter for the vault, Assistant, Review, and Outputs. Bind models under Admin.</p>
+    <div class="grid g3" style="margin-top:1.5rem">
+      <a class="card" href="#/matters"><h2>Matters</h2><p class="muted">Vault, assistant, review, outputs</p></a>
+      <a class="card" href="#/agents"><h2>Agents</h2><p class="muted">Chief of Staff and specialists</p></a>
+      <a class="card" href="#/skills"><h2>Skills</h2><p class="muted">SKILL.md packs, enable and disable</p></a>
+      <a class="card" href="#/workflows"><h2>Workflows</h2><p class="muted">Reusable ordered procedures</p></a>
+      <a class="card" href="#/admin"><h2>Admin</h2><p class="muted">Providers, Discover, vector, S3, workers</p></a>
+    </div>`);
+  bindOut();
+}
+function bindOut(){const b=document.getElementById("out"); if(b) b.onclick=async()=>{try{await api("/auth/logout",{method:"POST"})}catch(e){} state.me=null; go("login")}}
+function bindLogin(){
+  const f=document.getElementById("f"); let mode="login";
+  document.getElementById("reg").onclick=()=>{mode=mode==="login"?"register":"login"; document.querySelector(".display").textContent=mode==="login"?"Sign in":"Create account"};
+  f.onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(f);
+    try{await api(mode==="login"?"/auth/login":"/auth/register",{method:"POST",body:JSON.stringify({email:fd.get("email"),password:fd.get("password"),display_name:String(fd.get("email")).split("@")[0]})}); await loadMe(); go("")}
+    catch(err){document.getElementById("err").textContent=err.message}
+  };
+}
+async function viewMatters(root){
+  let data={matters:[]}; try{data=await api("/matters")}catch(e){state.error=e.message}
+  root.innerHTML=shell(`<h1 class="display">Matters</h1>
+    <form id="cm" class="row" style="margin:1rem 0"><input class="btn in" name="title" placeholder="Matter title" required><input class="btn in" name="client" placeholder="Client"><button class="btn p">Create</button></form>
+    <p class="danger">${state.error||""}</p>
+    <div class="grid">${(data.matters||[]).map(m=>`<a class="card" href="#/matters/${m.id}"><p class="kicker">${m.client_name||"Matter"}</p><h2>${m.title}</h2></a>`).join("")||'<p class="muted">No matters yet.</p>'}</div>`);
+  bindOut();
+  document.getElementById("cm").onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(e.target);
+    try{await api("/matters",{method:"POST",body:JSON.stringify({title:fd.get("title"),client_name:fd.get("client")})}); state.error=""; viewMatters(root)}catch(err){state.error=err.message; viewMatters(root)}
+  };
+}
+async function viewMatter(root,id){
+  let data; try{data=await api("/matters/"+id)}catch(e){root.innerHTML=shell(`<p class="danger">${e.message}</p>`); bindOut(); return}
+  const m=data.matter; let tab="assistant";
+  function paint(){
+    root.innerHTML=shell(`<p class="kicker">${m.client_name||"Matter"}</p><h1 class="display">${m.title}</h1>
+      <div class="tabs">${["files","assistant","review","outputs","runs","members"].map(t=>`<button class="tab ${t===tab?"on":""}" data-t="${t}">${t}</button>`).join("")}</div>
+      <div id="pane"></div>`);
+    bindOut();
+    root.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{tab=b.dataset.t; paint();});
+    const pane=document.getElementById("pane");
+    if(tab==="files"){
+      pane.innerHTML=`<div class="grid" style="grid-template-columns:280px 1fr"><div class="card">
+        <label class="btn" style="display:block;text-align:center">Upload to vault<input id="up" type="file" hidden></label>
+        <p class="faint" style="font-size:12px">If the object store is down, upload fails clearly. Bytes are not stored in Postgres.</p>
+        ${(data.files||[]).map(f=>`<button class="btn" style="width:100%;margin-top:6px;text-align:left" data-f="${f.id}">${f.filename}<span class="faint" style="display:block;font-size:11px">${f.byte_size} B</span></button>`).join("")}
+      </div><article class="paper" id="prev">Select a file.</article></div>`;
+      document.getElementById("up").onchange=async(e)=>{const f=e.target.files[0]; if(!f)return; const fd=new FormData(); fd.append("upload",f);
+        try{await api("/matters/"+id+"/files",{method:"POST",body:fd}); data=await api("/matters/"+id); paint()}catch(err){alert(err.message)}};
+      async function showFile(fid, pin){
+        const prev=document.getElementById("prev");
+        try{
+          const qs=[];
+          if(pin&&pin.chunk_id) qs.push("chunk_id="+encodeURIComponent(pin.chunk_id));
+          if(pin&&pin.ordinal!=null&&pin.ordinal!=="") qs.push("ordinal="+encodeURIComponent(pin.ordinal));
+          if(pin&&pin.locator) qs.push("locator="+encodeURIComponent(pin.locator));
+          if(pin&&pin.start!=null&&pin.start!=="") qs.push("start="+encodeURIComponent(pin.start));
+          if(pin&&pin.end!=null&&pin.end!=="") qs.push("end="+encodeURIComponent(pin.end));
+          const r=await api("/files/"+fid+"/span"+(qs.length?"?"+qs.join("&"):""));
+          const raw=r.text||r.span||r.content||"";
+          let html=esc(raw);
+          if(typeof r.start==="number"&&typeof r.end==="number"&&r.start>=0&&r.end>=r.start&&r.end<=raw.length){
+            html=esc(raw.slice(0,r.start))+"<mark class='hl'>"+esc(raw.slice(r.start,r.end))+"</mark>"+esc(raw.slice(r.end));
+          }
+          prev.innerHTML="<p class='faint'>"+esc(r.filename||"")+" ? "+esc(r.locator||"")+" ? chunk "+esc(r.ordinal)+"</p><div style='white-space:pre-wrap'>"+(html||"<span class='muted'>No Postgres chunk text for this pin.</span>")+"</div>";
+        }catch(err){prev.textContent=err.message}
+      }
+      pane.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>showFile(b.dataset.f, null));
+      if(state.pin && state.pin.file_id) showFile(state.pin.file_id, state.pin);
+    } else if(tab==="assistant"){
+      pane.innerHTML=`<div class="grid" style="grid-template-columns:1fr 240px"><div class="card" style="padding:0;display:flex;flex-direction:column;height:min(70vh,640px)">
+        <div class="row" style="padding:10px 16px;border-bottom:1px solid var(--border)"><span class="kicker">Chief of Staff</span><span id="model" style="margin-left:auto;font-size:13px">${(data.conversations[0]&&data.conversations[0].model_name)||"unconfigured"}</span></div>
+        <div id="log" style="flex:1;overflow:auto;padding:16px"></div>
+        <div id="cites" class="row" style="padding:8px 16px"></div>
+        <form id="ch" style="padding:12px;border-top:1px solid var(--border)"><textarea class="btn in" style="width:100%;height:88px" name="t" placeholder="Talk to the Chief of Staff."></textarea>
+        <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn p">Send</button></div></form></div>
+        <aside class="muted" style="font-size:13px"><p>You always talk to the Chief of Staff. Specialists (Retriever, Reviewer, Drafter, Researcher) run only when CoS delegates.</p><p id="plan" class="faint"></p><p>Empty inference.base_url never calls a public host. Fallback uses the same allowlist.</p></aside></div>`;
+      let convo=(data.conversations[0]||{}).id; const log=document.getElementById("log");
+      function pinBtn(c){
+        const label=(c.filename||"vault")+" "+(c.locator||"")+(c.start!=null?" ["+c.start+":"+c.end+"]":" chunk "+(c.ordinal||0));
+        return '<button class="btn" data-pin="'+esc(c.file_id||'')+'" data-chunk="'+esc(c.chunk_id||'')+'" data-ord="'+esc(c.ordinal||0)+'" data-start="'+(c.start==null?"":c.start)+'" data-end="'+(c.end==null?"":c.end)+'" data-loc="'+esc(c.locator||'')+'" style="margin-top:6px;font-size:12px">'+esc(label.trim())+'</button><p class="muted" style="font-size:12px">'+esc(c.snippet||c.quote||'')+'</p>';
+      }
+      function bindPins(node){
+        node.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=>{
+          if(!b.dataset.pin) return;
+          state.pin={file_id:b.dataset.pin, chunk_id:b.dataset.chunk, ordinal:b.dataset.ord, start:b.dataset.start===""?null:Number(b.dataset.start), end:b.dataset.end===""?null:Number(b.dataset.end), locator:b.dataset.loc};
+          tab="files"; paint();
+        });
+      }
+      async function loadMsgs(){ if(!convo)return; const r=await api("/conversations/"+convo+"/messages"); log.innerHTML=r.messages.map(msg=>'<div style="margin-bottom:16px"><p class="kicker">'+esc(msg.role)+'</p><div style="white-space:pre-wrap">'+esc(msg.content)+'</div>'+(msg.citations||[]).filter(c=>c.file_id).map(pinBtn).join('')+'</div>').join(""); document.getElementById("model").textContent=r.model_name||"unconfigured"; bindPins(log)}
+
+      loadMsgs().catch(()=>{});
+      document.getElementById("ch").onsubmit=async(e)=>{e.preventDefault(); const text=e.target.t.value.trim(); if(!text)return;
+        const res=await fetch(API+"/matters/"+id+"/chat",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf()},body:JSON.stringify({text,conversation_id:convo})});
+        if(!res.ok){alert(await res.text()); return} const reader=res.body.getReader(); const dec=new TextDecoder(); let buf="", live=document.createElement("div"); log.appendChild(live);
+        while(true){const {done,value}=await reader.read(); if(done)break; buf+=dec.decode(value,{stream:true}); const parts=buf.split("\n\n"); buf=parts.pop()||"";
+          for(const part of parts){const line=part.split("\n").find(l=>l.startsWith("data: ")); if(!line)continue; const ev=JSON.parse(line.slice(6));
+            if(ev.type==="meta"){convo=ev.conversation_id; document.getElementById("model").textContent=ev.model||"unconfigured"}
+            if(ev.type==="plan") document.getElementById("plan").textContent="Plan: "+(ev.workers||[]).join(", ")||"CoS only";
+            if(ev.type==="worker") {const n=document.createElement("p"); n.className="faint"; n.textContent=(ev.phase||"")+" "+(ev.worker||"")+" "+(ev.summary||""); log.appendChild(n)}
+            if(ev.type==="citations"){
+              const box=document.getElementById("cites");
+              if(box){ box.innerHTML=(ev.citations||[]).filter(c=>c.file_id).map(pinBtn).join(""); bindPins(box); }
+            }
+            if(ev.type==="token") live.textContent=(live.textContent||"")+ev.text;
+            if(ev.type==="error") live.innerHTML=`<p class="danger">${esc(ev.error)}</p>`;
+          }}
+        e.target.t.value=""; await loadMsgs();
+      };
+    } else if(tab==="review"){ paintReview(pane, id, data) }
+    else if(tab==="outputs"){ paintOutputs(pane, data) }
+    else if(tab==="runs"){ pane.innerHTML=`<div class="card">${(data.runs||[]).map(r=>`<p>${esc(r.summary)} <span class="faint">${esc(r.status)} · ${esc(r.kind||"chat")}</span></p>`).join("")||'<p class="muted">No agent runs yet.</p>'}</div>` }
+    else {
+      pane.innerHTML=`<div class="card"><p class="muted">Owner ${data.members.owner_id}</p>
+        <ul>${(data.members.users||[]).map(s=>`<li>User ${s.user_id} · ${s.permission}</li>`).join("")}${(data.members.groups||[]).map(s=>`<li>Group ${s.group_id} · ${s.permission}</li>`).join("")}</ul>
+        <div class="row" id="sh"><select class="btn" id="uid"><option value="">Share with user</option></select><select class="btn" id="gid"><option value="">Share with group</option></select><button class="btn p" id="share">Share</button></div></div>`;
+      api("/users").then(r=>{r.users.forEach(u=>{const o=document.createElement("option");o.value=u.id;o.textContent=u.email;document.getElementById("uid").appendChild(o)})}).catch(()=>{});
+      api("/groups").then(r=>{r.groups.forEach(g=>{const o=document.createElement("option");o.value=g.id;o.textContent=g.name;document.getElementById("gid").appendChild(o)})}).catch(()=>{});
+      document.getElementById("share").onclick=async()=>{await api("/matters/"+id+"/share",{method:"POST",body:JSON.stringify({user_ids:document.getElementById("uid").value?[document.getElementById("uid").value]:[],group_ids:document.getElementById("gid").value?[document.getElementById("gid").value]:[],permission:"edit"})}); data=await api("/matters/"+id); paint()};
+    }
+  }
+  paint();
+}
+function esc(s){return String(s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+async function paintReview(pane, matterId, data){
+  let tables=[]; try{tables=(await api("/matters/"+matterId+"/review-tables")).tables||[]}catch(e){pane.innerHTML=`<p class="danger">${esc(e.message)}</p>`; return}
+  pane.innerHTML=`<div class="card">
+    <p class="muted">Rows come from vault files. Columns are prompts. Running a cell uses closed vault tools; specialist models only if a private endpoint is bound.</p>
+    <form id="nt" class="row" style="margin:1rem 0">
+      <input class="btn in" name="name" placeholder="Table name" value="Playbook" required>
+      <input class="btn in" name="col" placeholder="Column key" value="finding">
+      <input class="btn in" name="prompt" placeholder="Column prompt" value="Key finding" style="min-width:16rem">
+      <button class="btn p">Create table</button>
+    </form>
+    <div id="tl"></div>
+  </div>`;
+  document.getElementById("nt").onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(e.target);
+    await api("/matters/"+matterId+"/review-tables",{method:"POST",body:JSON.stringify({name:fd.get("name"),columns:[{key:fd.get("col"),name:fd.get("col"),prompt:fd.get("prompt")}]})});
+    paintReview(pane, matterId, data);
+  };
+  const tl=document.getElementById("tl");
+  if(!tables.length){ tl.innerHTML=`<p class="muted">No review tables yet.</p>`; return }
+  for(const t of tables){
+    const wrap=document.createElement("div"); wrap.className="card"; wrap.style.marginTop="1rem";
+    tl.appendChild(wrap);
+    async function draw(){
+      const full=await api("/review-tables/"+t.id);
+      const table=full.table;
+      const cols=table.columns||[];
+      wrap.innerHTML=`<div class="row"><h3>${esc(table.name)}</h3>
+        <button class="btn" data-rows>Rows from vault</button>
+        <button class="btn p" data-run>Run cells</button>
+        <button class="btn" data-export>Export CSV</button></div>
+        <div style="overflow:auto;margin-top:8px"><table class="gridish"><thead><tr><th>Row</th>${cols.map(c=>`<th>${esc(c.name||c.key)}<div class="faint">${esc(c.prompt||"")}</div></th>`).join("")}</tr></thead>
+        <tbody>${(table.rows||[]).map(r=>{
+          const pin=r.pin||{file_id:r.file_id,locator:r.locator||""};
+          const label=esc(r.label||r.field_key||r.locator||"row");
+          const pinHtml=pin.file_id?('<button class="btn" data-pin="'+esc(pin.file_id)+'" data-loc="'+esc(pin.locator||'')+'" data-chunk="'+esc(pin.chunk_id||'')+'" data-ord="'+esc(pin.ordinal||0)+'" data-start="'+(pin.start==null?"":pin.start)+'" data-end="'+(pin.end==null?"":pin.end)+'">'+label+'</button>'):label;
+          if(r.cells){
+            return '<tr><td>'+pinHtml+'</td>'+cols.map(c=>{const cell=(r.cells||[]).find(x=>x.column_key===c.key); return '<td>'+esc((cell&&cell.value)||'-')+'<div class="faint">'+esc(cell&&cell.status||"empty")+'</div></td>';}).join('')+'</tr>';
+          }
+          return '<tr><td>'+pinHtml+'</td><td>'+esc(r.field_value||'')+'<div class="faint">'+esc(r.locator||'')+'</div></td></tr>';
+        }).join("")||'<tr><td class="muted">No rows. Pull from vault.</td></tr>'}</tbody></table></div>`;
+        wrap.querySelectorAll("[data-pin]").forEach(b=>b.onclick=()=>{
+          state.pin={file_id:b.dataset.pin, chunk_id:b.dataset.chunk, ordinal:b.dataset.ord, start:b.dataset.start===""?null:Number(b.dataset.start), end:b.dataset.end===""?null:Number(b.dataset.end), locator:b.dataset.loc};
+          tab="files"; paint();
+        });
+      wrap.querySelector("[data-rows]").onclick=async()=>{await api("/review-tables/"+t.id+"/rows",{method:"POST",body:JSON.stringify({file_ids:[]})}); draw()};
+      wrap.querySelector("[data-run]").onclick=async()=>{await api("/review-tables/"+t.id+"/run",{method:"POST"}); draw()};
+      wrap.querySelector("[data-export]").onclick=async()=>{try{await downloadPath("/review-tables/"+t.id+"/export", (table.name||"review")+".csv")}catch(err){alert(err.message)}};
+    }
+    draw().catch(err=>{wrap.innerHTML=`<p class="danger">${esc(err.message)}</p>`});
+  }
+}
+function paintOutputs(pane, data){
+  const outs=data.outputs||[];
+  const mid=(data.matter&&data.matter.id)||"";
+  pane.innerHTML=`<div class="card"><p class="muted">Deliverables written by the Drafter (write_deliverable). Download a finished Word file through Donna /v1 (object-store bytes, not a public bucket URL).</p>
+    ${mid?`<p><button class="btn" id="ans-docx">Download latest answer as Word</button></p>`:""}
+    ${outs.map(o=>`<article class="card" style="margin-top:8px"><h3>${esc(o.filename)}</h3><p class="faint">${o.byte_size||0} B</p>
+      <button class="btn" data-docx="${esc(o.id)}">Download Word</button>
+      <pre class="paper" style="white-space:pre-wrap">${esc(o.text_body||"")}</pre></article>`).join("")||'<p class="muted">No deliverables yet. Ask CoS to draft, or run the Vault briefing workflow.</p>'}</div>`;
+  pane.querySelectorAll("[data-docx]").forEach(b=>b.onclick=async()=>{try{await downloadPath("/outputs/"+b.dataset.docx+"/docx",(b.closest("article").querySelector("h3")||{}).textContent+".docx")}catch(err){alert(err.message)}});
+  const ans=document.getElementById("ans-docx");
+  if(ans) ans.onclick=async()=>{try{await downloadPath("/matters/"+mid+"/exports/docx?mode=answer","answer.docx")}catch(err){alert(err.message)}};
+}
+async function viewAgents(root){
+  const a=await api("/agents").catch(e=>({agents:[],err:e.message}));
+  const s=await api("/skills").catch(()=>({skills:[]}));
+  const providers=await api("/admin/providers").catch(()=>({providers:[]}));
+  root.innerHTML=shell(`<h1 class="display">Agents</h1><p class="muted">The user always chats with Chief of Staff. Specialists execute only when CoS delegates. Idle agents are skipped.</p>
+    <p class="danger">${a.err||""}</p>
+    <div class="grid" id="ag">${(a.agents||[]).map(x=>agentCard(x,s.skills||[],providers.providers||[])).join("")}</div>`);
+  bindOut();
+  root.querySelectorAll("form.ac").forEach(f=>f.onsubmit=async(e)=>{
+    e.preventDefault(); const fd=new FormData(f); const id=f.dataset.id;
+    const skill_ids=[...f.querySelectorAll("input[name=skill]:checked")].map(i=>i.value);
+    await api("/agents/"+id,{method:"PATCH",body:JSON.stringify({
+      name:fd.get("name"), kind:fd.get("kind"), worker_type:fd.get("worker_type"),
+      instructions:fd.get("instructions")||"", provider_id:fd.get("provider_id")||null,
+      model_name:fd.get("model_name")||"", fallback_provider_id:fd.get("fallback_provider_id")||null,
+      fallback_model_name:fd.get("fallback_model_name")||"", enabled:fd.get("enabled")==="on",
+      idle:fd.get("idle")==="on", skill_ids
+    })});
+    viewAgents(root);
+  });
+}
+function agentCard(x, skills, providers){
+  const opts=(providers||[]).map(p=>`<option value="${p.id}" ${p.id===x.provider_id?"selected":""}>${esc(p.name)}</option>`).join("");
+  const fopts=(providers||[]).map(p=>`<option value="${p.id}" ${p.id===x.fallback_provider_id?"selected":""}>${esc(p.name)}</option>`).join("");
+  const skillIds=new Set(x.skill_ids||[]);
+  return `<form class="card ac" data-id="${x.id}">
+    <p class="kicker">${esc(x.kind)} ${esc(x.worker_type||"")}</p>
+    <input class="btn in" name="name" value="${esc(x.name)}" style="width:100%;margin:.4rem 0">
+    <input type="hidden" name="kind" value="${esc(x.kind)}"><input type="hidden" name="worker_type" value="${esc(x.worker_type||"")}">
+    <textarea class="btn area" name="instructions" style="width:100%">${esc(x.instructions||"")}</textarea>
+    <div class="row" style="margin-top:.5rem">
+      <select class="btn" name="provider_id"><option value="">inference.base_url</option>${opts}</select>
+      <input class="btn in" name="model_name" placeholder="model" value="${esc(x.model_name||"")}">
+    </div>
+    <div class="row">
+      <select class="btn" name="fallback_provider_id"><option value="">no fallback</option>${fopts}</select>
+      <input class="btn in" name="fallback_model_name" placeholder="fallback model" value="${esc(x.fallback_model_name||"")}">
+    </div>
+    <p class="faint">Fallback uses the same fail-closed allowlist as the primary.</p>
+    <label><input type="checkbox" name="enabled" ${x.enabled?"checked":""}> enabled</label>
+    <label><input type="checkbox" name="idle" ${x.idle?"checked":""}> idle</label>
+    <div>${(skills||[]).map(sk=>`<label style="display:block"><input type="checkbox" name="skill" value="${sk.id}" ${skillIds.has(sk.id)?"checked":""}> ${esc(sk.name)} <span class="faint">${sk.enabled?"on":"off"}</span></label>`).join("")}</div>
+    <button class="btn p" style="margin-top:.6rem">Save</button>
+  </form>`;
+}
+async function viewSkills(root){
+  const s=await api("/skills").catch(e=>({skills:[],err:e.message}));
+  root.innerHTML=shell(`<h1 class="display">Skills</h1>
+    <p class="muted">Create, import, modify, enable, disable SKILL.md packs. Closed defaults stay on. web_search, fetch_url, and bash_sandbox stay off unless you enable them — the sandbox still refuses network tools.</p>
+    <p class="danger">${s.err||""}</p>
+    <form id="imp" class="card"><label class="field">Import SKILL.md<textarea name="markdown" required placeholder="---&#10;id: my_skill&#10;name: My skill&#10;---"></textarea></label>
+      <button class="btn p">Import</button></form>
+    <div class="grid g3" style="margin-top:1rem">${(s.skills||[]).map(x=>`<div class="card"><h3>${esc(x.name)}</h3><p class="faint">${esc(x.slug)} · ${x.builtin?"builtin":"custom"}</p><p class="muted">${esc(x.description||"")}</p>
+      <p>${x.enabled?'<span class="ok">enabled</span>':'<span class="faint">disabled</span>'}</p>
+      <div class="row">${x.enabled?`<button class="btn" data-off="${x.id}">Disable</button>`:`<button class="btn p" data-on="${x.id}">Enable</button>`}
+      ${x.builtin?"":`<button class="btn" data-del="${x.id}">Delete</button>`}</div></div>`).join("")}</div>`);
+  bindOut();
+  document.getElementById("imp").onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(e.target); await api("/skills/import",{method:"POST",body:JSON.stringify({markdown:fd.get("markdown")})}); viewSkills(root)};
+  root.querySelectorAll("[data-on]").forEach(b=>b.onclick=async()=>{await api("/skills/"+b.dataset.on+"/enable",{method:"POST"}); viewSkills(root)});
+  root.querySelectorAll("[data-off]").forEach(b=>b.onclick=async()=>{await api("/skills/"+b.dataset.off+"/disable",{method:"POST"}); viewSkills(root)});
+  root.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{if(!confirm("Delete this skill?"))return; await api("/skills/"+b.dataset.del,{method:"DELETE"}); viewSkills(root)});
+}
+async function viewWorkflows(root){
+  const w=await api("/workflows").catch(e=>({workflows:[],err:e.message}));
+  const matters=await api("/matters").catch(()=>({matters:[]}));
+  root.innerHTML=shell(`<h1 class="display">Workflows</h1>
+    <p class="muted">Reusable ordered procedures. A user or the Chief of Staff can run one against a matter. Runs persist.</p>
+    <p class="danger">${w.err||""}</p>
+    <form id="nw" class="card grid">
+      <label class="field">Name<input name="name" required placeholder="Diligence"></label>
+      <label class="field">Description<input name="description" placeholder="Retrieve then draft"></label>
+      <button class="btn p">Create retrieve→draft workflow</button>
+    </form>
+    <div class="grid" style="margin-top:1rem">${(w.workflows||[]).map(x=>`<div class="card"><h3>${esc(x.name)}</h3><p class="muted">${esc(x.description||"")}</p>
+      <p class="faint">${(x.steps||[]).map(s=>s.kind).join(" → ")||"no steps"}</p>
+      <form class="row runw" data-id="${x.id}"><select class="btn" name="matter">${(matters.matters||[]).map(m=>`<option value="${m.id}">${esc(m.title)}</option>`).join("")}</select>
+      <input class="btn in" name="input" placeholder="Optional input">
+      <button class="btn p">Run</button></form></div>`).join("")||'<p class="muted">No workflows.</p>'}</div>
+    <div id="last"></div>`);
+  bindOut();
+  document.getElementById("nw").onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(e.target);
+    await api("/workflows",{method:"POST",body:JSON.stringify({name:fd.get("name"),description:fd.get("description"),steps:[{kind:"retriever"},{kind:"draft",filename:"workflow.md"}]})});
+    viewWorkflows(root);
+  };
+  root.querySelectorAll("form.runw").forEach(f=>f.onsubmit=async(e)=>{
+    e.preventDefault(); const fd=new FormData(f);
+    try{const r=await api("/workflows/"+f.dataset.id+"/run",{method:"POST",body:JSON.stringify({matter_id:fd.get("matter"),input:fd.get("input")||""})});
+      document.getElementById("last").innerHTML=`<p class="ok">Run ${r.run.status}. Open the matter Outputs / Runs tabs.</p>`}
+    catch(err){document.getElementById("last").innerHTML=`<p class="danger">${esc(err.message)}</p>`}
+  });
+}
+async function viewAdmin(root){
+  let msg="";
+  async function paint(){
+    const providers=(await api("/admin/providers").catch(e=>({providers:[],err:e.message})));
+    const users=(await api("/users").catch(()=>({users:[]})));
+    const groups=(await api("/groups").catch(()=>({groups:[]})));
+    const s3=await api("/admin/s3").catch(()=>({s3:null}));
+    const vector=await api("/admin/vector").catch(()=>({vector:null}));
+    const settings=await api("/admin/settings").catch(()=>({}));
+    const workers=await api("/admin/workers").catch(()=>({agents:[],skills:[]}));
+    const connectors=await api("/admin/connectors").catch(()=>({connectors:[]}));
+    root.innerHTML=shell(`<h1 class="display">Admin</h1><p class="muted">The browser never talks to models, S3, or the vector database. Connectivity tests are real PUT/GET or driver pings.</p>
+      <p class="${msg.startsWith("ok")?"ok":"danger"}">${esc(msg||providers.err||"")}</p>
+      <h2>Providers</h2>
+      <form id="ap" class="row"><input class="btn in" name="name" placeholder="Name" required><input class="btn in" name="base" placeholder="base_url from your network" style="min-width:16rem"><button class="btn p">Add</button></form>
+      <div class="grid">${(providers.providers||[]).map(p=>`<div class="card"><h3>${esc(p.name)}</h3><p class="faint">${esc(p.base_url||"(empty)")}</p><p class="muted">models: ${(p.models||[]).map(m=>esc(m.name)).join(", ")||"none"}</p><button class="btn" data-d="${p.id}">Discover</button></div>`).join("")}</div>
+      <h2>Worker agents</h2>
+      <p class="muted">Bind models and fallbacks here or on the Agents page. Fallback cannot bypass the allowlist. Discover only if base_url is allowlisted.</p>
+      <div class="grid g3">${(workers.agents||[]).map(a=>`<div class="card"><p class="kicker">${esc(a.kind)} ${esc(a.worker_type||"")}</p><h3>${esc(a.name)}</h3><p class="faint">model ${esc(a.model_name||"unbound")} · ${a.idle?"idle":"active"}</p></div>`).join("")}</div>
+      <h2>Object store</h2><p class="muted">${s3.s3? esc(s3.s3.endpoint+" / "+s3.s3.bucket):"Seeded from donna.yaml."}</p><button class="btn" id="ts3">Test S3</button>
+      <h2>Vector</h2><p class="muted">${vector.vector? esc(vector.vector.driver+" "+(vector.vector.url||"")):"Seeded from donna.yaml."}</p><button class="btn" id="tvec">Test vector</button>
+      <h2>Users and groups</h2>
+      <form id="cu" class="row"><input class="btn in" name="email" type="email" placeholder="email" required><input class="btn in" name="password" type="password" placeholder="password" required><button class="btn p">Create user</button></form>
+      <ul>${(users.users||[]).map(u=>`<li>${esc(u.email)} · ${(u.roles||[]).join(", ")}</li>`).join("")}</ul>
+      <form id="cg" class="row"><input class="btn in" name="name" placeholder="Group name" required><button class="btn">Create group</button></form>
+      <ul>${(groups.groups||[]).map(g=>`<li>${esc(g.name)}</li>`).join("")}</ul>
+      <h2>Connectors</h2>
+      <p class="muted">Graph, MCP, generic HTTP, and web search stay off.</p>
+      <ul>${(connectors.connectors||[]).map(c=>`<li>${esc(c.name)} · ${c.enabled?"on":"off"}</li>`).join("")}</ul>
+      <h2>Egress</h2><p class="muted">allow_public_endpoints=${settings.allow_public_endpoints} · fail-closed allowlist. Empty inference.base_url does not call a public host.</p>`);
+    bindOut();
+    document.getElementById("ap").onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(e.target); await api("/admin/providers",{method:"POST",body:JSON.stringify({name:fd.get("name"),base_url:fd.get("base")})}); paint()};
+    document.querySelectorAll("[data-d]").forEach(b=>b.onclick=async()=>{try{const r=await api("/admin/providers/"+b.dataset.d+"/discover"); msg="ok: discovered "+r.models.length+" models"}catch(e){msg=e.message} paint()});
+    document.getElementById("ts3").onclick=async()=>{try{const r=await api("/admin/s3/test",{method:"POST"}); msg=r.ok?"ok: S3 PUT/GET succeeded":(r.error||"S3 failed")}catch(e){msg=e.message} paint()};
+    document.getElementById("tvec").onclick=async()=>{try{const r=await api("/admin/vector/test",{method:"POST"}); msg=r.ok?"ok: vector reachable":(r.error||"vector failed")}catch(e){msg=e.message} paint()};
+    document.getElementById("cu").onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(e.target); await api("/users",{method:"POST",body:JSON.stringify({email:fd.get("email"),password:fd.get("password"),roles:["lawyer"]})}); paint()};
+    document.getElementById("cg").onsubmit=async(e)=>{e.preventDefault(); const fd=new FormData(e.target); await api("/groups",{method:"POST",body:JSON.stringify({name:fd.get("name")})}); paint()};
+  }
+  await paint();
+}
+async function route(){ state.page=location.hash.replace(/^#\/?/,""); await loadMe(); await render(); }
+window.addEventListener("hashchange", route);
+route();
+</script>
+</body></html>

@@ -1,0 +1,28 @@
+# values snippet — fill these on PCAI. Empty here on purpose.
+# Copy into a local overlay; do not commit cluster hostnames.
+
+pcai:
+  enabled: true
+  image_pull_policy: IfNotPresent
+  istio:
+    enabled: false
+    host: ""       # cluster Istio host DNS
+    gateway: ""    # cluster Istio gateway name
+  kyverno:
+    vendor_service_label_key: "hpe-ezua/type"
+    vendor_service_label_value: "vendor-service"
+  mlis:
+    base_url: ""
+    model: ""
+  knowledge_base:
+    endpoint: ""
+    collection: ""
+  object_storage:
+    endpoint: ""
+    bucket: ""
+
+inference:
+  base_url: ""    # set to in-cluster MLIS; never a public OpenAI URL
+
+images:
+  pullPolicy: IfNotPresent

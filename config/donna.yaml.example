@@ -1,0 +1,150 @@
+# Donna configuration example.
+# Copy to config/donna.yaml (Compose) or /etc/donna/donna.yaml (Ubuntu).
+# Installers never overwrite an existing file. Empty secrets are generated.
+# Application code loads DONNA_CONFIG or config/donna.yaml.
+# Environment overrides use UPPERCASE names with double underscores for nesting
+# (app.bind -> APP__BIND, egress.allow_public_endpoints -> EGRESS__ALLOW_PUBLIC_ENDPOINTS).
+# Helm values.yaml uses the same keys. Compose env maps 1:1 to these keys.
+#
+# Private by default. inference.base_url is empty: no public model vendor URL.
+# Installers do not auto-pull Ollama weights.
+
+app:
+  name: Donna
+  env: production
+  bind: "127.0.0.1"
+  web_host: web
+  web_port: 3000
+  api_host: api
+  api_port: 8080
+  public_url: ""
+  log_level: info
+  log_prompts: false
+
+paths:
+  data: "/var/lib/donna"
+  config: "/etc/donna"
+  logs: "/var/log/donna"
+  skills: "./skills"
+  tmp: "/var/tmp/donna"
+  volumes:
+    postgres: donna_pg
+    redis: donna_redis
+    minio: donna_minio
+    qdrant: donna_qdrant
+
+postgres:
+  dsn: ""
+  host: postgres
+  port: 5432
+  host_port: 5432
+  database: donna
+  user: donna
+  password: ""
+  sslmode: disable
+
+redis:
+  dsn: ""
+  host: redis
+  port: 6379
+  host_port: 6379
+  db: 0
+  password: ""
+
+s3:
+  driver: minio
+  host: minio
+  port: 9000
+  console_port: 9001
+  host_port: 9000
+  host_console_port: 9001
+  endpoint: ""
+  region: us-east-1
+  bucket: donna
+  access_key: ""
+  secret_key: ""
+  path_style: true
+  prefix: ""
+  sse: ""
+  secure: false
+  verify_tls: false
+
+vector:
+  # Qdrant only. Empty endpoint AND empty host skips vector (FTS-only).
+  # Do not set a public Qdrant Cloud URL. Compose uses the in-cluster hostname.
+  driver: qdrant
+  host: qdrant
+  port: 6333
+  host_port: 6333
+  endpoint: ""
+  api_key: ""
+  collection: donna_chunks
+  distance: cosine
+
+inference:
+  # embed_model is used only with a non-empty allowlisted base_url. No public embed API.
+  base_url: ""
+  api_key: ""
+  chat_model: ""
+  embed_model: ""
+  timeout_s: 120
+  verify_tls: true
+  telemetry: false
+
+auth:
+  session_secret: ""
+  csrf_secret: ""
+  cookie_name: donna_session
+  cookie_secure: false
+  cookie_samesite: lax
+  oidc_enabled: false
+  oidc_issuer: ""
+  oidc_client_id: ""
+  oidc_client_secret: ""
+  oidc_redirect_url: ""
+
+egress:
+  allow_public_endpoints: false
+  network_mode: private
+  allowlist:
+    - "127.0.0.1"
+    - "::1"
+    - "localhost"
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+    - "postgres"
+    - "redis"
+    - "minio"
+    - "qdrant"
+    - "api"
+    - "web"
+    - "worker"
+    - "svc.cluster.local"
+
+pcai:
+  enabled: false
+  namespace: donna
+  image_registry: ""
+  image_pull_policy: IfNotPresent
+  image_tag: "0.3.0"
+  istio:
+    enabled: false
+    gateway: ""
+    host: ""
+  kyverno:
+    vendor_service_label_key: "hpe-ezua/type"
+    vendor_service_label_value: "vendor-service"
+  mlis:
+    base_url: ""
+    model: ""
+  knowledge_base:
+    endpoint: ""
+    collection: ""
+  object_storage:
+    endpoint: ""
+    bucket: ""
+
+  virtualService:
+    endpoint: ""
+    istioGateway: ""

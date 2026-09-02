@@ -1,0 +1,56 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+!deploy/env.example
+config/donna.yaml
+config/compose.env
+deploy/.env
+*.pem
+*.key
+credentials*
+secrets/
+*.secret
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+*.tgz
+apps/web/.next/
+apps/web/out/
+apps/web-next/.next/
+apps/web-next/out/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Logs and data
+*.log
+data/
+tmp/
+
+# Helm
+charts/*.tgz
+
+# Coverage
+.coverage
+htmlcov/
+
+# Local compose overrides
+deploy/compose.override.yml

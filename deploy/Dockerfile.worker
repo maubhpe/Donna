@@ -1,0 +1,20 @@
+FROM python:3.12-slim-bookworm
+
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/packages/shared-py:/app/packages/harness:/app/packages/skills:/app/packages/connectors:/app/apps/api:/app/apps/worker \
+    DONNA_CONFIG=/etc/donna/donna.yaml
+
+COPY packages/shared-py /app/packages/shared-py
+COPY packages/harness /app/packages/harness
+COPY packages/skills /app/packages/skills
+COPY packages/connectors /app/packages/connectors
+COPY skills /app/skills
+COPY apps/api /app/apps/api
+COPY apps/worker /app/apps/worker
+COPY config/donna.yaml.example /app/config/donna.yaml.example
+
+RUN pip install --no-cache-dir -r /app/apps/api/requirements.txt -r /app/apps/worker/requirements.txt
+
+CMD ["python", "-m", "donna_worker"]

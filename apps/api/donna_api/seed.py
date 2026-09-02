@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+from sqlalchemy.orm import Session
+
+from donna_api.models import (
+    Agent,
+    Connector,
+    Group,
+    ObjectStoreConfig,
+    Org,
+    Provider,
+    Role,
+    Skill,
+    SystemSetting,
+    User,
+    UserRole,
+    VectorStoreConfig,
+    Workflow,
+)
+from donna_api.runtime import s3_endpoint, vector_url
+from donna_api.security import ROLES, encrypt_secret, hash_password
+
+DEFAULT_SKILLS = [
+    ("read_matter_files", "Read matter files", True, True, "Closed tool: read a vault file."),
+    ("search_vault", "Search vault", True, True, "Closed tool: hybrid retrieval over the matter."),
+    ("cite_sources", "Cite sources", True, True, "Closed tool: attach locators to answers."),
+    ("write_deliverable", "Write deliverable", True, True, "Closed tool: write an output file."),
+    ("web_search", "Web search", False, False, "Disabled. Web search stays off."),
+    ("fetch_url", "Fetch URL", False, False, "Disabled generic HTTP connector."),
+    ("bash_sandbox", "Bash sandbox", False, False, "Disabled host-shell tool."),
+]
+WORKERS = [
+    ("Retriever", "retriever", "Retrieve cited passages from the vault."),
+    ("Reviewer", "reviewer", "Review documents against a playbook."),
+    ("Drafter", "drafter", "Draft deliverables from retrieved context."),
+    ("Researcher", "researcher", "Additional research. Web search stays off."),
+]
+
+
+def seed_all(db: Session, config: dict) -> None:
+    org = db.query(Org).first()
+    if org is None:
+        org = Org(name=str((config.get("app") or {}).get("name") or "Donna"))
+        db.add(org)
+        db.flush()
+    existing = {r.name for r in db.query(Role).all()}
+    for name in ROLES:
+        if name not in existing:
+            db.add(Role(name=name, description=name.replace("_", " ")))
+    db.flush()
+    roles = {r.name: r for r in db.query(Role).all()}
+    auth = config.get("auth") or {}
+    email = str(auth.get("bootstrap_email") or "").strip().lower()
+    password = str(auth.get("bootstrap_password") or "").strip()
+    if email and password and db.query(User).filter(User.email == email).first() is None:
+        user = User(org_id=org.id, email=email, display_name="Administrator", password_hash=hash_password(password))
+        db.add(user)
+        db.flush()
+        db.add(UserRole(user_id=user.id, role_id=roles["app_admin"].id))
+    if db.query(Group).count() == 0:
+        db.add(Group(org_id=org.id, name="Everyone", description="Default group"))
+    inference = config.get("inference") or {}
+    if inference.get("base_url") and db.query(Provider).filter(Provider.name == "configured").first() is None:
+        db.add(
+            Provider(
+                org_id=org.id,
+                name="configured",
+                kind="openai_compatible",
+                base_url=str(inference.get("base_url") or ""),
+                api_key_enc=encrypt_secret(str(inference.get("api_key") or ""), config),
+            )
+        )
+    s3 = config.get("s3") or {}
+    if db.query(ObjectStoreConfig).first() is None:
+        db.add(
+            ObjectStoreConfig(
+                org_id=org.id,
+                name="default",
+                endpoint=s3_endpoint(config),
+                region=str(s3.get("region") or "us-east-1"),
+                bucket=str(s3.get("bucket") or "donna"),
+                access_key_enc=encrypt_secret(str(s3.get("access_key") or ""), config),
+                secret_key_enc=encrypt_secret(str(s3.get("secret_key") or ""), config),
+                secure=bool(s3.get("secure")),
+                prefix=str(s3.get("prefix") or ""),
+            )
+        )
+    vec = config.get("vector") or {}
+    if db.query(VectorStoreConfig).first() is None:
+        db.add(
+            VectorStoreConfig(
+                org_id=org.id,
+                name="default",
+                driver=str(vec.get("driver") or "qdrant"),
+                url=vector_url(config),
+                collection=str(vec.get("collection") or "donna_chunks"),
+                api_key_enc=encrypt_secret(str(vec.get("api_key") or ""), config),
+            )
+        )
+    if db.query(Agent).filter(Agent.kind == "chief_of_staff").first() is None:
+        db.add(
+            Agent(
+                org_id=org.id,
+                name="Chief of Staff",
+                kind="chief_of_staff",
+                instructions="You are the Chief of Staff. Plan, coordinate specialist workers, and answer with citations when the vault is used. The user always talks to you.",
+                model_name=str(inference.get("chat_model") or ""),
+                enabled=True,
+                idle=False,
+            )
+        )
+    have_w = {a.worker_type for a in db.query(Agent).filter(Agent.kind == "worker")}
+    for name, wtype, instr in WORKERS:
+        if wtype not in have_w:
+            db.add(Agent(org_id=org.id, name=name, kind="worker", worker_type=wtype, instructions=instr, enabled=True, idle=False))
+        else:
+            for a in db.query(Agent).filter(Agent.kind == "worker", Agent.worker_type == wtype):
+                a.idle = False
+                a.enabled = True
+    have_s = {s.slug for s in db.query(Skill).all()}
+    packs = {}
+    try:
+        from pathlib import Path as _P
+        from donna_skills.loader import load_packs
+
+        skills_root = str((config.get("paths") or {}).get("skills") or "./skills")
+        root = _P(skills_root)
+        if not root.is_absolute():
+            root = _P.cwd() / root
+        for pack in load_packs(root):
+            packs[pack["slug"]] = pack
+    except Exception:
+        packs = {}
+    import json as _json
+
+    for slug, name, enabled, closed, desc in DEFAULT_SKILLS:
+        pack = packs.get(slug) or {}
+        if slug not in have_s:
+            db.add(
+                Skill(
+                    slug=slug,
+                    name=pack.get("name") or name,
+                    enabled=enabled,
+                    closed=closed,
+                    description=pack.get("description") or desc,
+                    body=pack.get("body") or "",
+                    tools_json=_json.dumps(pack.get("tools") or []),
+                    requires_egress=bool(pack.get("requires_egress")),
+                    builtin=True,
+                )
+            )
+        else:
+            row = db.query(Skill).filter(Skill.slug == slug).first()
+            if row:
+                row.builtin = True
+                if pack.get("body") and not row.body:
+                    row.body = pack["body"]
+                    row.tools_json = _json.dumps(pack.get("tools") or [])
+                if slug in {"read_matter_files", "search_vault", "cite_sources", "write_deliverable"}:
+                    row.enabled = True
+                if slug in {"web_search", "fetch_url", "bash_sandbox"}:
+                    row.enabled = False
+    seeded_row = db.get(SystemSetting, "seeded")
+    if seeded_row is None or seeded_row.value not in {"p2", "p3"}:
+        for a in db.query(Agent).filter(Agent.kind == "worker", Agent.worker_type.in_([w[1] for w in WORKERS])):
+            a.idle = False
+    connector_kinds = (
+        ("web_search", "Web search"),
+        ("fetch_url", "Fetch URL"),
+        ("graph", "Microsoft Graph"),
+        ("mcp", "MCP"),
+        ("http", "Generic HTTP"),
+    )
+    have_c = {c.kind for c in db.query(Connector).filter(Connector.org_id == org.id)}
+    for kind, name in connector_kinds:
+        if kind not in have_c:
+            db.add(Connector(org_id=org.id, kind=kind, name=name, enabled=False))
+    for row in db.query(Connector).filter(Connector.org_id == org.id):
+        row.enabled = False
+    if db.query(Workflow).filter(Workflow.org_id == org.id).count() == 0:
+        db.add(
+            Workflow(
+                org_id=org.id,
+                name="Vault briefing",
+                description="Retrieve cited passages then draft a deliverable. CoS coordinates.",
+                enabled=True,
+                definition=_json.dumps(
+                    {
+                        "steps": [
+                            {"order": 1, "worker_type": "retriever", "prompt": "Retrieve cited passages."},
+                            {"order": 2, "worker_type": "reviewer", "prompt": "Review retrieved passages."},
+                            {"order": 3, "worker_type": "drafter", "prompt": "Draft a deliverable."},
+                        ]
+                    }
+                ),
+            )
+        )
+    seeded = seeded_row or db.get(SystemSetting, "seeded")
+    if seeded is None:
+        db.add(SystemSetting(key="seeded", value="p3"))
+    else:
+        seeded.value = "p3"
+    db.commit()

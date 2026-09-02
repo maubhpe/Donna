@@ -1,0 +1,20 @@
+PCAI recipe (no live cluster required)
+
+Chart: deploy/helm/donna
+Overlay: deploy/helm/donna/values-pcai.yaml
+Docs: docs/install-pcai.md
+
+Import the chart as a Helm framework (Tools and Frameworks). Do not clone GitHub at install.
+
+Fill (same keys as config/donna.yaml):
+
+  pcai.istio.host / pcai.istio.gateway   from the cluster Istio gateway (DNS, not IPs)
+  pcai.istio.enabled: true               after host/gateway are set
+  inference.base_url                     in-cluster MLIS OpenAI-compatible URL
+  pcai.mlis.base_url / pcai.mlis.model   record the same MLIS endpoint (empty by default)
+  vector.* or pcai.knowledge_base.*      Knowledge Bases or Qdrant DNS
+  s3.* or pcai.object_storage.*          S3-compatible platform storage DNS
+
+imagePullPolicy is IfNotPresent (images.pullPolicy and pcai.image_pull_policy).
+Kyverno label: hpe-ezua/type=vendor-service.
+inference.base_url stays empty until you set a private endpoint (no public OpenAI default).

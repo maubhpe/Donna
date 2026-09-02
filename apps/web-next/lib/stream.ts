@@ -1,0 +1,57 @@
+import { csrfToken } from "./api";
+
+export type ChatEvent = {
+  type: string;
+  text?: string;
+  error?: string;
+  conversation_id?: string;
+  model?: string;
+  run_id?: string;
+  status?: string;
+  citations?: unknown[];
+  run?: { id?: string; status?: string };
+  steps?: { id: string; worker_type?: string; instruction?: string; status?: string }[];
+};
+
+export async function streamChat(
+  matterId: string,
+  body: Record<string, unknown>,
+  onEvent: (ev: ChatEvent) => void,
+): Promise<void> {
+  const headers = new Headers();
+  headers.set("Content-Type", "application/json");
+  headers.set("X-CSRF-Token", csrfToken());
+  const res = await fetch(`/v1/matters/${matterId}/chat`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let detail = text;
+    try {
+      const data = JSON.parse(text) as { detail?: unknown };
+      if (typeof data.detail === "string") detail = data.detail;
+    } catch {
+      /* raw */
+    }
+    throw new Error(detail || res.statusText);
+  }
+  if (!res.body) throw new Error("no stream");
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const chunks = buf.split("\n\n");
+    buf = chunks.pop() || "";
+    for (const chunk of chunks) {
+      const line = chunk.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      onEvent(JSON.parse(line.slice(6)) as ChatEvent);
+    }
+  }
+}

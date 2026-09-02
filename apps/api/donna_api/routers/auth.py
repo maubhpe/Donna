@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from donna_api.audit import audit
+from donna_api.db import get_db
+from donna_api.deps import Actor, get_actor, settings_dep, roles_for
+from donna_api.models import ApiToken, Org, Role, Session as Sess, User, UserRole
+from donna_api.security import (
+    cookie_name,
+    csrf_cookie_name,
+    hash_password,
+    hash_token,
+    new_token,
+    session_expiry,
+    verify_password,
+)
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+class RegisterIn(BaseModel):
+    email: str
+    password: str = Field(min_length=8)
+    display_name: str = ""
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class TokenIn(BaseModel):
+    email: str
+    password: str
+    label: str = "api"
+
+
+def _set_session_cookies(resp: Response, config: dict, raw: str, csrf: str) -> None:
+    auth = config.get("auth") or {}
+    hours = int(auth.get("session_hours") or 12)
+    secure = bool(auth.get("cookie_secure"))
+    resp.set_cookie(
+        cookie_name(config),
+        raw,
+        httponly=True,
+        samesite=str(auth.get("cookie_samesite") or "lax"),
+        secure=secure,
+        max_age=hours * 3600,
+        path="/",
+    )
+    resp.set_cookie(
+        csrf_cookie_name(config),
+        csrf,
+        httponly=False,
+        samesite=str(auth.get("cookie_samesite") or "lax"),
+        secure=secure,
+        max_age=hours * 3600,
+        path="/",
+    )
+
+
+def _user_payload(db: Session, user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "display_name": user.display_name,
+        "org_id": user.org_id,
+        "roles": roles_for(db, user),
+    }
+
+
+@router.post("/register")
+def register(
+    body: RegisterIn,
+    response: Response,
+    db: Session = Depends(get_db),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    email = body.email.lower()
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=409, detail="email already registered")
+    org = db.query(Org).first()
+    if org is None:
+        org = Org(name="Donna")
+        db.add(org)
+        db.flush()
+    user = User(
+        org_id=org.id,
+        email=email,
+        display_name=body.display_name or email.split("@")[0],
+        password_hash=hash_password(body.password),
+    )
+    db.add(user)
+    db.flush()
+    role_name = "app_admin" if db.query(User).count() == 1 else "lawyer"
+    role = db.query(Role).filter(Role.name == role_name).first()
+    if role:
+        db.add(UserRole(user_id=user.id, role_id=role.id))
+    raw = new_token()
+    csrf = new_token(16)
+    db.add(
+        Sess(
+            user_id=user.id,
+            token_hash=hash_token(raw),
+            csrf_token=csrf,
+            expires_at=session_expiry(config),
+        )
+    )
+    audit(db, user.id, org.id, "auth.register", "user", user.id)
+    db.commit()
+    _set_session_cookies(response, config, raw, csrf)
+    return {"user": _user_payload(db, user), "csrf": csrf}
+
+
+@router.post("/login")
+def login(
+    body: LoginIn,
+    response: Response,
+    db: Session = Depends(get_db),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    user = db.query(User).filter(User.email == body.email.lower()).first()
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="invalid credentials")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="account disabled")
+    raw = new_token()
+    csrf = new_token(16)
+    db.add(
+        Sess(
+            user_id=user.id,
+            token_hash=hash_token(raw),
+            csrf_token=csrf,
+            expires_at=session_expiry(config),
+        )
+    )
+    audit(db, user.id, user.org_id, "auth.login", "user", user.id)
+    db.commit()
+    _set_session_cookies(response, config, raw, csrf)
+    return {"user": _user_payload(db, user), "csrf": csrf}
+
+
+@router.post("/logout")
+def logout(
+    response: Response,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    db.query(Sess).filter(Sess.user_id == actor.id).delete()
+    db.commit()
+    response.delete_cookie(cookie_name(config), path="/")
+    response.delete_cookie(csrf_cookie_name(config), path="/")
+    return {"ok": True}
+
+
+@router.get("/me")
+def me(actor: Actor = Depends(get_actor), db: Session = Depends(get_db)) -> dict:
+    return {"user": _user_payload(db, actor.user)}
+
+
+@router.post("/token")
+def bearer_token(
+    body: TokenIn,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Documented bearer token for API clients. Send as Authorization: Bearer."""
+    user = db.query(User).filter(User.email == body.email.lower()).first()
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="invalid credentials")
+    raw = new_token()
+    db.add(ApiToken(user_id=user.id, token_hash=hash_token(raw), label=body.label))
+    audit(db, user.id, user.org_id, "auth.token", "api_token")
+    db.commit()
+    return {
+        "token": raw,
+        "token_type": "bearer",
+        "hint": "Send Authorization: Bearer <token>. CSRF is not required for bearer.",
+    }
+
+
+@router.get("/oidc")
+def oidc_hook(config: dict = Depends(settings_dep)) -> dict:
+    return {
+        "enabled": settings.auth.oidc.enabled,
+        "issuer": settings.auth.oidc.issuer if settings.auth.oidc.enabled else "",
+        "status": "stub",
+    }

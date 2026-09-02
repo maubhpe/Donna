@@ -1,0 +1,147 @@
+# OPTIONAL. Non-default. Documented in docs/install-docker.md.
+# Default install uses deploy/compose.yml (build from source).
+# This file expects donna-web, donna-api, and donna-worker images to already
+# exist in the local engine. It never pulls a public application registry by default.
+
+name: donna
+
+x-app-env: &app-env
+  DONNA_CONFIG: /etc/donna/donna.yaml
+  DONNA_CONTAINER_BIND: "0.0.0.0"
+  APP__BIND: ${APP__BIND:-127.0.0.1}
+  APP__WEB_HOST: ${APP__WEB_HOST:-web}
+  APP__WEB_PORT: ${APP__WEB_PORT:-3000}
+  APP__API_HOST: ${APP__API_HOST:-api}
+  APP__API_PORT: ${APP__API_PORT:-8080}
+  APP__API_INTERNAL_URL: http://${APP__API_HOST:-api}:${APP__API_PORT:-8080}
+  APP__LOG_LEVEL: ${APP__LOG_LEVEL:-info}
+  POSTGRES__HOST: ${POSTGRES__HOST:-postgres}
+  POSTGRES__PORT: ${POSTGRES__PORT:-5432}
+  POSTGRES__DATABASE: ${POSTGRES__DATABASE:-donna}
+  POSTGRES__USER: ${POSTGRES__USER:-donna}
+  POSTGRES__PASSWORD: ${POSTGRES__PASSWORD:-}
+  REDIS__HOST: ${REDIS__HOST:-redis}
+  REDIS__PORT: ${REDIS__PORT:-6379}
+  REDIS__DB: ${REDIS__DB:-0}
+  REDIS__PASSWORD: ${REDIS__PASSWORD:-}
+  EGRESS__ALLOW_PUBLIC_ENDPOINTS: ${EGRESS__ALLOW_PUBLIC_ENDPOINTS:-false}
+  EGRESS__NETWORK_MODE: ${EGRESS__NETWORK_MODE:-private}
+  INFERENCE__BASE_URL: ${INFERENCE__BASE_URL:-}
+  INFERENCE__TELEMETRY: ${INFERENCE__TELEMETRY:-false}
+
+services:
+  web:
+    image: ${DONNA_WEB_IMAGE:-donna-web:0.1.0}
+    ports:
+      - "${APP__BIND:-127.0.0.1}:${APP__WEB_PORT:-3000}:${APP__WEB_PORT:-3000}"
+    environment:
+      <<: *app-env
+      PORT: ${APP__WEB_PORT:-3000}
+    volumes:
+      - ${DONNA_CONFIG_FILE:-../config/donna.yaml}:/etc/donna/donna.yaml:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api:
+    image: ${DONNA_API_IMAGE:-donna-api:0.1.0}
+    ports:
+      - "${APP__BIND:-127.0.0.1}:${APP__API_PORT:-8080}:${APP__API_PORT:-8080}"
+    environment:
+      <<: *app-env
+      PORT: ${APP__API_PORT:-8080}
+    volumes:
+      - ${DONNA_CONFIG_FILE:-../config/donna.yaml}:/etc/donna/donna.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,urllib.request; p=os.environ.get('APP__API_PORT','8080'); urllib.request.urlopen('http://127.0.0.1:'+p+'/health')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  worker:
+    image: ${DONNA_WORKER_IMAGE:-donna-worker:0.1.0}
+    environment:
+      <<: *app-env
+    volumes:
+      - ${DONNA_CONFIG_FILE:-../config/donna.yaml}:/etc/donna/donna.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES__USER:-donna}
+      POSTGRES_PASSWORD: ${POSTGRES__PASSWORD:-donna}
+      POSTGRES_DB: ${POSTGRES__DATABASE:-donna}
+    ports:
+      - "${APP__BIND:-127.0.0.1}:${POSTGRES__HOST_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES__USER:-donna} -d ${POSTGRES__DATABASE:-donna}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${APP__BIND:-127.0.0.1}:${REDIS__HOST_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    command: server /data --console-address ":${S3__CONSOLE_PORT:-9001}"
+    environment:
+      MINIO_ROOT_USER: ${S3__ACCESS_KEY:-donna}
+      MINIO_ROOT_PASSWORD: ${S3__SECRET_KEY:-donna-donna}
+    ports:
+      - "${APP__BIND:-127.0.0.1}:${S3__HOST_PORT:-9000}:9000"
+      - "${APP__BIND:-127.0.0.1}:${S3__HOST_CONSOLE_PORT:-9001}:${S3__CONSOLE_PORT:-9001}"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    ports:
+      - "${APP__BIND:-127.0.0.1}:${VECTOR__HOST_PORT:-6333}:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    name: ${PATHS__VOLUMES__POSTGRES:-donna_pg}
+  redis_data:
+    name: ${PATHS__VOLUMES__REDIS:-donna_redis}
+  minio_data:
+    name: ${PATHS__VOLUMES__MINIO:-donna_minio}
+  qdrant_data:
+    name: ${PATHS__VOLUMES__QDRANT:-donna_qdrant}
