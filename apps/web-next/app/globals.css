@@ -208,3 +208,29 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .empty-title { margin: 0; font-family: var(--display); font-size: 1.25rem; font-weight: 400; }
 .matters-pane .field input,
 .stack .field input { text-align: left; }
+
+/* Libraries (vault browse) */
+.libraries-pane { max-width: 42rem; }
+.libraries-tabs { gap: 0.5rem; flex-wrap: wrap; }
+.libraries-pane .field select { text-align: left; }
+.file-card { gap: 0.35rem; }
+.file-card:hover { background: var(--elevated); border-color: var(--muted); }
+.file-actions { gap: 0.5rem; margin-top: 0.35rem; }
+.store-unset { border-left: 3px solid var(--danger, #c45); padding-left: 0.85rem; }
+.file-preview {
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.file-preview-body {
+  margin: 0.5rem 0 0;
+  max-height: 22rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--fg);
+}
