@@ -8,6 +8,7 @@ import json
 from sqlalchemy.orm import Session
 
 from donna_api.llm import complete_chat, provider_pair, stream_chat
+from donna_api.usage import estimate_tokens, record_usage, resolve_group_id
 from donna_api.models import Agent, AgentRun, AgentTask, Output, Provider
 from donna_api.sandbox import Sandbox
 from donna_harness.plan import (
@@ -475,6 +476,7 @@ def run_specialist(
         text = _format_hits(hits)
 
     model_note = ""
+    specialist_usage: dict = {}
     inf_configured = bool(str((config.get("inference") or {}).get("base_url") or "").strip()) or bool(agent.provider_id)
     if inf_configured and agent.model_name:
         try:
@@ -500,8 +502,17 @@ def run_specialist(
                 fallback_base_url=fb_base,
                 fallback_api_key=fb_key,
                 fallback_model=fb_model,
+                usage_out=specialist_usage,
             )
             text = model_note or text
+            if not specialist_usage.get("prompt_tokens") and not specialist_usage.get("completion_tokens"):
+                specialist_usage["prompt_tokens"] = estimate_tokens(
+                    *(str(m.get("content") or "") for m in specialist_msgs)
+                )
+                specialist_usage["completion_tokens"] = estimate_tokens(text)
+                specialist_usage["estimated"] = True
+            specialist_usage["model_name"] = model or agent.model_name or ""
+            specialist_usage["recorded"] = True
         except (InferenceNotConfigured, EgressDenied) as exc:
             extra = str(exc)
         except Exception as exc:
@@ -531,6 +542,22 @@ def run_specialist(
     )
     db.add(child)
     db.flush()
+    if specialist_usage.get("recorded"):
+        record_usage(
+            db,
+            org_id=org_id,
+            user_id=actor_id,
+            group_id=resolve_group_id(db, actor_id),
+            business_unit_id=None,
+            matter_id=matter_id,
+            conversation_id=conversation_id,
+            agent_run_id=child.id,
+            model_name=str(specialist_usage.get("model_name") or agent.model_name or ""),
+            prompt_tokens=int(specialist_usage.get("prompt_tokens") or 0),
+            completion_tokens=int(specialist_usage.get("completion_tokens") or 0),
+            event_type="orchestrate",
+            tokens_estimated=bool(specialist_usage.get("estimated", True)),
+        )
     return {
         "worker_type": worker_type,
         "agent_id": agent.id,
@@ -553,6 +580,7 @@ def synthesize(
     plan: Plan,
     notes: list[dict],
     history: list[dict],
+    usage_out: dict | None = None,
 ) -> Iterator[str]:
     cites = []
     blocks = [f"Plan: {plan.rationale}", f"Specialists: {', '.join(plan.workers) or 'none'}"]
@@ -600,6 +628,7 @@ def synthesize(
             fallback_base_url=fb_base,
             fallback_api_key=fb_key,
             fallback_model=fb_model,
+            usage_out=usage_out,
         )
     except InferenceNotConfigured as exc:
         yield str(exc)

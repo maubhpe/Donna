@@ -402,3 +402,25 @@ class AuditEvent(Base):
     entity_id: Mapped[str] = mapped_column(String(36), default="")
     detail: Mapped[str] = mapped_column(String(400), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UsageEvent(Base):
+    """Local-only model/token usage row for Command Center aggregates (cc-1 writes)."""
+
+    __tablename__ = "usage_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    group_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    business_unit_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    agent_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    model_name: Mapped[str] = mapped_column(String(200), default="")
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    event_type: Mapped[str] = mapped_column(String(64), default="chat.turn")
+    tokens_estimated: Mapped[bool] = mapped_column(Boolean, default=True)
+    __table_args__ = (Index("ix_usage_events_org_created", "org_id", "created_at"),)
+
