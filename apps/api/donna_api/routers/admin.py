@@ -24,8 +24,11 @@ from donna_api.usage import (
     usage_active_users,
     usage_by_business_unit,
     usage_by_group,
+    usage_by_matter,
     usage_by_model,
     usage_by_user,
+    usage_files_per_matter,
+    usage_matter_overview,
     usage_summary,
 )
 from donna_api.policy import assert_discover_destination, overlay_live_settings
@@ -657,3 +660,30 @@ def admin_usage_active_users(
     filters: dict = Depends(_usage_filters),
 ) -> dict:
     return usage_active_users(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/matters-overview")
+def admin_usage_matters_overview(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_matter_overview(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/files-per-matter")
+def admin_usage_files_per_matter(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_files_per_matter(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/by-matter")
+def admin_usage_by_matter(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_by_matter(db, org_id=actor.org_id, **filters)

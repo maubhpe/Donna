@@ -30,6 +30,28 @@ type ActiveDay = {
   events?: number;
 };
 
+type MatterOverview = {
+  matters_managed?: number;
+  matters_open?: number;
+  matters_resolved?: number;
+  matters_with_usage?: number;
+  files_total?: number;
+};
+
+type FilesPerMatterRow = {
+  matter_id?: string | null;
+  title?: string;
+  status?: string;
+  file_count?: number;
+};
+
+type MatterUsageRow = {
+  matter_id?: string | null;
+  title?: string;
+  events?: number;
+  total_tokens?: number;
+};
+
 function Err({ text }: { text: string }) {
   return text ? (
     <p className="danger" role="alert">
@@ -80,6 +102,9 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [powerUsers, setPowerUsers] = useState<PowerUserRow[]>([]);
   const [activeSeries, setActiveSeries] = useState<ActiveDay[]>([]);
+  const [matterOverview, setMatterOverview] = useState<MatterOverview | null>(null);
+  const [filesPerMatter, setFilesPerMatter] = useState<FilesPerMatterRow[]>([]);
+  const [matterUsage, setMatterUsage] = useState<MatterUsageRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -108,18 +133,27 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
       api<UsageSummary>(`/admin/usage/summary?${qs}`),
       api<{ items?: PowerUserRow[] }>(`/admin/usage/by-user?${qs}`),
       api<{ series?: ActiveDay[] }>(`/admin/usage/active-users?${qs}`),
+      api<MatterOverview>(`/admin/usage/matters-overview?${qs}`),
+      api<{ items?: FilesPerMatterRow[] }>(`/admin/usage/files-per-matter?${qs}`),
+      api<{ items?: MatterUsageRow[] }>(`/admin/usage/by-matter?${qs}`),
     ])
-      .then(([sum, byUser, active]) => {
+      .then(([sum, byUser, active, matters, files, byMatter]) => {
         if (cancelled) return;
         setSummary(sum || null);
         setPowerUsers(Array.isArray(byUser?.items) ? byUser.items : []);
         setActiveSeries(Array.isArray(active?.series) ? active.series : []);
+        setMatterOverview(matters || null);
+        setFilesPerMatter(Array.isArray(files?.items) ? files.items : []);
+        setMatterUsage(Array.isArray(byMatter?.items) ? byMatter.items : []);
       })
       .catch((err) => {
         if (cancelled) return;
         setSummary(null);
         setPowerUsers([]);
         setActiveSeries([]);
+        setMatterOverview(null);
+        setFilesPerMatter([]);
+        setMatterUsage([]);
         const msg = err instanceof Error ? err.message : "load failed";
         setError(forbidMessage(msg));
       })
@@ -314,11 +348,127 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
 
       <section className="cc-card" aria-labelledby="cc-matters-title">
         <h2 id="cc-matters-title" className="empty-title">
-          Matters &amp; files
+          Matters managed / resolved
         </h2>
-        <div className="empty-state">
-          <p className="muted">Matter metrics land in a later cut.</p>
-        </div>
+        {!error && matterOverview ? (
+          <div className="cc-metrics" aria-label="Matter overview">
+            <div className="cc-metric">
+              <span className="cc-metric-label">Managed (window)</span>
+              <span className="cc-metric-value">
+                {formatCount(matterOverview.matters_managed)}
+              </span>
+            </div>
+            <div className="cc-metric">
+              <span className="cc-metric-label">Resolved (window)</span>
+              <span className="cc-metric-value">
+                {formatCount(matterOverview.matters_resolved)}
+              </span>
+            </div>
+            <div className="cc-metric">
+              <span className="cc-metric-label">Open (all)</span>
+              <span className="cc-metric-value">
+                {formatCount(matterOverview.matters_open)}
+              </span>
+            </div>
+            <div className="cc-metric">
+              <span className="cc-metric-label">With usage</span>
+              <span className="cc-metric-value">
+                {formatCount(matterOverview.matters_with_usage)}
+              </span>
+            </div>
+            <div className="cc-metric">
+              <span className="cc-metric-label">Files total</span>
+              <span className="cc-metric-value">
+                {formatCount(matterOverview.files_total)}
+              </span>
+            </div>
+          </div>
+        ) : null}
+        {!error && !matterOverview && !loading ? (
+          <div className="empty-state">
+            <p className="muted">No matter overview available.</p>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="cc-card" aria-labelledby="cc-files-title">
+        <h2 id="cc-files-title" className="empty-title">
+          Files per Matter
+        </h2>
+        {!error && filesPerMatter.length === 0 ? (
+          <div className="empty-state">
+            <p className="muted">No matters/files to list yet.</p>
+          </div>
+        ) : null}
+        {!error && filesPerMatter.length > 0 ? (
+          <ul className="cc-bars" aria-label="Files per matter">
+            {filesPerMatter.map((row) => {
+              const maxFiles = Math.max(
+                1,
+                ...filesPerMatter.map((r) => Number(r.file_count || 0)),
+              );
+              const n = Number(row.file_count || 0);
+              const pct = Math.max(4, Math.round((n / maxFiles) * 100));
+              const label = (row.title || "").trim() || shortId(row.matter_id);
+              return (
+                <li key={row.matter_id || label} className="cc-bar-row">
+                  <div className="cc-bar-meta">
+                    <span className="cc-bar-label" title={row.matter_id || ""}>
+                      {label}
+                      {row.status ? (
+                        <span className="muted"> · {row.status}</span>
+                      ) : null}
+                    </span>
+                    <span className="cc-bar-value">{formatCount(n)} files</span>
+                  </div>
+                  <div className="cc-bar-track" aria-hidden>
+                    <div className="cc-bar-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </section>
+
+      <section className="cc-card" aria-labelledby="cc-matter-usage-title">
+        <h2 id="cc-matter-usage-title" className="empty-title">
+          Usage by Matter
+        </h2>
+        {!error && matterUsage.length === 0 ? (
+          <div className="empty-state">
+            <p className="muted">No matter-scoped usage in this window yet.</p>
+          </div>
+        ) : null}
+        {!error && matterUsage.length > 0 ? (
+          <ul className="cc-bars" aria-label="Usage by matter">
+            {matterUsage.map((row) => {
+              const maxTok = Math.max(
+                1,
+                ...matterUsage.map((r) => Number(r.total_tokens || 0)),
+              );
+              const tokens = Number(row.total_tokens || 0);
+              const pct = Math.max(4, Math.round((tokens / maxTok) * 100));
+              const label = (row.title || "").trim() || shortId(row.matter_id);
+              return (
+                <li key={row.matter_id || label} className="cc-bar-row">
+                  <div className="cc-bar-meta">
+                    <span className="cc-bar-label" title={row.matter_id || ""}>
+                      {label}
+                    </span>
+                    <span className="cc-bar-value">
+                      {formatCount(tokens)} tokens · {formatCount(row.events)}{" "}
+                      events
+                    </span>
+                  </div>
+                  <div className="cc-bar-track" aria-hidden>
+                    <div className="cc-bar-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
       </section>
     </div>
   );
