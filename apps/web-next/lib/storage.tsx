@@ -232,36 +232,27 @@ export function StoragePane() {
 
   const urlReady = Boolean(draft.endpoint.trim());
 
-  function openCreate() {
-    setCreating(true);
-    setExpanded(false);
-    setError("");
-    setNote("");
-  }
-
   return (
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
-        <p className="provider-lead">Configure your local object store here</p>
-        <button className="btn primary" type="button" onClick={openCreate} disabled={creating || Boolean(row)}>
+        <p className="provider-lead">Configure local object store</p>
+        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
           New
         </button>
       </div>
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
 
-      {creating || !row ? (
+      {creating ? (
         <article className="admin-card admin-card-open">
           <div className="admin-card-head">
             <div className="admin-card-titleblock">
-              <span className="admin-card-name">{row ? "New storage" : "Storage"}</span>
-              <span className="admin-card-status">Test uses fail-closed allowlist · MinIO local default</span>
+              <span className="admin-card-name">New storage</span>
+              <span className="admin-card-status">Test uses fail-closed allowlist</span>
             </div>
-            {creating && row ? (
-              <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
-                Cancel
-              </button>
-            ) : null}
+            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+              Cancel
+            </button>
           </div>
           <div className="admin-card-body">
             <label className="field">
@@ -303,15 +294,10 @@ export function StoragePane() {
               </select>
             </label>
             <div className="row">
-              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testStorage()}>
+              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testStorage(draft)}>
                 Test
               </button>
-              <button
-                className="btn primary"
-                type="button"
-                disabled={pending || !urlReady}
-                onClick={() => void addStorage().then(() => setCreating(false))}
-              >
+              <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addStorage()}>
                 Add
               </button>
             </div>
@@ -319,15 +305,15 @@ export function StoragePane() {
         </article>
       ) : null}
 
-      {row && edit ? (
+      {!row || !edit ? (
+        !creating ? <p className="muted">None yet — use New to configure storage.</p> : null
+      ) : (
         <div className="admin-card-list">
           <article className={`admin-card${expanded ? " admin-card-open" : ""}`}>
             <div className="admin-card-head">
               <div className="admin-card-titleblock">
                 <span className="admin-card-name">{row.name || "Storage"}</span>
-                <span className="admin-card-status">
-                  {row.endpoint || "no endpoint"} · bucket {row.bucket || "—"}
-                </span>
+                <span className="admin-card-status">{s3Status(row)}</span>
               </div>
               <button
                 className="icon-btn"
@@ -393,6 +379,9 @@ export function StoragePane() {
                   </select>
                 </label>
                 <div className="row">
+                  <button className="btn" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void testStorage(edit)}>
+                    Test
+                  </button>
                   <button className="btn" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void modifyStorage()}>
                     Modify
                   </button>
@@ -401,11 +390,10 @@ export function StoragePane() {
             ) : null}
           </article>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
-
 
 export function KnowledgePane() {
   const [error, setError] = useState("");
@@ -510,36 +498,27 @@ export function KnowledgePane() {
 
   const urlReady = Boolean(draft.url.trim());
 
-  function openCreate() {
-    setCreating(true);
-    setExpanded(false);
-    setError("");
-    setNote("");
-  }
-
   return (
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
-        <p className="provider-lead">Configure your local Qdrant here</p>
-        <button className="btn primary" type="button" onClick={openCreate} disabled={creating || Boolean(row)}>
+        <p className="provider-lead">Configure local Qdrant</p>
+        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
           New
         </button>
       </div>
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
 
-      {creating || !row ? (
+      {creating ? (
         <article className="admin-card admin-card-open">
           <div className="admin-card-head">
             <div className="admin-card-titleblock">
-              <span className="admin-card-name">{row ? "New knowledge" : "Knowledge"}</span>
-              <span className="admin-card-status">Test uses fail-closed allowlist · Qdrant only</span>
+              <span className="admin-card-name">New knowledge store</span>
+              <span className="admin-card-status">Test uses fail-closed allowlist</span>
             </div>
-            {creating && row ? (
-              <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
-                Cancel
-              </button>
-            ) : null}
+            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+              Cancel
+            </button>
           </div>
           <div className="admin-card-body">
             <label className="field">
@@ -555,19 +534,18 @@ export function KnowledgePane() {
               <input value={draft.collection} onChange={(e) => setDraft({ ...draft, collection: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
+              Driver
+              <input value="qdrant" readOnly disabled />
+            </label>
+            <label className="field">
               API key
               <input value={draft.api_key} onChange={(e) => setDraft({ ...draft, api_key: e.target.value })} autoComplete="off" />
             </label>
             <div className="row">
-              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testKnowledge()}>
+              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testKnowledge(draft)}>
                 Test
               </button>
-              <button
-                className="btn primary"
-                type="button"
-                disabled={pending || !urlReady}
-                onClick={() => void addKnowledge().then(() => setCreating(false))}
-              >
+              <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addKnowledge()}>
                 Add
               </button>
             </div>
@@ -575,15 +553,15 @@ export function KnowledgePane() {
         </article>
       ) : null}
 
-      {row && edit ? (
+      {!row || !edit ? (
+        !creating ? <p className="muted">None yet — use New to configure knowledge.</p> : null
+      ) : (
         <div className="admin-card-list">
           <article className={`admin-card${expanded ? " admin-card-open" : ""}`}>
             <div className="admin-card-head">
               <div className="admin-card-titleblock">
                 <span className="admin-card-name">{row.name || "Knowledge"}</span>
-                <span className="admin-card-status">
-                  {row.url || "no URL"} · {row.collection || "—"}
-                </span>
+                <span className="admin-card-status">{vectorStatus(row)}</span>
               </div>
               <button
                 className="icon-btn"
@@ -613,6 +591,10 @@ export function KnowledgePane() {
                   <input value={edit.collection} onChange={(e) => setEdit({ ...edit, collection: e.target.value })} autoComplete="off" />
                 </label>
                 <label className="field">
+                  Driver
+                  <input value="qdrant" readOnly disabled />
+                </label>
+                <label className="field">
                   API key
                   <input
                     type="password"
@@ -622,6 +604,9 @@ export function KnowledgePane() {
                   />
                 </label>
                 <div className="row">
+                  <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void testKnowledge(edit)}>
+                    Test
+                  </button>
                   <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void modifyKnowledge()}>
                     Modify
                   </button>
@@ -630,8 +615,7 @@ export function KnowledgePane() {
             ) : null}
           </article>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }
-

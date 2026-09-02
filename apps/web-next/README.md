@@ -74,9 +74,3 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - **Model Providers**, **Storage**, and **Knowledge** panes: collapsed cards show name + light status; pencil expands the existing inline editor; **New** opens the create form.
 - Reuses `GET/POST/PATCH/DELETE /v1/admin/providers` (+ `/test`, `/{id}/discover`), `GET/PUT /v1/admin/s3` (+ `/test`), `GET/PUT /v1/admin/vector` (+ `/test`). Test/Discover remain fail-closed allowlist on the API.
 - Users/Groups left as-is (phase 10). Security egress Admin not changed this phase. No AGPL; vault upload still held.
-
-## Admin cards (phase 8)
-
-- Model Providers, Storage, and Knowledge panes use collapsed cards: name + light status, pencil expands the existing editor, New opens the create form.
-- Test (and Discover where used) stay on existing `/v1/admin/...` endpoints with fail-closed allowlist — no new sockets.
-- Users/Groups unchanged (phase 10).

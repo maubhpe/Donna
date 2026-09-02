@@ -65,15 +65,13 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Recent Matters:** up to 20 matters you recently opened in this browser (localStorage). Server `last_opened_at` can follow later.
 
-**Admin cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + status + pencil expands the editor; New opens create). Test/Discover stay fail-closed allowlist.
-
 **Assistant History:** list past chat threads from `GET /v1/conversations` (filter + message preview); Continue opens Legal Assistant on that matter/conversation. Existing `/v1` only.
 
 **Workflows:** list `/v1/workflows` (name, enabled, step count); open detail via `GET /v1/workflows/{id}`; run on a matter with `POST /v1/workflows/{id}/run` (existing endpoints only; fail closed when disabled or missing matter).
 
-**Administration cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + light status; pencil expands the existing editor; New opens the create form). Test/Discover stay on existing fail-closed allowlisted `/v1/admin/*` endpoints. Users/Groups unchanged this phase.
-
 **Review Tables:** matter-scoped list via `GET /v1/matters/{id}/review-tables`; open detail with `GET /v1/review-tables/{id}`; create with `POST …/review-tables` (default Extract/Risk schema); stub run `POST …/run`; CSV export `GET …/export`. Empty states for no matters / no tables / no rows — existing `/v1` only; no extraction rewrite.
+
+**Administration cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + light status; pencil expands the existing editor; New opens the create form). Test/Discover stay on existing fail-closed allowlisted `/v1/admin/*` endpoints. Users/Groups unchanged this phase.
 
 **Libraries:** browse matter vault files (selectable matter or all-matters firm list) via existing `/v1/matters/{id}/files`, with light preview/download through `/v1/files/{id}/content` and `/download`. Empty states when no files or object store unset; no general vault upload in this cut (upload remains in Legal Assistant).
 
