@@ -21,6 +21,8 @@ Cookie plus CSRF, same as apps/web/donna_web/ui.html talking to FastAPI:
 
 - POST /v1/auth/login body email and password
 - GET /v1/auth/me
+- PATCH /v1/auth/me body display_name (local profile)
+- POST /v1/auth/password body current_password + new_password (local only; other sessions cleared)
 - POST /v1/auth/logout
 
 Session cookie donna_session (HttpOnly). CSRF cookie donna_session_csrf is sent as X-CSRF-Token on non-GET requests. credentials include.

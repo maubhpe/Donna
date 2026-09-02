@@ -37,6 +37,7 @@ export function AppShell({ me }: Props) {
   const convoId = sp.get("convo") || "";
   const query = sp.get("q") || "";
   const admin = isAdmin(me);
+  const [displayName, setDisplayName] = useState(me.display_name || "");
   const [matters, setMatters] = useState<MatterRow[]>([]);
   const [userOpen, setUserOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(Boolean(query) || pane === "matters");
@@ -206,7 +207,7 @@ export function AppShell({ me }: Props) {
         <div className="rail-foot">
           <button className="rail-user" type="button" onClick={() => setUserOpen((v) => !v)}>
             <Icon.User />
-            <span>{me.display_name || me.email}</span>
+            <span>{displayName || me.email}</span>
           </button>
           {userOpen ? (
             <div className="rail-menu">
@@ -246,8 +247,9 @@ export function AppShell({ me }: Props) {
             convoId={convoId}
             query={query}
             admin={admin}
-            displayName={me.display_name}
+            displayName={displayName}
             email={me.email}
+            onDisplayName={setDisplayName}
             matters={matters}
             onMatters={setMatters}
             onOpenMatter={openMatter}

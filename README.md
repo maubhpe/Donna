@@ -73,6 +73,8 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Administration cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + light status; pencil expands the existing editor; New opens the create form). Test/Discover stay on existing fail-closed allowlisted `/v1/admin/*` endpoints. Users/Groups unchanged this phase.
 
+**Profile / password:** Profile pane shows email and editable display name (`PATCH /v1/auth/me`); Change password uses local auth only (`POST /v1/auth/password` with current + new). No OIDC/IdP. Agents and Skills stay reachable from the profile / Settings menu.
+
 **Libraries:** browse matter vault files (selectable matter or all-matters firm list) via existing `/v1/matters/{id}/files`, with light preview/download through `/v1/files/{id}/content` and `/download`. Empty states when no files or object store unset; no general vault upload in this cut (upload remains in Legal Assistant).
 
 ## More docs

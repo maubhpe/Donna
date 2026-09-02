@@ -87,6 +87,7 @@ export function RightPane(props: {
   onQuery: (q: string) => void;
   onContinueConvo?: (matterId: string, convoId: string) => void;
   onGo?: (pane: Pane) => void;
+  onDisplayName?: (name: string) => void;
 }) {
   switch (props.pane) {
     case "home":
@@ -156,6 +157,7 @@ export function RightPane(props: {
         <ProfilePane
           displayName={props.displayName}
           email={props.email}
+          onDisplayName={props.onDisplayName}
           onGo={props.onGo}
         />
       );
@@ -1313,10 +1315,12 @@ function UsersPane() {
 function ProfilePane({
   displayName,
   email,
+  onDisplayName,
   onGo,
 }: {
   displayName: string;
   email: string;
+  onDisplayName?: (name: string) => void;
   onGo?: (pane: Pane) => void;
 }) {
   const [name, setName] = useState(displayName || "");
@@ -1345,10 +1349,13 @@ function ProfilePane({
     }
     setNamePending(true);
     try {
-      await api<{ user: { display_name: string } }>("/auth/me", {
+      const r = await api<{ user: { display_name: string } }>("/auth/me", {
         method: "PATCH",
         body: JSON.stringify({ display_name: trimmed }),
       });
+      const next = r.user?.display_name || trimmed;
+      setName(next);
+      onDisplayName?.(next);
       setNameNote("Display name updated");
     } catch (err) {
       setNameError(err instanceof Error ? err.message : "update failed");
