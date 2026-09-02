@@ -98,3 +98,5 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 ## Command Center (cc-3)
 
 - Admin-only shell against local `/v1/admin/usage/summary` (window week|month|quarter; optional user_id/group_id/model_name). No egress analytics; chart cards deferred to later cuts.
+
+Command Center (admin): Top Power Users and Active Users history from local `/v1/admin/usage/by-user` and `/v1/admin/usage/active-users` (display_name + ids; no email/prompt egress).

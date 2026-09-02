@@ -97,3 +97,4 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 Apache-2.0 for Donna original code. Do not paste AGPL sources into this tree.
 
+Command Center (admin): Top Power Users and Active Users history from local `/v1/admin/usage/by-user` and `/v1/admin/usage/active-users` (display_name + ids; no email/prompt egress).

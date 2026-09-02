@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Query, Session
 
-from donna_api.models import GroupMember, UsageEvent
+from donna_api.models import GroupMember, UsageEvent, User
 
 WINDOW_DAYS = {"week": 7, "month": 30, "quarter": 90}
 
@@ -187,8 +187,108 @@ def _group_rows(
     return {"window": win, "since": since.isoformat(), "items": items}
 
 
-def usage_by_user(db: Session, **kwargs) -> dict:
-    return _group_rows(db, dimension=UsageEvent.user_id, key_name="user_id", **kwargs)
+def usage_by_user(
+    db: Session,
+    *,
+    org_id: str,
+    window: str = "week",
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+    limit: int = 25,
+) -> dict:
+    """Top users by total tokens; display_name for admin UI (no email)."""
+    win, since = window_since(window)
+    events, prompt_tokens, completion_tokens = _token_sums()
+    total_tokens = func.coalesce(
+        func.sum(UsageEvent.prompt_tokens + UsageEvent.completion_tokens), 0
+    )
+    q = (
+        usage_base_query(
+            db,
+            org_id=org_id,
+            since=since,
+            user_id=user_id,
+            group_id=group_id,
+            business_unit_id=business_unit_id,
+            model_name=model_name,
+        )
+        .outerjoin(User, User.id == UsageEvent.user_id)
+        .with_entities(
+            UsageEvent.user_id.label("user_id"),
+            User.display_name.label("display_name"),
+            events.label("events"),
+            prompt_tokens.label("prompt_tokens"),
+            completion_tokens.label("completion_tokens"),
+            total_tokens.label("total_tokens"),
+        )
+        .group_by(UsageEvent.user_id, User.display_name)
+        .order_by(total_tokens.desc())
+        .limit(limit)
+    )
+    items = [
+        {
+            "user_id": r.user_id,
+            "display_name": r.display_name or "",
+            "events": int(r.events or 0),
+            "prompt_tokens": int(r.prompt_tokens or 0),
+            "completion_tokens": int(r.completion_tokens or 0),
+            "total_tokens": int(r.total_tokens or 0),
+        }
+        for r in q.all()
+    ]
+    return {"window": win, "since": since.isoformat(), "items": items}
+
+
+def usage_active_users(
+    db: Session,
+    *,
+    org_id: str,
+    window: str = "week",
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+) -> dict:
+    """Daily distinct active users for Command Center history (local Postgres)."""
+    win, since = window_since(window)
+    day = func.date_trunc("day", UsageEvent.created_at)
+    q = (
+        usage_base_query(
+            db,
+            org_id=org_id,
+            since=since,
+            user_id=user_id,
+            group_id=group_id,
+            business_unit_id=business_unit_id,
+            model_name=model_name,
+        )
+        .with_entities(
+            day.label("day"),
+            func.count(func.distinct(UsageEvent.user_id)).label("active_users"),
+            func.count(UsageEvent.id).label("events"),
+        )
+        .group_by(day)
+        .order_by(day.asc())
+    )
+    series = []
+    for r in q.all():
+        t = r.day
+        if isinstance(t, datetime):
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=timezone.utc)
+            iso = t.astimezone(timezone.utc).date().isoformat()
+        else:
+            iso = str(t)[:10]
+        series.append(
+            {
+                "day": iso,
+                "active_users": int(r.active_users or 0),
+                "events": int(r.events or 0),
+            }
+        )
+    return {"window": win, "since": since.isoformat(), "series": series}
 
 
 def usage_by_group(db: Session, **kwargs) -> dict:
