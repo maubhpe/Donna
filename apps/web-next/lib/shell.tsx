@@ -48,6 +48,13 @@ export function AppShell({ me }: Props) {
     applyPrefs(loadPrefs());
   }, []);
 
+  // Fail-closed: non-admins cannot keep Command Center open via ?pane=
+  useEffect(() => {
+    if (pane === "command-center" && !admin) {
+      router.replace("/");
+    }
+  }, [pane, admin, router]);
+
   useEffect(() => {
     setSearchDraft(query);
     if (query) setSearchOpen(true);

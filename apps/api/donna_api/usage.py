@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -468,3 +470,121 @@ def usage_by_matter(
         for r in q.all()
     ]
     return {"window": win, "since": since.isoformat(), "items": items}
+
+
+_EXPORT_DATASETS = frozenset({"summary", "by-user", "by-matter", "active-users", "files-per-matter"})
+
+
+def usage_export_csv(
+    db: Session,
+    *,
+    org_id: str,
+    dataset: str = "by-user",
+    window: str = "week",
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+) -> tuple[str, str]:
+    """Build a local CSV (filename, body) for Command Center export. No egress."""
+    key = (dataset or "by-user").strip().lower()
+    if key not in _EXPORT_DATASETS:
+        raise HTTPException(
+            status_code=400,
+            detail="dataset must be summary, by-user, by-matter, active-users, or files-per-matter",
+        )
+    filters = dict(
+        org_id=org_id,
+        window=window,
+        user_id=user_id,
+        group_id=group_id,
+        business_unit_id=business_unit_id,
+        model_name=model_name,
+    )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    win, since = window_since(window)
+    if key == "summary":
+        row = usage_summary(db, **filters)
+        writer.writerow(
+            [
+                "window",
+                "since",
+                "events",
+                "prompt_tokens",
+                "completion_tokens",
+                "unique_users",
+                "unique_models",
+            ]
+        )
+        writer.writerow(
+            [
+                row.get("window", win),
+                row.get("since", since.isoformat()),
+                row.get("events", 0),
+                row.get("prompt_tokens", 0),
+                row.get("completion_tokens", 0),
+                row.get("unique_users", 0),
+                row.get("unique_models", 0),
+            ]
+        )
+    elif key == "by-user":
+        data = usage_by_user(db, **filters)
+        writer.writerow(
+            [
+                "user_id",
+                "display_name",
+                "events",
+                "prompt_tokens",
+                "completion_tokens",
+                "total_tokens",
+            ]
+        )
+        for item in data.get("items") or []:
+            writer.writerow(
+                [
+                    item.get("user_id") or "",
+                    item.get("display_name") or "",
+                    item.get("events", 0),
+                    item.get("prompt_tokens", 0),
+                    item.get("completion_tokens", 0),
+                    item.get("total_tokens", 0),
+                ]
+            )
+    elif key == "by-matter":
+        data = usage_by_matter(db, **filters)
+        writer.writerow(
+            ["matter_id", "title", "events", "prompt_tokens", "completion_tokens", "total_tokens"]
+        )
+        for item in data.get("items") or []:
+            writer.writerow(
+                [
+                    item.get("matter_id") or "",
+                    item.get("title") or "",
+                    item.get("events", 0),
+                    item.get("prompt_tokens", 0),
+                    item.get("completion_tokens", 0),
+                    item.get("total_tokens", 0),
+                ]
+            )
+    elif key == "active-users":
+        data = usage_active_users(db, **filters)
+        writer.writerow(["day", "active_users", "events"])
+        for item in data.get("series") or []:
+            writer.writerow(
+                [item.get("day") or "", item.get("active_users", 0), item.get("events", 0)]
+            )
+    else:  # files-per-matter
+        data = usage_files_per_matter(db, **filters)
+        writer.writerow(["matter_id", "title", "status", "file_count"])
+        for item in data.get("items") or []:
+            writer.writerow(
+                [
+                    item.get("matter_id") or "",
+                    item.get("title") or "",
+                    item.get("status") or "",
+                    item.get("file_count", 0),
+                ]
+            )
+    filename = f"donna-usage-{key}-{win}.csv"
+    return filename, buf.getvalue()

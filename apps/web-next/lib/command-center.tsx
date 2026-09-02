@@ -94,6 +94,36 @@ function forbidMessage(msg: string): string {
   return msg;
 }
 
+async function downloadUsageCsv(qs: string, dataset: string) {
+  const res = await fetch(`/v1/admin/usage/export.csv?dataset=${encodeURIComponent(dataset)}&${qs}`, {
+    credentials: "include",
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let detail = res.statusText || "export failed";
+    try {
+      const data = JSON.parse(text) as { detail?: unknown };
+      if (typeof data.detail === "string") detail = data.detail;
+    } catch {
+      if (text.trim()) detail = text.slice(0, 200);
+    }
+    throw new Error(detail);
+  }
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = /filename="([^"]+)"/i.exec(cd);
+  const filename = m?.[1] || `donna-usage-${dataset}.csv`;
+  const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+
 export function CommandCenterPane({ admin }: { admin: boolean }) {
   const [windowKey, setWindowKey] = useState<WindowKey>("week");
   const [userId, setUserId] = useState("");
@@ -107,6 +137,9 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
   const [matterUsage, setMatterUsage] = useState<MatterUsageRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [exportDataset, setExportDataset] = useState("by-user");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
 
   const queryKey = useMemo(
     () => [windowKey, userId.trim(), groupId.trim(), modelName.trim()].join("|"),
@@ -172,7 +205,9 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
     return (
       <div className="empty-state">
         <p className="empty-title">Command Center</p>
-        <p className="muted">Command Center is available to administrators.</p>
+        <p className="muted">
+          Command Center requires the <code>app_admin</code> role (fail-closed).
+        </p>
       </div>
     );
   }
@@ -185,8 +220,8 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
   return (
     <div className="stack cc-shell">
       <p className="muted">
-        Local usage from <code>/v1/admin/usage</code> (ids + counts only). No
-        external analytics egress.
+        Local usage from <code>/v1/admin/usage</code> (ids + counts only). CSV
+        export is browser download from this host — no external analytics egress.
       </p>
 
       <div className="cc-filters row">
@@ -232,9 +267,51 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
             autoComplete="off"
           />
         </label>
+        <label className="field">
+          Export
+          <select
+            value={exportDataset}
+            onChange={(e) => setExportDataset(e.target.value)}
+            aria-label="CSV export dataset"
+          >
+            <option value="by-user">By user</option>
+            <option value="by-matter">By matter</option>
+            <option value="active-users">Active users</option>
+            <option value="files-per-matter">Files per matter</option>
+            <option value="summary">Summary</option>
+          </select>
+        </label>
+        <div className="field">
+          <span className="muted" style={{ fontSize: "0.8rem" }}>
+            Local CSV
+          </span>
+          <button
+            type="button"
+            className="btn"
+            disabled={exporting}
+            onClick={() => {
+              const params = new URLSearchParams();
+              params.set("window", windowKey);
+              if (userId.trim()) params.set("user_id", userId.trim());
+              if (groupId.trim()) params.set("group_id", groupId.trim());
+              if (modelName.trim()) params.set("model_name", modelName.trim());
+              setExporting(true);
+              setExportError("");
+              downloadUsageCsv(params.toString(), exportDataset)
+                .catch((err) => {
+                  const msg = err instanceof Error ? err.message : "export failed";
+                  setExportError(forbidMessage(msg));
+                })
+                .finally(() => setExporting(false));
+            }}
+          >
+            {exporting ? "Exporting…" : "Download CSV"}
+          </button>
+        </div>
       </div>
 
       <Err text={error} />
+      <Err text={exportError} />
 
       {loading && !summary && !error ? <Note>Loading usage…</Note> : null}
 

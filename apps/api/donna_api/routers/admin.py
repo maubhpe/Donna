@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ from donna_api.usage import (
     usage_by_matter,
     usage_by_model,
     usage_by_user,
+    usage_export_csv,
     usage_files_per_matter,
     usage_matter_overview,
     usage_summary,
@@ -565,7 +566,11 @@ def admin_groups(
 
 @router.get("/rbac")
 def admin_rbac(actor: Actor = Depends(require_role("app_admin"))) -> dict:
-    return {"roles": list(ROLES)}
+    # Command Center / usage aggregates stay app_admin-only (Security Admin maps here until role matrix expands).
+    return {
+        "roles": list(ROLES),
+        "command_center": {"roles": ["app_admin"], "export": "local_csv_only"},
+    }
 
 
 @router.get("/audit")
@@ -687,3 +692,19 @@ def admin_usage_by_matter(
     filters: dict = Depends(_usage_filters),
 ) -> dict:
     return usage_by_matter(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/export.csv")
+def admin_usage_export_csv(
+    dataset: str = Query("by-user"),
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> Response:
+    """Local CSV download for Command Center (no phone-home analytics)."""
+    filename, body = usage_export_csv(db, org_id=actor.org_id, dataset=dataset, **filters)
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store",
+    }
+    return Response(content=body, media_type="text/csv; charset=utf-8", headers=headers)

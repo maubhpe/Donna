@@ -96,3 +96,5 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 ## License
 
 Apache-2.0 for Donna original code. Do not paste AGPL sources into this tree.
+
+Command Center (cc-6): `app_admin`-only role gate (URL bounce + API 403); local CSV via `GET /v1/admin/usage/export.csv` (browser download, no phone-home).

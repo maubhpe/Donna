@@ -102,3 +102,5 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 Command Center (admin): Top Power Users and Active Users history from local `/v1/admin/usage/by-user` and `/v1/admin/usage/active-users` (display_name + ids; no email/prompt egress).
 
 Command Center (admin): Matters managed/resolved + Files per Matter from local /v1/admin/usage/matters-overview, /files-per-matter, /by-matter (titles/ids only; no vault bytes).
+
+Command Center (cc-6): `app_admin`-only role gate (URL bounce + API 403); local CSV via `GET /v1/admin/usage/export.csv` (browser download, no phone-home).
