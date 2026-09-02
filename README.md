@@ -61,6 +61,10 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Legal Assistant home:** compose and plan-then-approve chat; upload files into the current Legal Assistant matter vault; pick an enabled workflow to seed the composer; four quick actions (Cite sources, Search vault, Read matter files, Write deliverable) that send closed-tool skill prompts — no web_search, fetch_url, or external upload.
 
+**Matters:** browse and open matters from `/v1/matters` (title + client); create a matter from the same pane; filter client-side by title/client. The rail magnifying glass searches your matters and opens the Matters pane with results.
+
+**Recent Matters:** up to 20 matters you recently opened in this browser (localStorage). Server `last_opened_at` can follow later.
+
 ## More docs
 
 - [Docker Compose install](docs/install-docker.md)

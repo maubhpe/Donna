@@ -4,9 +4,11 @@ export type MatterRow = {
   client_name?: string;
   status?: string;
   created_at?: string;
+  description?: string;
 };
 
 const KEY = "donna.recentMatterIds";
+const MAX_RECENTS = 20;
 
 export function recentIds(): string[] {
   if (typeof window === "undefined") return [];
@@ -20,21 +22,30 @@ export function recentIds(): string[] {
 }
 
 export function touchRecent(id: string) {
-  const next = [id, ...recentIds().filter((x) => x !== id)].slice(0, 20);
+  const next = [id, ...recentIds().filter((x) => x !== id)].slice(0, MAX_RECENTS);
   localStorage.setItem(KEY, JSON.stringify(next));
 }
 
-/** Ordered recent matters. Default limit mirrors the old rail strip (admin 1 / else 3). */
-export function recentsFor(matters: MatterRow[], admin: boolean, limit?: number): MatterRow[] {
+/**
+ * Matters the user recently opened (localStorage order).
+ * Does not pad with unopened matters — empty list means none yet.
+ * Server last_opened_at can replace this in a later phase.
+ */
+export function recentsFor(matters: MatterRow[], _admin?: boolean, limit = MAX_RECENTS): MatterRow[] {
   const byId = new Map(matters.map((m) => [m.id, m]));
   const ordered: MatterRow[] = [];
   for (const id of recentIds()) {
     const m = byId.get(id);
     if (m) ordered.push(m);
   }
-  for (const m of matters) {
-    if (!ordered.some((x) => x.id === m.id)) ordered.push(m);
-  }
-  const max = limit ?? (admin ? 1 : 3);
-  return ordered.slice(0, max);
+  return ordered.slice(0, limit);
+}
+
+export function filterMatters(matters: MatterRow[], query: string): MatterRow[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return matters;
+  return matters.filter((m) => {
+    const hay = `${m.title} ${m.client_name || ""} ${m.status || ""} ${m.description || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
 }

@@ -30,3 +30,10 @@ Login is /login. After a successful login the shell goes to /. Nav is Home and M
 ## Not in v0.1
 
 No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or public OAuth. No slogans. Python donna_web is not overwritten.
+
+## Matters and Recent Matters (phase 3)
+
+- **Matters** pane lists `/v1/matters` with title and client; open on click; create via the in-pane form (same fields as New Matter). Client-side search filters the list. Empty states explain next steps.
+- **Recent Matters** shows up to 20 IDs from `donna.recentMatterIds` localStorage (via `lib/recents.ts`), matched against the loaded matters list.
+- Rail **Search** (magnifying glass) submits to `/?pane=matters&q=…` — Matters-scoped title/metadata filter only; still loopback `/v1`.
+- Delete/archive is not exposed in the UI in this cut (API hard-delete exists; soft-delete can wait).
