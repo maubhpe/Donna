@@ -55,6 +55,8 @@ curl -sS http://127.0.0.1:8080/health
 
 ## Next.js UI
 
+**Password change:** `POST /v1/auth/password` revokes other Session rows and keeps the current cookie session.
+
 **Users / RBAC:** admins create/edit users (default role Lawyer) and groups via `/v1/users` and `/v1/groups`. Security egress stays fail-closed; no Lawyer elevation by default.
 
 

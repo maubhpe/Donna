@@ -218,7 +218,10 @@ def change_password(
     db: Session = Depends(get_db),
     config: dict = Depends(settings_dep),
 ) -> dict:
-    """Change local password. Requires current password. No IdP/OIDC."""
+    """Change local password. Requires current password. No IdP/OIDC.
+
+    Revokes other Session rows for this user; keeps the current cookie session.
+    """
     user = actor.user
     if not user.password_hash:
         raise HTTPException(
@@ -232,15 +235,12 @@ def change_password(
     if len(body.new_password) < 8:
         raise HTTPException(status_code=400, detail="new password must be at least 8 characters")
     user.password_hash = hash_password(body.new_password)
-    # Keep the current browser session; revoke other sessions for this user.
-    keep_hash = None
-    raw = request.cookies.get(cookie_name(config))
-    if raw:
-        keep_hash = hash_token(raw)
-    q = db.query(Sess).filter(Sess.user_id == user.id)
-    if keep_hash:
-        q = q.filter(Sess.token_hash != keep_hash)
-    q.delete(synchronize_session=False)
+    other = db.query(Sess).filter(Sess.user_id == user.id)
+    cookie = request.cookies.get(cookie_name(config))
+    if cookie:
+        keep = hash_token(cookie)
+        other = other.filter(Sess.token_hash != keep)
+    other.delete(synchronize_session=False)
     audit(db, actor.id, actor.org_id, "auth.password_change", "user", actor.id)
     db.commit()
     return {"ok": True}
