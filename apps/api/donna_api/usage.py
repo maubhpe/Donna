@@ -1,10 +1,17 @@
-"""Local Postgres usage-event writes for Command Center (no egress analytics)."""
+"""Local Postgres usage-event writes and admin aggregates for Command Center (no egress analytics)."""
 
 from __future__ import annotations
 
-from sqlalchemy.orm import Session
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import func
+from sqlalchemy.orm import Query, Session
 
 from donna_api.models import GroupMember, UsageEvent
+
+WINDOW_DAYS = {"week": 7, "month": 30, "quarter": 90}
 
 
 def estimate_tokens(*parts: str) -> int:
@@ -51,3 +58,148 @@ def record_usage(
     )
     db.add(row)
     return row
+
+
+def window_since(window: str, *, now: datetime | None = None) -> tuple[str, datetime]:
+    """Resolve relative window name to (normalized_window, since_utc)."""
+    key = (window or "week").strip().lower()
+    if key not in WINDOW_DAYS:
+        raise HTTPException(status_code=400, detail="window must be week, month, or quarter")
+    now_utc = now or datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    since = now_utc - timedelta(days=WINDOW_DAYS[key])
+    return key, since
+
+
+def usage_base_query(
+    db: Session,
+    *,
+    org_id: str,
+    since: datetime,
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+) -> Query:
+    """Org-scoped UsageEvent query with optional filters and created_at >= since."""
+    q = db.query(UsageEvent).filter(
+        UsageEvent.org_id == org_id,
+        UsageEvent.created_at >= since,
+    )
+    if user_id:
+        q = q.filter(UsageEvent.user_id == user_id)
+    if group_id:
+        q = q.filter(UsageEvent.group_id == group_id)
+    if business_unit_id:
+        q = q.filter(UsageEvent.business_unit_id == business_unit_id)
+    if model_name:
+        q = q.filter(UsageEvent.model_name == model_name)
+    return q
+
+
+def _token_sums() -> tuple[Any, Any, Any]:
+    return (
+        func.count(UsageEvent.id),
+        func.coalesce(func.sum(UsageEvent.prompt_tokens), 0),
+        func.coalesce(func.sum(UsageEvent.completion_tokens), 0),
+    )
+
+
+def usage_summary(
+    db: Session,
+    *,
+    org_id: str,
+    window: str = "week",
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+) -> dict:
+    win, since = window_since(window)
+    base = usage_base_query(
+        db,
+        org_id=org_id,
+        since=since,
+        user_id=user_id,
+        group_id=group_id,
+        business_unit_id=business_unit_id,
+        model_name=model_name,
+    )
+    events, prompt_tokens, completion_tokens = _token_sums()
+    row = base.with_entities(
+        events.label("events"),
+        prompt_tokens.label("prompt_tokens"),
+        completion_tokens.label("completion_tokens"),
+        func.count(func.distinct(UsageEvent.user_id)).label("unique_users"),
+        func.count(func.distinct(UsageEvent.model_name)).label("unique_models"),
+    ).one()
+    return {
+        "window": win,
+        "since": since.isoformat(),
+        "events": int(row.events or 0),
+        "prompt_tokens": int(row.prompt_tokens or 0),
+        "completion_tokens": int(row.completion_tokens or 0),
+        "unique_users": int(row.unique_users or 0),
+        "unique_models": int(row.unique_models or 0),
+    }
+
+
+def _group_rows(
+    db: Session,
+    *,
+    org_id: str,
+    window: str,
+    dimension,
+    key_name: str,
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+    limit: int = 100,
+) -> dict:
+    win, since = window_since(window)
+    events, prompt_tokens, completion_tokens = _token_sums()
+    total_tokens = func.coalesce(func.sum(UsageEvent.prompt_tokens + UsageEvent.completion_tokens), 0)
+    q = usage_base_query(
+        db,
+        org_id=org_id,
+        since=since,
+        user_id=user_id,
+        group_id=group_id,
+        business_unit_id=business_unit_id,
+        model_name=model_name,
+    ).with_entities(
+        dimension.label(key_name),
+        events.label("events"),
+        prompt_tokens.label("prompt_tokens"),
+        completion_tokens.label("completion_tokens"),
+    ).group_by(dimension).order_by(total_tokens.desc()).limit(limit)
+    items = [
+        {
+            key_name: getattr(r, key_name),
+            "events": int(r.events or 0),
+            "prompt_tokens": int(r.prompt_tokens or 0),
+            "completion_tokens": int(r.completion_tokens or 0),
+        }
+        for r in q.all()
+    ]
+    return {"window": win, "since": since.isoformat(), "items": items}
+
+
+def usage_by_user(db: Session, **kwargs) -> dict:
+    return _group_rows(db, dimension=UsageEvent.user_id, key_name="user_id", **kwargs)
+
+
+def usage_by_group(db: Session, **kwargs) -> dict:
+    return _group_rows(db, dimension=UsageEvent.group_id, key_name="group_id", **kwargs)
+
+
+def usage_by_model(db: Session, **kwargs) -> dict:
+    return _group_rows(db, dimension=UsageEvent.model_name, key_name="model_name", **kwargs)
+
+
+def usage_by_business_unit(db: Session, **kwargs) -> dict:
+    return _group_rows(
+        db, dimension=UsageEvent.business_unit_id, key_name="business_unit_id", **kwargs
+    )

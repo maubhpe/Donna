@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,13 @@ from donna_api.models import (
     SystemSetting,
     User,
     VectorStoreConfig,
+)
+from donna_api.usage import (
+    usage_by_business_unit,
+    usage_by_group,
+    usage_by_model,
+    usage_by_user,
+    usage_summary,
 )
 from donna_api.policy import assert_discover_destination, overlay_live_settings
 from donna_api.retrieval import get_vector_driver
@@ -576,3 +583,67 @@ def list_audit(
             for e in rows
         ]
     }
+
+
+# --- Command Center usage aggregates (cc-2; local Postgres only) ---
+
+
+def _usage_filters(
+    user_id: str | None = Query(None),
+    group_id: str | None = Query(None),
+    business_unit_id: str | None = Query(None),
+    model_name: str | None = Query(None),
+    window: str = Query("week"),
+) -> dict:
+    return {
+        "window": window,
+        "user_id": user_id,
+        "group_id": group_id,
+        "business_unit_id": business_unit_id,
+        "model_name": model_name,
+    }
+
+
+@router.get("/usage/summary")
+def admin_usage_summary(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_summary(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/by-user")
+def admin_usage_by_user(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_by_user(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/by-group")
+def admin_usage_by_group(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_by_group(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/by-model")
+def admin_usage_by_model(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_by_model(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/by-business-unit")
+def admin_usage_by_business_unit(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_by_business_unit(db, org_id=actor.org_id, **filters)
