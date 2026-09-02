@@ -7,6 +7,7 @@ import { AgentsPane } from "./agents";
 import { ReviewTablesPane } from "./review-tables";
 import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
+import { UsersPane } from "./users";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 
@@ -87,6 +88,7 @@ export function RightPane(props: {
   onQuery: (q: string) => void;
   onContinueConvo?: (matterId: string, convoId: string) => void;
   onGo?: (pane: Pane) => void;
+  onDisplayName?: (name: string) => void;
 }) {
   switch (props.pane) {
     case "home":
@@ -156,6 +158,7 @@ export function RightPane(props: {
         <ProfilePane
           displayName={props.displayName}
           email={props.email}
+          onDisplayName={props.onDisplayName}
           onGo={props.onGo}
         />
       );
@@ -1273,50 +1276,15 @@ function ListPane({
   );
 }
 
-function UsersPane() {
-  const [error, setError] = useState("");
-  const [users, setUsers] = useState<{ id: string; email: string; display_name: string; roles: string[] }[]>([]);
-  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
-  useEffect(() => {
-    Promise.all([
-      api<{ users: typeof users }>("/admin/users"),
-      api<{ groups: typeof groups }>("/admin/groups"),
-    ])
-      .then(([u, g]) => {
-        setUsers(u.users || []);
-        setGroups(g.groups || []);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "load failed"));
-  }, []);
-  if (error) return <Err text={error} />;
-  return (
-    <div className="stack">
-      <h2>Users</h2>
-      <ul className="plain-list">
-        {users.map((u) => (
-          <li key={u.id}>
-            {u.display_name || u.email} {u.roles?.join(", ")}
-          </li>
-        ))}
-      </ul>
-      <h2>Groups</h2>
-      <ul className="plain-list">
-        {groups.map((g) => (
-          <li key={g.id}>{g.name}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-
 function ProfilePane({
   displayName,
   email,
+  onDisplayName,
   onGo,
 }: {
   displayName: string;
   email: string;
+  onDisplayName?: (name: string) => void;
   onGo?: (pane: Pane) => void;
 }) {
   const [name, setName] = useState(displayName || "");
@@ -1345,10 +1313,13 @@ function ProfilePane({
     }
     setNamePending(true);
     try {
-      await api<{ user: { display_name: string } }>("/auth/me", {
+      const r = await api<{ user: { display_name: string } }>("/auth/me", {
         method: "PATCH",
         body: JSON.stringify({ display_name: trimmed }),
       });
+      const next = r.user?.display_name || trimmed;
+      setName(next);
+      onDisplayName?.(next);
       setNameNote("Display name updated");
     } catch (err) {
       setNameError(err instanceof Error ? err.message : "update failed");

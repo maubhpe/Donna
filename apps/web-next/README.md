@@ -21,6 +21,8 @@ Cookie plus CSRF, same as apps/web/donna_web/ui.html talking to FastAPI:
 
 - POST /v1/auth/login body email and password
 - GET /v1/auth/me
+- PATCH /v1/auth/me body display_name (local profile)
+- POST /v1/auth/password body current_password + new_password (local only; other sessions cleared)
 - POST /v1/auth/logout
 
 Session cookie donna_session (HttpOnly). CSRF cookie donna_session_csrf is sent as X-CSRF-Token on non-GET requests. credentials include.
@@ -73,10 +75,22 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 
 - **Model Providers**, **Storage**, and **Knowledge** panes: collapsed cards show name + light status; pencil expands the existing inline editor; **New** opens the create form.
 - Reuses `GET/POST/PATCH/DELETE /v1/admin/providers` (+ `/test`, `/{id}/discover`), `GET/PUT /v1/admin/s3` (+ `/test`), `GET/PUT /v1/admin/vector` (+ `/test`). Test/Discover remain fail-closed allowlist on the API.
-- Users/Groups left as-is (phase 10). Security egress Admin not changed this phase. No AGPL; vault upload still held.
+- Security egress Admin not changed this phase (fail-closed `assert_allowed` remains). No AGPL; vault upload still held.
 
 ## Profile / password (phase 9)
 
 - Profile pane: editable display name via `PATCH /v1/auth/me`.
 - Change password via `POST /v1/auth/password` (current + new); local auth only; other sessions cleared.
 - Agents / Skills / Settings shortcuts remain on the profile surface. No OIDC/IdP.
+
+## Users / Groups (phase 10)
+
+- Replace read-only Users/Groups with create/edit against existing `GET/POST /v1/users`, `PUT /v1/users/{id}/roles`, `GET /v1/roles`, `GET/POST /v1/groups`, and group member add/remove.
+- New user default role is `lawyer` (from `/v1/roles` only — no invented privileged roles).
+- Business Unit and AI Tokens: disabled TBD placeholders (no backend).
+- Security Admin / egress toggles not added; leave fail-closed allowlist alone.
+
+## Users / RBAC (phase 10)
+
+- Users/Groups admin pane: create user (email, display name, password, roles defaulting to **lawyer**), edit roles, create groups, add/remove members via `/v1/users`, `/v1/users/{id}/roles`, `/v1/groups`, membership routes.
+- Do not elevate Lawyer by default. Business Unit / AI Tokens omitted (TBD). Security Admin egress untouched (fail-closed).
