@@ -100,7 +100,7 @@ export function RightPane(props: {
       );
     case "libraries":
     case "vaults":
-      return <Note>Placeholder — document libraries (formerly Vaults).</Note>;
+      return <LibrariesPane matters={props.matters} admin={props.admin} />;
     case "workflows":
       return <ListPane path="/workflows" keyName="workflows" empty="No workflows yet" />;
     case "review-tables":
@@ -318,6 +318,384 @@ function RecentMattersPane({
   );
 }
 
+type VaultFile = {
+  id: string;
+  filename: string;
+  byte_size?: number;
+  mime?: string;
+  matter_id?: string;
+  matter_title?: string;
+};
+
+function formatBytes(n?: number): string {
+  if (n == null || Number.isNaN(n)) return "—";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isStoreUnsetMessage(msg: string): boolean {
+  const m = msg.toLowerCase();
+  return (
+    m.includes("object store") ||
+    m.includes("endpoint is not configured") ||
+    (m.includes("object store") && m.includes("unavailable"))
+  );
+}
+
+function LibrariesPane({ matters, admin }: { matters: MatterRow[]; admin: boolean }) {
+  const [view, setView] = useState<"matter" | "firm">("matter");
+  const [matterId, setMatterId] = useState("");
+  const [files, setFiles] = useState<VaultFile[]>([]);
+  const [firmRows, setFirmRows] = useState<{ matter: MatterRow; files: VaultFile[]; error?: string }[]>(
+    [],
+  );
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [storeHint, setStoreHint] = useState("");
+  const [busyId, setBusyId] = useState("");
+  const [preview, setPreview] = useState<{ filename: string; content: string } | null>(null);
+  const [adminStoreNote, setAdminStoreNote] = useState("");
+
+  useEffect(() => {
+    if (!matterId && matters.length) {
+      setMatterId(matters[0].id);
+    }
+  }, [matters, matterId]);
+
+  useEffect(() => {
+    if (!admin) {
+      setAdminStoreNote("");
+      return;
+    }
+    let c = false;
+    api<{ s3: { id: string; endpoint?: string; bucket?: string } | null }>("/admin/s3")
+      .then((r) => {
+        if (c) return;
+        const s = r.s3;
+        const ready = !!(s && (s.endpoint || "").trim() && (s.bucket || "").trim());
+        setAdminStoreNote(
+          ready
+            ? ""
+            : "No active object-store row in Administration → Storage. Instance config may still apply; downloads fail closed if the store is truly unset (no SaaS fallback).",
+        );
+      })
+      .catch(() => {
+        /* non-fatal; download/list errors still surface store issues */
+      });
+    return () => {
+      c = true;
+    };
+  }, [admin]);
+
+  useEffect(() => {
+    if (view !== "matter" || !matterId) {
+      if (view === "matter" && !matterId) {
+        setFiles([]);
+        setError("");
+      }
+      return;
+    }
+    let c = false;
+    setLoading(true);
+    setError("");
+    setPreview(null);
+    api<{ files: VaultFile[] }>(`/matters/${matterId}/files`)
+      .then((r) => {
+        if (c) return;
+        setFiles(r.files || []);
+      })
+      .catch((err) => {
+        if (c) return;
+        const msg = err instanceof Error ? err.message : "load failed";
+        setError(msg);
+        setFiles([]);
+        if (isStoreUnsetMessage(msg)) {
+          setStoreHint(
+            "Object store is unavailable or unset. Libraries fail closed — configure local Storage; no SaaS fallback.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!c) setLoading(false);
+      });
+    return () => {
+      c = true;
+    };
+  }, [view, matterId]);
+
+  useEffect(() => {
+    if (view !== "firm") return;
+    let c = false;
+    setLoading(true);
+    setError("");
+    setPreview(null);
+    if (matters.length === 0) {
+      setFirmRows([]);
+      setLoading(false);
+      return;
+    }
+    Promise.all(
+      matters.map(async (m) => {
+        try {
+          const r = await api<{ files: VaultFile[] }>(`/matters/${m.id}/files`);
+          return { matter: m, files: r.files || [] };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "load failed";
+          return { matter: m, files: [] as VaultFile[], error: msg };
+        }
+      }),
+    )
+      .then((rows) => {
+        if (c) return;
+        setFirmRows(rows);
+        const storeErr = rows.find((row) => row.error && isStoreUnsetMessage(row.error));
+        if (storeErr?.error) {
+          setStoreHint(
+            "Object store is unavailable or unset. Libraries fail closed — configure local Storage; no SaaS fallback.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!c) setLoading(false);
+      });
+    return () => {
+      c = true;
+    };
+  }, [view, matters]);
+
+  async function onDownload(fileId: string) {
+    setBusyId(fileId);
+    setError("");
+    try {
+      const r = await api<{ url: string; filename: string }>(`/files/${fileId}/download`);
+      if (!r.url) throw new Error("download URL missing");
+      window.open(r.url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "download failed";
+      setError(msg);
+      if (isStoreUnsetMessage(msg)) {
+        setStoreHint(
+          "Object store is unavailable or unset. Libraries fail closed — configure local Storage; no SaaS fallback.",
+        );
+      }
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function onPreview(fileId: string) {
+    setBusyId(fileId);
+    setError("");
+    try {
+      const r = await api<{ filename: string; content: string }>(`/files/${fileId}/content`);
+      setPreview({ filename: r.filename || "Preview", content: r.content || "" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "preview failed";
+      setError(msg);
+      if (isStoreUnsetMessage(msg)) {
+        setStoreHint(
+          "Object store is unavailable or unset. Libraries fail closed — configure local Storage; no SaaS fallback.",
+        );
+      }
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  const selected = matters.find((m) => m.id === matterId);
+  const firmFileCount = firmRows.reduce((n, row) => n + row.files.length, 0);
+
+  return (
+    <div className="stack libraries-pane">
+      <p className="muted">
+        Browse matter vault files already stored in Donna. Upload stays in Legal Assistant for this
+        cut — general vault upload is held.
+      </p>
+      <div className="row libraries-tabs" role="tablist" aria-label="Library views">
+        <button
+          className={view === "matter" ? "btn primary" : "btn"}
+          type="button"
+          role="tab"
+          aria-selected={view === "matter"}
+          onClick={() => setView("matter")}
+        >
+          Matter vault
+        </button>
+        <button
+          className={view === "firm" ? "btn primary" : "btn"}
+          type="button"
+          role="tab"
+          aria-selected={view === "firm"}
+          onClick={() => setView("firm")}
+        >
+          All matters
+        </button>
+      </div>
+      {storeHint ? (
+        <div className="empty-state store-unset">
+          <p className="empty-title">Object store unset</p>
+          <p className="muted">{storeHint}</p>
+        </div>
+      ) : null}
+      {adminStoreNote && !storeHint ? <p className="muted">{adminStoreNote}</p> : null}
+      <Err text={error} />
+      {view === "matter" ? (
+        matters.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-title">No matters yet</p>
+            <p className="muted">
+              Create a matter first, then upload files from Legal Assistant to populate its vault.
+            </p>
+          </div>
+        ) : (
+          <>
+            <label className="field">
+              Matter
+              <select
+                value={matterId}
+                onChange={(e) => setMatterId(e.target.value)}
+                aria-label="Select matter vault"
+              >
+                {matters.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.title}
+                    {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="muted matters-count">
+              {loading
+                ? "Loading files…"
+                : files.length === 0
+                  ? `No files in ${selected?.title || "this matter"}`
+                  : `${files.length} file${files.length === 1 ? "" : "s"} in ${selected?.title || "matter"}`}
+            </p>
+            {!loading && files.length === 0 ? (
+              <div className="empty-state">
+                <p className="empty-title">No files in this vault</p>
+                <p className="muted">
+                  Attach documents from Legal Assistant (upload into the matter vault). General vault
+                  upload is not in this Libraries cut.
+                </p>
+              </div>
+            ) : (
+              <ul className="matter-list file-list">
+                {files.map((f) => (
+                  <li key={f.id}>
+                    <div className="matter-card file-card">
+                      <span className="matter-card-title">{f.filename}</span>
+                      <span className="matter-card-meta">
+                        {formatBytes(f.byte_size)}
+                        {f.mime ? ` · ${f.mime}` : ""}
+                      </span>
+                      <div className="row file-actions">
+                        <button
+                          className="btn"
+                          type="button"
+                          disabled={busyId === f.id}
+                          onClick={() => void onPreview(f.id)}
+                        >
+                          Preview
+                        </button>
+                        <button
+                          className="btn"
+                          type="button"
+                          disabled={busyId === f.id}
+                          onClick={() => void onDownload(f.id)}
+                        >
+                          Download
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )
+      ) : matters.length === 0 ? (
+        <div className="empty-state">
+          <p className="empty-title">No firm library yet</p>
+          <p className="muted">
+            Matters hold vault files. Create a matter and upload from Legal Assistant — there is no
+            external document SaaS in Donna.
+          </p>
+        </div>
+      ) : (
+        <>
+          <p className="muted matters-count">
+            {loading
+              ? "Loading firm library…"
+              : `${firmFileCount} file${firmFileCount === 1 ? "" : "s"} across ${matters.length} matter${
+                  matters.length === 1 ? "" : "s"
+                }`}
+          </p>
+          {!loading && firmFileCount === 0 ? (
+            <div className="empty-state">
+              <p className="empty-title">No files across matters</p>
+              <p className="muted">
+                Upload into a matter from Legal Assistant. Libraries only browses existing vault
+                files.
+              </p>
+            </div>
+          ) : (
+            <ul className="matter-list file-list">
+              {firmRows.map((row) =>
+                row.files.map((f) => (
+                  <li key={`${row.matter.id}-${f.id}`}>
+                    <div className="matter-card file-card">
+                      <span className="matter-card-title">{f.filename}</span>
+                      <span className="matter-card-meta">
+                        {row.matter.title}
+                        {row.matter.client_name?.trim() ? ` · ${row.matter.client_name}` : ""}
+                        {` · ${formatBytes(f.byte_size)}`}
+                        {f.mime ? ` · ${f.mime}` : ""}
+                      </span>
+                      <div className="row file-actions">
+                        <button
+                          className="btn"
+                          type="button"
+                          disabled={busyId === f.id}
+                          onClick={() => void onPreview(f.id)}
+                        >
+                          Preview
+                        </button>
+                        <button
+                          className="btn"
+                          type="button"
+                          disabled={busyId === f.id}
+                          onClick={() => void onDownload(f.id)}
+                        >
+                          Download
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                )),
+              )}
+            </ul>
+          )}
+        </>
+      )}
+      {preview ? (
+        <div className="file-preview">
+          <div className="row matters-toolbar">
+            <p className="empty-title" style={{ fontSize: "1.05rem" }}>
+              {preview.filename}
+            </p>
+            <button className="text-btn" type="button" onClick={() => setPreview(null)}>
+              Close preview
+            </button>
+          </div>
+          <pre className="file-preview-body">{preview.content || "(empty preview)"}</pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -413,8 +791,8 @@ function MatterPane({ id, onTitle }: { id: string; onTitle: OpenMatter }) {
         <dd>{row.description?.trim() || "—"}</dd>
       </dl>
       <p className="muted">
-        Use Legal Assistant from the left rail for chat on a matter; vault browse expands in a later
-        Libraries phase.
+        Use Legal Assistant from the left rail for chat on this matter. Browse vault files from
+        Libraries (matter vault or firm-wide list).
       </p>
     </div>
   );

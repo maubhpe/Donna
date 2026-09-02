@@ -65,6 +65,8 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Recent Matters:** up to 20 matters you recently opened in this browser (localStorage). Server `last_opened_at` can follow later.
 
+**Libraries:** browse matter vault files (selectable matter or all-matters firm list) via existing `/v1/matters/{id}/files`, with light preview/download through `/v1/files/{id}/content` and `/download`. Empty states when no files or object store unset; no general vault upload in this cut (upload remains in Legal Assistant).
+
 ## More docs
 
 - [Docker Compose install](docs/install-docker.md)

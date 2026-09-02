@@ -37,3 +37,12 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - **Recent Matters** shows up to 20 IDs from `donna.recentMatterIds` localStorage (via `lib/recents.ts`), matched against the loaded matters list.
 - Rail **Search** (magnifying glass) submits to `/?pane=matters&q=…` — Matters-scoped title/metadata filter only; still loopback `/v1`.
 - Delete/archive is not exposed in the UI in this cut (API hard-delete exists; soft-delete can wait).
+
+## Libraries (phase 4)
+
+- **Libraries** replaces the Vaults placeholder: browse vault files already stored per matter.
+- **Matter vault** — pick a matter, list `GET /v1/matters/{matter_id}/files`.
+- **All matters** — firm-wide browse by calling the same list endpoint for each visible matter (no new backend).
+- **Preview / Download** — `GET /v1/files/{file_id}/content` and `GET /v1/files/{file_id}/download` (signed URL). Skip awkward cases; errors fail closed.
+- **Empty states** — no matters, no files, or object store unset (admins also see a hint from `GET /v1/admin/s3`). Local-only; no SaaS fallback.
+- **No upload UI** here — chat/matter upload stays in Legal Assistant; general vault upload remains held.
