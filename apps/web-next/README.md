@@ -89,3 +89,8 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - New user default role is `lawyer` (from `/v1/roles` only — no invented privileged roles).
 - Business Unit and AI Tokens: disabled TBD placeholders (no backend).
 - Security Admin / egress toggles not added; leave fail-closed allowlist alone.
+
+## Users / RBAC (phase 10)
+
+- Users/Groups admin pane: create user (email, display name, password, roles defaulting to **lawyer**), edit roles, create groups, add/remove members via `/v1/users`, `/v1/users/{id}/roles`, `/v1/groups`, membership routes.
+- Do not elevate Lawyer by default. Business Unit / AI Tokens omitted (TBD). Security Admin egress untouched (fail-closed).
