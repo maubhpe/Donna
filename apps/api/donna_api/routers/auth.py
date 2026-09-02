@@ -184,10 +184,64 @@ def bearer_token(
     }
 
 
+class MePatchIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=200)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8)
+
+
+@router.patch("/me")
+def patch_me(
+    body: MePatchIn,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Update the signed-in user's display name (local account profile)."""
+    name = body.display_name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="display_name required")
+    actor.user.display_name = name
+    audit(db, actor.id, actor.org_id, "auth.me_patch", "user", actor.id)
+    db.commit()
+    db.refresh(actor.user)
+    return {"user": _user_payload(db, actor.user)}
+
+
+@router.post("/password")
+def change_password(
+    body: PasswordChangeIn,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Change local password. Requires current password. No IdP/OIDC."""
+    user = actor.user
+    if not user.password_hash:
+        raise HTTPException(
+            status_code=400,
+            detail="local password change unavailable for this account",
+        )
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status_code=401, detail="current password incorrect")
+    if body.current_password == body.new_password:
+        raise HTTPException(status_code=400, detail="new password must differ from current")
+    if len(body.new_password) < 8:
+        raise HTTPException(status_code=400, detail="new password must be at least 8 characters")
+    user.password_hash = hash_password(body.new_password)
+    audit(db, actor.id, actor.org_id, "auth.password_change", "user", actor.id)
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/oidc")
 def oidc_hook(config: dict = Depends(settings_dep)) -> dict:
+    """OIDC/IdP stay disabled — local password auth only (fail closed)."""
+    _ = config  # reserved for a future allowlisted IdP; not wired here
     return {
-        "enabled": settings.auth.oidc.enabled,
-        "issuer": settings.auth.oidc.issuer if settings.auth.oidc.enabled else "",
-        "status": "stub",
+        "enabled": False,
+        "issuer": "",
+        "status": "disabled",
+        "detail": "local password auth only; OIDC/IdP not enabled",
     }

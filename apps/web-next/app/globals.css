@@ -373,3 +373,6 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 }
 .admin-card-body .field input,
 .admin-card-body .field select { text-align: left; }
+
+.profile-pane { max-width: 480px; }
+.profile-block { padding-top: 0.5rem; border-top: 1px solid var(--border); }
