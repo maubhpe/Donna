@@ -94,3 +94,7 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 
 - Users/Groups admin pane: create user (email, display name, password, roles defaulting to **lawyer**), edit roles, create groups, add/remove members via `/v1/users`, `/v1/users/{id}/roles`, `/v1/groups`, membership routes.
 - Do not elevate Lawyer by default. Business Unit / AI Tokens omitted (TBD). Security Admin egress untouched (fail-closed).
+
+## Command Center (cc-3)
+
+- Admin-only shell against local `/v1/admin/usage/summary` (window week|month|quarter; optional user_id/group_id/model_name). No egress analytics; chart cards deferred to later cuts.

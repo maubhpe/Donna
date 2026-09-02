@@ -76,7 +76,7 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 
 **Review Tables:** matter-scoped list via `GET /v1/matters/{id}/review-tables`; open detail with `GET /v1/review-tables/{id}`; create with `POST …/review-tables` (default Extract/Risk schema); stub run `POST …/run`; CSV export `GET …/export`. Empty states for no matters / no tables / no rows — existing `/v1` only; no extraction rewrite.
 
-**Command Center usage metrics:** admin-only `GET /v1/admin/usage/*` (summary, by-user, by-group, by-model, by-business-unit) aggregates local Postgres `usage_events` with relative windows `week` | `month` | `quarter` (ids + counts only; no emails/prompts). No UI in this cut.
+**Command Center:** admin-only Next shell (Administration → Command Center) against local `GET /v1/admin/usage/summary` with window filters `week` | `month` | `quarter` and optional `user_id` / `group_id` / `model_name` (ids + counts only). Empty states for non-admins and no events; user/matter chart cards deferred. No egress analytics; CSV later.
 
 **Administration cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + light status; pencil expands the existing editor; New opens the create form). Test/Discover stay on existing fail-closed allowlisted `/v1/admin/*` endpoints. **Users/Groups:** create/edit against `/v1/users`, `/v1/roles`, `/v1/groups` (default role Lawyer); Business Unit / AI Tokens shown as disabled TBD placeholders. Security egress Admin left fail-closed (no UI change).
 

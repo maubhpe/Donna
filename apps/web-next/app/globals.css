@@ -376,3 +376,34 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 
 .profile-pane { max-width: 480px; }
 .profile-block { padding-top: 0.5rem; border-top: 1px solid var(--border); }
+
+/* Command Center (cc-3 shell) */
+.cc-shell { max-width: 56rem; }
+.cc-filters { gap: 0.75rem; align-items: flex-end; }
+.cc-filters .field { min-width: 9rem; flex: 1 1 9rem; max-width: 14rem; }
+.cc-filters .field input,
+.cc-filters .field select { text-align: left; }
+.cc-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.65rem;
+}
+.cc-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.cc-metric-label { color: var(--muted); font-size: 0.8rem; }
+.cc-metric-value { font-family: var(--display); font-size: 1.35rem; font-weight: 400; }
+.cc-card {
+  margin-top: 0.5rem;
+  padding: 1rem 1.1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.cc-card .empty-state { padding: 0.5rem 0 0; max-width: none; }
