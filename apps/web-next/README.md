@@ -53,3 +53,10 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - Select a thread to preview `GET /v1/conversations/{id}/messages`.
 - **Continue in Legal Assistant** sets `/?matter=…&convo=…` so home resumes that thread (existing plan-then-approve chat).
 - No new backend; no vault upload; loopback `/v1` only.
+
+## Workflows (phase 6)
+
+- Lists `GET /v1/workflows` with name, enabled/disabled, and step count; client filter.
+- Select a row for `GET /v1/workflows/{id}` detail (ordered steps: skill / tabular_review).
+- **Run** uses `POST /v1/workflows/{id}/run` with `{ matter_id }` against an existing matter — disabled workflows and missing matter fail closed.
+- Empty states when no workflows / no matters; no new backend, no vault upload, loopback `/v1` only.

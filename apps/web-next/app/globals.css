@@ -245,3 +245,37 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   .history-layout { grid-template-columns: 1fr; }
   .history-detail { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 1rem; }
 }
+
+/* Workflows */
+.workflows-layout { min-height: 55vh; }
+.workflows-section-title {
+  margin: 0.35rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.workflow-steps {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.workflow-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+.workflow-step-order {
+  flex: 0 0 auto;
+  min-width: 1.4rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.workflow-run { max-width: 22rem; }
+.workflow-run .field select { text-align: left; }

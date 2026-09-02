@@ -106,7 +106,7 @@ export function RightPane(props: {
     case "vaults":
       return <LibrariesPane matters={props.matters} admin={props.admin} />;
     case "workflows":
-      return <ListPane path="/workflows" keyName="workflows" empty="No workflows yet" />;
+      return <WorkflowsPane matters={props.matters} />;
     case "review-tables":
       return <Note>Placeholder</Note>;
     case "recent-matters":
@@ -948,6 +948,292 @@ function MatterPane({ id, onTitle }: { id: string; onTitle: OpenMatter }) {
         Use Legal Assistant from the left rail for chat on this matter. Browse vault files from
         Libraries (matter vault or firm-wide list).
       </p>
+    </div>
+  );
+}
+
+type WorkflowStep = {
+  order?: number;
+  kind?: string;
+  skill?: string;
+  slug?: string;
+  name?: string;
+  schema?: unknown;
+};
+
+type WorkflowRow = {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  steps?: WorkflowStep[];
+};
+
+function stepLabel(step: WorkflowStep): string {
+  const kind = String(step.kind || "skill");
+  if (kind === "tabular_review") {
+    return step.name?.trim() || "Tabular review";
+  }
+  const skill = String(step.skill || step.slug || "").trim();
+  return skill ? `${kind}: ${skill}` : kind;
+}
+
+function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
+  const [rows, setRows] = useState<WorkflowRow[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState("");
+  const [detail, setDetail] = useState<WorkflowRow | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [matterId, setMatterId] = useState("");
+  const [runPending, setRunPending] = useState(false);
+  const [runError, setRunError] = useState("");
+  const [runResult, setRunResult] = useState("");
+
+  useEffect(() => {
+    if (!matterId && matters.length) setMatterId(matters[0].id);
+  }, [matters, matterId]);
+
+  useEffect(() => {
+    let c = false;
+    setLoading(true);
+    setError("");
+    api<{ workflows: WorkflowRow[] }>("/workflows")
+      .then((r) => {
+        if (!c) setRows(r.workflows || []);
+      })
+      .catch((err) => {
+        if (!c) {
+          setError(err instanceof Error ? err.message : "load failed");
+          setRows([]);
+        }
+      })
+      .finally(() => {
+        if (!c) setLoading(false);
+      });
+    return () => {
+      c = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selected) {
+      setDetail(null);
+      setDetailError("");
+      setRunError("");
+      setRunResult("");
+      return;
+    }
+    let c = false;
+    setDetailLoading(true);
+    setDetailError("");
+    setRunError("");
+    setRunResult("");
+    api<{ workflow: WorkflowRow }>(`/workflows/${selected}`)
+      .then((r) => {
+        if (!c) setDetail(r.workflow || null);
+      })
+      .catch((err) => {
+        if (!c) {
+          setDetail(null);
+          setDetailError(err instanceof Error ? err.message : "detail failed");
+        }
+      })
+      .finally(() => {
+        if (!c) setDetailLoading(false);
+      });
+    return () => {
+      c = true;
+    };
+  }, [selected]);
+
+  const needle = filter.trim().toLowerCase();
+  const visible = needle
+    ? rows.filter((w) => {
+        const blob = `${w.name || ""} ${w.enabled === false ? "disabled" : "enabled"}`.toLowerCase();
+        return blob.includes(needle);
+      })
+    : rows;
+
+  async function onRun() {
+    if (!selected || !detail) return;
+    setRunError("");
+    setRunResult("");
+    if (!detail.enabled) {
+      setRunError("Workflow is disabled");
+      return;
+    }
+    if (!matterId) {
+      setRunError("Select a matter to run this workflow");
+      return;
+    }
+    setRunPending(true);
+    try {
+      const r = await api<{
+        run?: { id?: string; status?: string };
+        results?: unknown[];
+      }>(`/workflows/${selected}/run`, {
+        method: "POST",
+        body: JSON.stringify({ matter_id: matterId }),
+      });
+      const status = r.run?.status || "completed";
+      const id = r.run?.id ? ` (${r.run.id})` : "";
+      const n = Array.isArray(r.results) ? r.results.length : 0;
+      setRunResult(`Run ${status}${id} · ${n} step result${n === 1 ? "" : "s"}`);
+    } catch (err) {
+      setRunError(err instanceof Error ? err.message : "run failed");
+    } finally {
+      setRunPending(false);
+    }
+  }
+
+  if (loading) return <p className="muted">Loading</p>;
+  if (error) return <Err text={error} />;
+  if (rows.length === 0) {
+    return (
+      <div className="empty-state">
+        <p className="empty-title">No workflows yet</p>
+        <p className="muted">
+          Workflows are ordered skill procedures (including tabular review) from{" "}
+          <code>/v1/workflows</code>. Seed them via the API or admin tooling — this pane lists,
+          opens, and runs what already exists.
+        </p>
+      </div>
+    );
+  }
+
+  const steps = detail?.steps || [];
+  const enabled = detail?.enabled !== false;
+
+  return (
+    <div className="history-layout workflows-layout">
+      <div className="stack history-list">
+        <p className="muted">
+          Local workflows from <code>/v1/workflows</code>. Run stays on-box (matter-scoped); no new
+          egress.
+        </p>
+        <label className="field">
+          Filter
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            aria-label="Filter workflows"
+            placeholder="Name or enabled/disabled"
+          />
+        </label>
+        <p className="muted matters-count">
+          {visible.length} workflow{visible.length === 1 ? "" : "s"}
+          {needle ? ` matching “${filter.trim()}”` : ""}
+        </p>
+        {visible.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-title">No matching workflows</p>
+            <p className="muted">Try a different name or clear the filter.</p>
+          </div>
+        ) : (
+          <ul className="matter-list">
+            {visible.map((w) => {
+              const n = Array.isArray(w.steps) ? w.steps.length : 0;
+              const on = w.enabled !== false;
+              return (
+                <li key={w.id}>
+                  <button
+                    className={selected === w.id ? "matter-card on" : "matter-card"}
+                    type="button"
+                    onClick={() => setSelected(w.id)}
+                  >
+                    <span className="matter-card-title">{w.name}</span>
+                    <span className="matter-card-meta">
+                      {on ? "Enabled" : "Disabled"}
+                      {` · ${n} step${n === 1 ? "" : "s"}`}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <div className="stack history-detail">
+        {!selected ? (
+          <p className="muted">Select a workflow to view steps and run it on a matter.</p>
+        ) : detailLoading ? (
+          <p className="muted">Loading detail…</p>
+        ) : detailError ? (
+          <Err text={detailError} />
+        ) : !detail ? (
+          <div className="empty-state">
+            <p className="empty-title">Workflow not found</p>
+            <p className="muted">It may have been removed. Refresh the list from the left.</p>
+          </div>
+        ) : (
+          <>
+            <div className="row history-actions">
+              <div>
+                <p className="matter-card-title">{detail.name}</p>
+                <p className="matter-card-meta">
+                  {enabled ? "Enabled" : "Disabled"}
+                  {` · ${steps.length} step${steps.length === 1 ? "" : "s"}`}
+                </p>
+              </div>
+            </div>
+            <h2 className="workflows-section-title">Steps</h2>
+            {steps.length === 0 ? (
+              <p className="muted">No steps in this workflow definition.</p>
+            ) : (
+              <ol className="workflow-steps">
+                {steps
+                  .slice()
+                  .sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
+                  .map((s, i) => (
+                    <li key={`${s.order ?? i}-${stepLabel(s)}`}>
+                      <span className="workflow-step-order">{s.order ?? i + 1}</span>
+                      <span>{stepLabel(s)}</span>
+                    </li>
+                  ))}
+              </ol>
+            )}
+            <h2 className="workflows-section-title">Run</h2>
+            {!enabled ? (
+              <p className="muted">This workflow is disabled — run is unavailable until it is enabled.</p>
+            ) : matters.length === 0 ? (
+              <div className="empty-state">
+                <p className="empty-title">No matters to run against</p>
+                <p className="muted">Create a matter first, then run this workflow on it.</p>
+              </div>
+            ) : (
+              <div className="stack workflow-run">
+                <label className="field">
+                  Matter
+                  <select
+                    value={matterId}
+                    onChange={(e) => setMatterId(e.target.value)}
+                    aria-label="Matter for workflow run"
+                  >
+                    {matters.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.title}
+                        {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={runPending || !matterId}
+                  onClick={() => void onRun()}
+                >
+                  {runPending ? "Running…" : "Run workflow"}
+                </button>
+              </div>
+            )}
+            <Err text={runError} />
+            {runResult ? <p className="muted">{runResult}</p> : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }
