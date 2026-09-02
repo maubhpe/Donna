@@ -15,6 +15,21 @@ type UsageSummary = {
   unique_models?: number;
 };
 
+type PowerUserRow = {
+  user_id?: string | null;
+  display_name?: string;
+  events?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+};
+
+type ActiveDay = {
+  day?: string;
+  active_users?: number;
+  events?: number;
+};
+
 function Err({ text }: { text: string }) {
   return text ? (
     <p className="danger" role="alert">
@@ -32,23 +47,44 @@ function formatCount(n: number | undefined): string {
   return String(n);
 }
 
+function shortId(id: string | null | undefined): string {
+  if (!id) return "unknown";
+  return id.length > 10 ? `${id.slice(0, 8)}…` : id;
+}
+
+function userLabel(row: PowerUserRow): string {
+  const name = (row.display_name || "").trim();
+  return name || shortId(row.user_id);
+}
+
+function forbidMessage(msg: string): string {
+  const lower = msg.toLowerCase();
+  if (
+    lower.includes("403") ||
+    lower.includes("forbidden") ||
+    lower.includes("insufficient role") ||
+    lower.includes("app_admin")
+  ) {
+    return msg.includes("Forbidden") || msg.includes("403")
+      ? msg
+      : `Forbidden — Command Center requires app_admin. ${msg}`;
+  }
+  return msg;
+}
+
 export function CommandCenterPane({ admin }: { admin: boolean }) {
   const [windowKey, setWindowKey] = useState<WindowKey>("week");
   const [userId, setUserId] = useState("");
   const [groupId, setGroupId] = useState("");
   const [modelName, setModelName] = useState("");
   const [summary, setSummary] = useState<UsageSummary | null>(null);
+  const [powerUsers, setPowerUsers] = useState<PowerUserRow[]>([]);
+  const [activeSeries, setActiveSeries] = useState<ActiveDay[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   const queryKey = useMemo(
-    () =>
-      [
-        windowKey,
-        userId.trim(),
-        groupId.trim(),
-        modelName.trim(),
-      ].join("|"),
+    () => [windowKey, userId.trim(), groupId.trim(), modelName.trim()].join("|"),
     [windowKey, userId, groupId, modelName],
   );
 
@@ -66,31 +102,26 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
     if (uid) params.set("user_id", uid);
     if (gid) params.set("group_id", gid);
     if (model) params.set("model_name", model);
+    const qs = params.toString();
 
-    api<UsageSummary>(`/admin/usage/summary?${params.toString()}`)
-      .then((r) => {
-        if (!cancelled) setSummary(r || null);
+    Promise.all([
+      api<UsageSummary>(`/admin/usage/summary?${qs}`),
+      api<{ items?: PowerUserRow[] }>(`/admin/usage/by-user?${qs}`),
+      api<{ series?: ActiveDay[] }>(`/admin/usage/active-users?${qs}`),
+    ])
+      .then(([sum, byUser, active]) => {
+        if (cancelled) return;
+        setSummary(sum || null);
+        setPowerUsers(Array.isArray(byUser?.items) ? byUser.items : []);
+        setActiveSeries(Array.isArray(active?.series) ? active.series : []);
       })
       .catch((err) => {
         if (cancelled) return;
         setSummary(null);
+        setPowerUsers([]);
+        setActiveSeries([]);
         const msg = err instanceof Error ? err.message : "load failed";
-        const lower = msg.toLowerCase();
-        if (
-          lower.includes("403") ||
-          lower.includes("forbidden") ||
-          lower.includes("not allowed") ||
-          lower.includes("app_admin") ||
-          lower.includes("admin")
-        ) {
-          setError(
-            msg.includes("Forbidden") || msg.includes("403")
-              ? msg
-              : `Forbidden — Command Center requires app_admin. ${msg}`,
-          );
-        } else {
-          setError(msg);
-        }
+        setError(forbidMessage(msg));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -114,6 +145,8 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
 
   const events = Number(summary?.events || 0);
   const hasEvents = events > 0;
+  const maxTokens = Math.max(1, ...powerUsers.map((u) => Number(u.total_tokens || 0)));
+  const maxActive = Math.max(1, ...activeSeries.map((d) => Number(d.active_users || 0)));
 
   return (
     <div className="stack cc-shell">
@@ -216,13 +249,67 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
 
       {loading && summary ? <Note>Refreshing…</Note> : null}
 
-      <section className="cc-card" aria-labelledby="cc-users-title">
-        <h2 id="cc-users-title" className="empty-title">
-          Top Power Users / Active Users
+      <section className="cc-card" aria-labelledby="cc-power-title">
+        <h2 id="cc-power-title" className="empty-title">
+          Top Power Users
         </h2>
-        <div className="empty-state">
-          <p className="muted">Charts land in a later cut.</p>
-        </div>
+        {!error && powerUsers.length === 0 ? (
+          <div className="empty-state">
+            <p className="muted">No user usage in this window yet.</p>
+          </div>
+        ) : null}
+        {!error && powerUsers.length > 0 ? (
+          <ul className="cc-bars" aria-label="Top power users by tokens">
+            {powerUsers.map((row) => {
+              const tokens = Number(row.total_tokens || 0);
+              const pct = Math.max(4, Math.round((tokens / maxTokens) * 100));
+              return (
+                <li key={row.user_id || userLabel(row)} className="cc-bar-row">
+                  <div className="cc-bar-meta">
+                    <span className="cc-bar-label" title={row.user_id || ""}>
+                      {userLabel(row)}
+                    </span>
+                    <span className="cc-bar-value">
+                      {formatCount(tokens)} tokens · {formatCount(row.events)}{" "}
+                      events
+                    </span>
+                  </div>
+                  <div className="cc-bar-track" aria-hidden>
+                    <div className="cc-bar-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </section>
+
+      <section className="cc-card" aria-labelledby="cc-active-title">
+        <h2 id="cc-active-title" className="empty-title">
+          Active Users history
+        </h2>
+        {!error && activeSeries.length === 0 ? (
+          <div className="empty-state">
+            <p className="muted">No daily active-user history in this window yet.</p>
+          </div>
+        ) : null}
+        {!error && activeSeries.length > 0 ? (
+          <div className="cc-history" aria-label="Active users by day">
+            {activeSeries.map((d) => {
+              const n = Number(d.active_users || 0);
+              const pct = Math.max(6, Math.round((n / maxActive) * 100));
+              return (
+                <div key={d.day || String(n)} className="cc-history-col">
+                  <div className="cc-history-value">{formatCount(n)}</div>
+                  <div className="cc-history-track" aria-hidden>
+                    <div className="cc-history-fill" style={{ height: `${pct}%` }} />
+                  </div>
+                  <div className="cc-history-day">{(d.day || "").slice(5)}</div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
       </section>
 
       <section className="cc-card" aria-labelledby="cc-matters-title">

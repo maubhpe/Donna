@@ -21,6 +21,7 @@ from donna_api.models import (
     VectorStoreConfig,
 )
 from donna_api.usage import (
+    usage_active_users,
     usage_by_business_unit,
     usage_by_group,
     usage_by_model,
@@ -647,3 +648,12 @@ def admin_usage_by_business_unit(
     filters: dict = Depends(_usage_filters),
 ) -> dict:
     return usage_by_business_unit(db, org_id=actor.org_id, **filters)
+
+
+@router.get("/usage/active-users")
+def admin_usage_active_users(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    filters: dict = Depends(_usage_filters),
+) -> dict:
+    return usage_active_users(db, org_id=actor.org_id, **filters)
