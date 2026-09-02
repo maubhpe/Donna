@@ -14,6 +14,7 @@ const PANES = new Set<Pane>(Object.keys(PANE_TITLE) as Pane[]);
 function migratePane(raw: Pane): Pane {
   if (raw === "vaults") return "libraries";
   if (raw === "new-matter") return "matters";
+  if (raw === "history") return "matters";
   return raw;
 }
 
@@ -37,7 +38,7 @@ export function AppShell({ me }: Props) {
   const admin = isAdmin(me);
   const [matters, setMatters] = useState<MatterRow[]>([]);
   const [userOpen, setUserOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(pane === "matters" || pane === "history");
+  const [searchOpen, setSearchOpen] = useState(Boolean(query) || pane === "matters");
   const [searchDraft, setSearchDraft] = useState(query);
   const [matterTitle, setMatterTitle] = useState("");
 
@@ -46,18 +47,24 @@ export function AppShell({ me }: Props) {
   }, []);
 
   useEffect(() => {
-    let c = false;
-    api<{ matters: MatterRow[] }>("/matters")
-      .then((r) => {
-        if (!c) setMatters(r.matters || []);
-      })
-      .catch(() => {
-        if (!c) setMatters([]);
-      });
-    return () => {
-      c = true;
-    };
+    setSearchDraft(query);
+    if (query) setSearchOpen(true);
+  }, [query]);
+
+  const loadMatters = useCallback(() => {
+    return api<{ matters: MatterRow[] }>("/matters")
+      .then((r) => setMatters(r.matters || []))
+      .catch(() => setMatters([]));
   }, []);
+
+  useEffect(() => {
+    void loadMatters();
+  }, [loadMatters]);
+
+  // Refresh list when entering Matters / Recent Matters so creates elsewhere show up.
+  useEffect(() => {
+    if (pane === "matters" || pane === "recent-matters") void loadMatters();
+  }, [pane, loadMatters]);
 
   const go = useCallback(
     (next: Pane, extra?: { matter?: string; q?: string }) => {
@@ -66,7 +73,7 @@ export function AppShell({ me }: Props) {
       if (target !== "home") p.set("pane", target);
       const mid = extra?.matter ?? (target === "matter" ? matterId : "");
       if (mid) p.set("matter", mid);
-      const q = extra?.q ?? (target === "matters" || target === "history" ? query : "");
+      const q = extra?.q ?? (target === "matters" ? query : "");
       if (q) p.set("q", q);
       const qs = p.toString();
       router.replace(qs ? `/?${qs}` : "/");
@@ -126,6 +133,7 @@ export function AppShell({ me }: Props) {
             <input
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
+              placeholder="Search matters"
               aria-label="Search matters"
               autoFocus
             />
@@ -240,7 +248,7 @@ export function AppShell({ me }: Props) {
             matters={matters}
             onMatters={setMatters}
             onOpenMatter={openMatter}
-            onQuery={(q) => go(pane === "history" ? "history" : "matters", { q })}
+            onQuery={(q) => go("matters", { q })}
             onGo={go}
           />
         </div>

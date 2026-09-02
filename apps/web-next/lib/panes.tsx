@@ -6,7 +6,7 @@ import { LegalAssistant } from "./legal-assistant";
 import { AgentsPane } from "./agents";
 import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
-import { recentsFor, touchRecent, type MatterRow } from "./recents";
+import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 
 export type Pane =
@@ -95,7 +95,7 @@ export function RightPane(props: {
           query={props.query}
           onQuery={props.onQuery}
           onOpen={props.onOpenMatter}
-          onCreated={props.onOpenMatter}
+          onMatters={props.onMatters}
         />
       );
     case "libraries":
@@ -106,13 +106,7 @@ export function RightPane(props: {
     case "review-tables":
       return <Note>Placeholder</Note>;
     case "recent-matters":
-      return (
-        <RecentMattersPane
-          matters={props.matters}
-          admin={props.admin}
-          onOpen={props.onOpenMatter}
-        />
-      );
+      return <RecentMattersPane matters={props.matters} onOpen={props.onOpenMatter} />;
     case "assistant-history":
       return (
         <Note>Past Legal Assistant conversations — list UI in a later phase.</Note>
@@ -128,12 +122,15 @@ export function RightPane(props: {
     case "more":
       return <Note>Placeholder</Note>;
     case "history":
+      // Legacy bookmark: same Matters-scoped search results as rail magnifying glass.
       return (
-        <HistoryPane
+        <MattersPane
           matters={props.matters}
           query={props.query}
           onQuery={props.onQuery}
           onOpen={props.onOpenMatter}
+          onMatters={props.onMatters}
+          searchOnly
         />
       );
     case "matter":
@@ -169,63 +166,155 @@ function MattersPane({
   query,
   onQuery,
   onOpen,
-  onCreated,
+  onMatters,
+  searchOnly = false,
 }: {
   matters: MatterRow[];
   query: string;
   onQuery: (q: string) => void;
   onOpen: OpenMatter;
-  onCreated: OpenMatter;
+  onMatters: (rows: MatterRow[]) => void;
+  searchOnly?: boolean;
 }) {
   const [creating, setCreating] = useState(false);
-  if (creating) {
+  const [localQuery, setLocalQuery] = useState(query);
+
+  useEffect(() => {
+    setLocalQuery(query);
+  }, [query]);
+
+  const rows = useMemo(() => filterMatters(matters, localQuery), [matters, localQuery]);
+
+  function applyQuery(next: string) {
+    setLocalQuery(next);
+    onQuery(next);
+  }
+
+  async function refreshMatters() {
+    try {
+      const r = await api<{ matters: MatterRow[] }>("/matters");
+      onMatters(r.matters || []);
+    } catch {
+      /* keep existing list */
+    }
+  }
+
+  if (creating && !searchOnly) {
     return (
-      <div className="stack">
+      <div className="stack matters-pane">
         <button className="text-btn" type="button" onClick={() => setCreating(false)}>
           ← Back to matters
         </button>
         <NewMatterPane
-          onCreated={(id, title) => {
+          onCreated={async (id, title) => {
             setCreating(false);
-            onCreated(id, title);
+            await refreshMatters();
+            onOpen(id, title);
           }}
         />
       </div>
     );
   }
+
   return (
-    <div className="stack">
-      <div className="row">
-        <button className="btn primary" type="button" onClick={() => setCreating(true)}>
-          New Matter
-        </button>
-      </div>
-      <HistoryPane matters={matters} query={query} onQuery={onQuery} onOpen={onOpen} />
+    <div className="stack matters-pane">
+      {!searchOnly ? (
+        <div className="row matters-toolbar">
+          <button className="btn primary" type="button" onClick={() => setCreating(true)}>
+            New Matter
+          </button>
+          <p className="muted matters-count">
+            {matters.length === 0
+              ? "No matters yet"
+              : `${rows.length}${localQuery.trim() ? ` of ${matters.length}` : ""} matter${
+                  matters.length === 1 ? "" : "s"
+                }`}
+          </p>
+        </div>
+      ) : (
+        <p className="muted">Search results across your matters (title, client, status).</p>
+      )}
+      <label className="field">
+        Search matters
+        <input
+          value={localQuery}
+          onChange={(e) => applyQuery(e.target.value)}
+          placeholder="Filter by title or client"
+          aria-label="Filter matters"
+        />
+      </label>
+      {matters.length === 0 ? (
+        <div className="empty-state">
+          <p className="empty-title">No matters yet</p>
+          <p className="muted">
+            Create a matter to organize client work, vault files, and Legal Assistant chat.
+          </p>
+          {!searchOnly ? (
+            <button className="btn primary" type="button" onClick={() => setCreating(true)}>
+              Create your first matter
+            </button>
+          ) : null}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="empty-state">
+          <p className="empty-title">No matching matters</p>
+          <p className="muted">Try a different title or client name.</p>
+        </div>
+      ) : (
+        <ul className="matter-list">
+          {rows.map((m) => (
+            <li key={m.id}>
+              <button
+                className="matter-card"
+                type="button"
+                onClick={() => onOpen(m.id, m.title)}
+              >
+                <span className="matter-card-title">{m.title}</span>
+                <span className="matter-card-meta">
+                  {m.client_name?.trim() || "No client"}
+                  {m.status ? ` · ${m.status}` : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
 function RecentMattersPane({
   matters,
-  admin,
   onOpen,
 }: {
   matters: MatterRow[];
-  admin: boolean;
   onOpen: OpenMatter;
 }) {
-  const rows = useMemo(() => recentsFor(matters, admin, 20), [matters, admin]);
-  if (rows.length === 0) return <Note>No recent matters</Note>;
+  const rows = useMemo(() => recentsFor(matters, false, 20), [matters]);
+  if (rows.length === 0) {
+    return (
+      <div className="empty-state">
+        <p className="empty-title">No recent matters</p>
+        <p className="muted">
+          Open a matter from Matters and it will show up here (stored in this browser for now).
+        </p>
+      </div>
+    );
+  }
   return (
-    <ul className="plain-list">
-      {rows.map((m) => (
-        <li key={m.id}>
-          <button className="text-btn" type="button" onClick={() => onOpen(m.id, m.title)}>
-            {m.title}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className="stack">
+      <p className="muted matters-count">Up to 20 recently opened matters</p>
+      <ul className="matter-list">
+        {rows.map((m) => (
+          <li key={m.id}>
+            <button className="matter-card" type="button" onClick={() => onOpen(m.id, m.title)}>
+              <span className="matter-card-title">{m.title}</span>
+              <span className="matter-card-meta">{m.client_name?.trim() || "No client"}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -246,7 +335,7 @@ function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
           description: String(fd.get("description") || ""),
         }),
       });
-      onCreated(r.matter.id, r.matter.title);
+      await Promise.resolve(onCreated(r.matter.id, r.matter.title));
     } catch (err) {
       setError(err instanceof Error ? err.message : "create failed");
     } finally {
@@ -255,71 +344,47 @@ function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
   }
   return (
     <form className="stack" onSubmit={onSubmit}>
+      <p className="muted">Create a matter to hold client work and Legal Assistant context.</p>
       <label className="field">
         Title
-        <input name="title" required />
+        <input name="title" required placeholder="Matter title" />
       </label>
       <label className="field">
         Client
-        <input name="client_name" />
+        <input name="client_name" placeholder="Client name" />
       </label>
       <label className="field">
         Description
-        <input name="description" />
+        <input name="description" placeholder="Optional description" />
       </label>
       <Err text={error} />
       <button className="btn primary" type="submit" disabled={pending}>
-        Create
+        {pending ? "Creating…" : "Create"}
       </button>
     </form>
   );
 }
 
-function HistoryPane({
-  matters,
-  query,
-  onQuery,
-  onOpen,
-}: {
-  matters: MatterRow[];
-  query: string;
-  onQuery: (q: string) => void;
-  onOpen: OpenMatter;
-}) {
-  const q = query.trim().toLowerCase();
-  const rows = q
-    ? matters.filter((m) => `${m.title} ${m.client_name || ""}`.toLowerCase().includes(q))
-    : matters;
-  return (
-    <div className="stack">
-      <label className="field">
-        Search
-        <input value={query} onChange={(e) => onQuery(e.target.value)} />
-      </label>
-      {rows.length === 0 ? (
-        <Note>No matters</Note>
-      ) : (
-        <ul className="plain-list">
-          {rows.map((m) => (
-            <li key={m.id}>
-              <button className="text-btn" type="button" onClick={() => onOpen(m.id, m.title)}>
-                {m.title}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 function MatterPane({ id, onTitle }: { id: string; onTitle: OpenMatter }) {
   const [error, setError] = useState("");
-  const [row, setRow] = useState<{ title?: string } | null>(null);
+  const [row, setRow] = useState<{
+    title?: string;
+    client_name?: string;
+    description?: string;
+    status?: string;
+  } | null>(null);
   useEffect(() => {
     if (!id) return;
     let c = false;
-    api<{ matter: { id: string; title: string } }>(`/matters/${id}`)
+    api<{
+      matter: {
+        id: string;
+        title: string;
+        client_name?: string;
+        description?: string;
+        status?: string;
+      };
+    }>(`/matters/${id}`)
       .then((r) => {
         if (c) return;
         setRow(r.matter);
@@ -335,7 +400,24 @@ function MatterPane({ id, onTitle }: { id: string; onTitle: OpenMatter }) {
   }, [id, onTitle]);
   if (error) return <Err text={error} />;
   if (!row) return <Note>Loading</Note>;
-  return <Note>{row.title || id}</Note>;
+  return (
+    <div className="stack">
+      <dl className="kv">
+        <dt>Title</dt>
+        <dd>{row.title || id}</dd>
+        <dt>Client</dt>
+        <dd>{row.client_name?.trim() || "—"}</dd>
+        <dt>Status</dt>
+        <dd>{row.status || "—"}</dd>
+        <dt>Description</dt>
+        <dd>{row.description?.trim() || "—"}</dd>
+      </dl>
+      <p className="muted">
+        Use Legal Assistant from the left rail for chat on a matter; vault browse expands in a later
+        Libraries phase.
+      </p>
+    </div>
+  );
 }
 
 function ListPane({

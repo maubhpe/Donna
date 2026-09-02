@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 export default function MattersRedirect() {
   const router = useRouter();
   useEffect(() => {
-    router.replace("/?pane=history");
+    router.replace("/?pane=matters");
   }, [router]);
   return null;
 }
