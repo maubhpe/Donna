@@ -1,20 +1,25 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { LegalAssistant } from "./legal-assistant";
 import { AgentsPane } from "./agents";
 import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
-import { touchRecent, type MatterRow } from "./recents";
+import { recentsFor, touchRecent, type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 
 export type Pane =
   | "home"
+  | "matters"
+  | "libraries"
+  | "workflows"
+  | "review-tables"
+  | "recent-matters"
+  | "assistant-history"
   | "new-matter"
   | "agents"
   | "vaults"
-  | "review-tables"
   | "command-center"
   | "skills"
   | "more"
@@ -30,10 +35,15 @@ export type Pane =
 
 export const PANE_TITLE: Record<Pane, string> = {
   home: "Legal Assistant",
+  matters: "Matters",
+  libraries: "Libraries",
+  workflows: "Workflows",
+  "review-tables": "Review Tables",
+  "recent-matters": "Recent Matters",
+  "assistant-history": "Assistant History",
   "new-matter": "New Matter",
   agents: "Agents",
-  vaults: "Vaults",
-  "review-tables": "Review Tables",
+  vaults: "Libraries",
   "command-center": "Command Center",
   skills: "Skills",
   more: "More",
@@ -73,18 +83,44 @@ export function RightPane(props: {
   onMatters: (rows: MatterRow[]) => void;
   onOpenMatter: OpenMatter;
   onQuery: (q: string) => void;
+  onGo?: (pane: Pane) => void;
 }) {
   switch (props.pane) {
     case "home":
       return <LegalAssistant />;
+    case "matters":
+      return (
+        <MattersPane
+          matters={props.matters}
+          query={props.query}
+          onQuery={props.onQuery}
+          onOpen={props.onOpenMatter}
+          onCreated={props.onOpenMatter}
+        />
+      );
+    case "libraries":
+    case "vaults":
+      return <Note>Placeholder — document libraries (formerly Vaults).</Note>;
+    case "workflows":
+      return <ListPane path="/workflows" keyName="workflows" empty="No workflows yet" />;
+    case "review-tables":
+      return <Note>Placeholder</Note>;
+    case "recent-matters":
+      return (
+        <RecentMattersPane
+          matters={props.matters}
+          admin={props.admin}
+          onOpen={props.onOpenMatter}
+        />
+      );
+    case "assistant-history":
+      return (
+        <Note>Past Legal Assistant conversations — list UI in a later phase.</Note>
+      );
     case "new-matter":
       return <NewMatterPane onCreated={props.onOpenMatter} />;
     case "agents":
       return <AgentsPane />;
-    case "vaults":
-      return <Note>Placeholder</Note>;
-    case "review-tables":
-      return <Note>Placeholder</Note>;
     case "command-center":
       return <Note>Placeholder</Note>;
     case "skills":
@@ -122,10 +158,75 @@ export function RightPane(props: {
     case "privacy":
       return <Note>Placeholder</Note>;
     case "settings":
-      return <SettingsPane admin={props.admin} />;
+      return <SettingsPane admin={props.admin} onGo={props.onGo} />;
     default:
       return null;
   }
+}
+
+function MattersPane({
+  matters,
+  query,
+  onQuery,
+  onOpen,
+  onCreated,
+}: {
+  matters: MatterRow[];
+  query: string;
+  onQuery: (q: string) => void;
+  onOpen: OpenMatter;
+  onCreated: OpenMatter;
+}) {
+  const [creating, setCreating] = useState(false);
+  if (creating) {
+    return (
+      <div className="stack">
+        <button className="text-btn" type="button" onClick={() => setCreating(false)}>
+          ← Back to matters
+        </button>
+        <NewMatterPane
+          onCreated={(id, title) => {
+            setCreating(false);
+            onCreated(id, title);
+          }}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="stack">
+      <div className="row">
+        <button className="btn primary" type="button" onClick={() => setCreating(true)}>
+          New Matter
+        </button>
+      </div>
+      <HistoryPane matters={matters} query={query} onQuery={onQuery} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function RecentMattersPane({
+  matters,
+  admin,
+  onOpen,
+}: {
+  matters: MatterRow[];
+  admin: boolean;
+  onOpen: OpenMatter;
+}) {
+  const rows = useMemo(() => recentsFor(matters, admin, 20), [matters, admin]);
+  if (rows.length === 0) return <Note>No recent matters</Note>;
+  return (
+    <ul className="plain-list">
+      {rows.map((m) => (
+        <li key={m.id}>
+          <button className="text-btn" type="button" onClick={() => onOpen(m.id, m.title)}>
+            {m.title}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
@@ -237,7 +338,15 @@ function MatterPane({ id, onTitle }: { id: string; onTitle: OpenMatter }) {
   return <Note>{row.title || id}</Note>;
 }
 
-function ListPane({ path, keyName }: { path: string; keyName: string }) {
+function ListPane({
+  path,
+  keyName,
+  empty = "None",
+}: {
+  path: string;
+  keyName: string;
+  empty?: string;
+}) {
   const [error, setError] = useState("");
   const [rows, setRows] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
@@ -254,7 +363,7 @@ function ListPane({ path, keyName }: { path: string; keyName: string }) {
     };
   }, [path, keyName]);
   if (error) return <Err text={error} />;
-  if (rows.length === 0) return <Note>None</Note>;
+  if (rows.length === 0) return <Note>{empty}</Note>;
   return (
     <ul className="plain-list">
       {rows.map((r) => (
@@ -300,7 +409,7 @@ function UsersPane() {
   );
 }
 
-function SettingsPane({ admin }: { admin: boolean }) {
+function SettingsPane({ admin, onGo }: { admin: boolean; onGo?: (pane: Pane) => void }) {
   const [prefs, setPrefs] = useState<Prefs>({ theme: "dark", fontPx: 16 });
   useEffect(() => setPrefs(loadPrefs()), []);
   function patch(next: Prefs) {
@@ -329,7 +438,21 @@ function SettingsPane({ admin }: { admin: boolean }) {
           onChange={(e) => patch({ ...prefs, fontPx: Number(e.target.value) || 16 })}
         />
       </label>
-      {admin ? <Note>Placeholder</Note> : <Note>Agents, skills, and vaults for this user use the left menu.</Note>}
+      {onGo ? (
+        <div className="row">
+          <button className="btn" type="button" onClick={() => onGo("agents")}>
+            Agents
+          </button>
+          <button className="btn" type="button" onClick={() => onGo("skills")}>
+            Skills
+          </button>
+        </div>
+      ) : null}
+      {admin ? (
+        <Note>Administration tools remain in the left rail for admins.</Note>
+      ) : (
+        <Note>Agents and skills are available from Settings or your profile menu.</Note>
+      )}
     </div>
   );
 }

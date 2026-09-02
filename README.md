@@ -57,6 +57,8 @@ curl -sS http://127.0.0.1:8080/health
 
 From `apps/web-next`, install Node dependencies and start the Next.js app on `127.0.0.1:3001`. Point it at your local API (see `apps/web-next/README.md`).
 
+**Left navigation (primary rail):** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins still see the Administration group. Agents and Skills remain reachable from the profile / Settings menu (not on the primary rail).
+
 ## More docs
 
 - [Docker Compose install](docs/install-docker.md)

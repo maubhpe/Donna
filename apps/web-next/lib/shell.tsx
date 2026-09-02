@@ -1,21 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, type DonnaUser } from "./api";
 import * as Icon from "./icons";
 import { applyPrefs, loadPrefs } from "./prefs";
-import { recentsFor, touchRecent, type MatterRow } from "./recents";
+import { touchRecent, type MatterRow } from "./recents";
 import { PANE_TITLE, RightPane, type Pane } from "./panes";
 
 const PANES = new Set<Pane>(Object.keys(PANE_TITLE) as Pane[]);
+
+/** Map legacy query-param pane ids to current IA (bookmarks stay usable). */
+function migratePane(raw: Pane): Pane {
+  if (raw === "vaults") return "libraries";
+  if (raw === "new-matter") return "matters";
+  return raw;
+}
 
 function isAdmin(me: DonnaUser) {
   return (me.roles || []).includes("app_admin");
 }
 
 function parsePane(raw: string | null): Pane {
-  if (raw && PANES.has(raw as Pane)) return raw as Pane;
+  if (raw && PANES.has(raw as Pane)) return migratePane(raw as Pane);
   return "home";
 }
 
@@ -30,7 +37,7 @@ export function AppShell({ me }: Props) {
   const admin = isAdmin(me);
   const [matters, setMatters] = useState<MatterRow[]>([]);
   const [userOpen, setUserOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(pane === "history");
+  const [searchOpen, setSearchOpen] = useState(pane === "matters" || pane === "history");
   const [searchDraft, setSearchDraft] = useState(query);
   const [matterTitle, setMatterTitle] = useState("");
 
@@ -54,11 +61,12 @@ export function AppShell({ me }: Props) {
 
   const go = useCallback(
     (next: Pane, extra?: { matter?: string; q?: string }) => {
+      const target = migratePane(next);
       const p = new URLSearchParams();
-      if (next !== "home") p.set("pane", next);
-      const mid = extra?.matter ?? (next === "matter" ? matterId : "");
+      if (target !== "home") p.set("pane", target);
+      const mid = extra?.matter ?? (target === "matter" ? matterId : "");
       if (mid) p.set("matter", mid);
-      const q = extra?.q ?? (next === "history" ? query : "");
+      const q = extra?.q ?? (target === "matters" || target === "history" ? query : "");
       if (q) p.set("q", q);
       const qs = p.toString();
       router.replace(qs ? `/?${qs}` : "/");
@@ -75,7 +83,6 @@ export function AppShell({ me }: Props) {
     [go],
   );
 
-  const recents = useMemo(() => recentsFor(matters, admin), [matters, admin]);
   const title = pane === "matter" ? matterTitle || "Matter" : PANE_TITLE[pane];
 
   async function signOut() {
@@ -89,7 +96,7 @@ export function AppShell({ me }: Props) {
 
   function runSearch(e: FormEvent) {
     e.preventDefault();
-    go("history", { q: searchDraft });
+    go("matters", { q: searchDraft });
   }
 
   return (
@@ -125,35 +132,49 @@ export function AppShell({ me }: Props) {
           </form>
         ) : null}
         <nav className="rail-nav">
-          <RailBtn icon={<Icon.Plus />} label="New Matter" on={pane === "new-matter"} onClick={() => go("new-matter")} />
-          <RailBtn icon={<Icon.Robot />} label="Agents" on={pane === "agents"} onClick={() => go("agents")} />
-          <RailBtn icon={<Icon.Folder />} label="Vaults" on={pane === "vaults"} onClick={() => go("vaults")} />
+          <RailBtn
+            icon={<Icon.Chat />}
+            label="Legal Assistant"
+            on={pane === "home"}
+            onClick={() => go("home")}
+          />
+          <RailBtn
+            icon={<Icon.Folder />}
+            label="Matters"
+            on={pane === "matters"}
+            onClick={() => go("matters")}
+          />
+          <RailBtn
+            icon={<Icon.Library />}
+            label="Libraries"
+            on={pane === "libraries"}
+            onClick={() => go("libraries")}
+          />
+          <RailBtn
+            icon={<Icon.Workflow />}
+            label="Workflows"
+            on={pane === "workflows"}
+            onClick={() => go("workflows")}
+          />
           <RailBtn
             icon={<Icon.Chart />}
             label="Review Tables"
             on={pane === "review-tables"}
             onClick={() => go("review-tables")}
           />
+          <div className="rail-spacer" aria-hidden />
           <RailBtn
-            icon={<Icon.Laptop />}
-            label="Command Center"
-            on={pane === "command-center"}
-            onClick={() => go("command-center")}
+            icon={<Icon.Clock />}
+            label="Recent Matters"
+            on={pane === "recent-matters"}
+            onClick={() => go("recent-matters")}
           />
-          <RailBtn icon={<Icon.Bulb />} label="Skills" on={pane === "skills"} onClick={() => go("skills")} />
-          <RailBtn icon={<Icon.Dots />} label="More" on={pane === "more"} onClick={() => go("more")} />
-          <p className="rail-group">Recents</p>
-          {recents.map((m) => (
-            <button
-              key={m.id}
-              className={pane === "matter" && matterId === m.id ? "rail-item on" : "rail-item"}
-              type="button"
-              onClick={() => openMatter(m.id, m.title)}
-            >
-              {m.title}
-            </button>
-          ))}
-          <RailBtn icon={<Icon.Clock />} label="View History" on={pane === "history"} onClick={() => go("history")} />
+          <RailBtn
+            icon={<Icon.Chat />}
+            label="Assistant History"
+            on={pane === "assistant-history"}
+            onClick={() => go("assistant-history")}
+          />
           {admin ? (
             <>
               <p className="rail-group">Administration</p>
@@ -163,7 +184,11 @@ export function AppShell({ me }: Props) {
                 onClick={() => go("admin-providers")}
               />
               <RailBtn label="Storage" on={pane === "admin-storage"} onClick={() => go("admin-storage")} />
-              <RailBtn label="Knowledge" on={pane === "admin-knowledge"} onClick={() => go("admin-knowledge")} />
+              <RailBtn
+                label="Knowledge"
+                on={pane === "admin-knowledge"}
+                onClick={() => go("admin-knowledge")}
+              />
               <RailBtn label="Users/Groups" on={pane === "admin-users"} onClick={() => go("admin-users")} />
             </>
           ) : null}
@@ -177,6 +202,15 @@ export function AppShell({ me }: Props) {
             <div className="rail-menu">
               <button type="button" onClick={() => go("profile")}>
                 Profile
+              </button>
+              <button type="button" onClick={() => go("settings")}>
+                Settings
+              </button>
+              <button type="button" onClick={() => go("agents")}>
+                Agents
+              </button>
+              <button type="button" onClick={() => go("skills")}>
+                Skills
               </button>
               <button type="button" onClick={() => go("privacy")}>
                 Privacy
@@ -206,7 +240,8 @@ export function AppShell({ me }: Props) {
             matters={matters}
             onMatters={setMatters}
             onOpenMatter={openMatter}
-            onQuery={(q) => go("history", { q })}
+            onQuery={(q) => go(pane === "history" ? "history" : "matters", { q })}
+            onGo={go}
           />
         </div>
       </section>

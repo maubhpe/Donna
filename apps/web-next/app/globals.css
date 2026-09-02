@@ -105,6 +105,7 @@ button:not(:disabled) { cursor: pointer; }
 .rail-item { display: flex; align-items: center; gap: 0.55rem; height: 36px; padding: 0 0.55rem; border: 0; border-radius: 8px; background: transparent; color: var(--fg); text-align: left; }
 .rail-item.on { background: var(--elevated); }
 .rail-group { margin: 0.85rem 0.55rem 0.25rem; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
+.rail-spacer { flex: 0 0 1.25rem; }
 .rail-foot { border-top: 1px solid var(--border); padding: 0.55rem; position: relative; }
 .rail-user { width: 100%; display: flex; align-items: center; gap: 0.55rem; height: 40px; padding: 0 0.55rem; border: 0; border-radius: 8px; background: transparent; text-align: left; }
 .rail-menu { position: absolute; left: 0.55rem; right: 0.55rem; bottom: 3.2rem; background: var(--elevated); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }

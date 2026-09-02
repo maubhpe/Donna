@@ -24,7 +24,8 @@ export function touchRecent(id: string) {
   localStorage.setItem(KEY, JSON.stringify(next));
 }
 
-export function recentsFor(matters: MatterRow[], admin: boolean): MatterRow[] {
+/** Ordered recent matters. Default limit mirrors the old rail strip (admin 1 / else 3). */
+export function recentsFor(matters: MatterRow[], admin: boolean, limit?: number): MatterRow[] {
   const byId = new Map(matters.map((m) => [m.id, m]));
   const ordered: MatterRow[] = [];
   for (const id of recentIds()) {
@@ -34,5 +35,6 @@ export function recentsFor(matters: MatterRow[], admin: boolean): MatterRow[] {
   for (const m of matters) {
     if (!ordered.some((x) => x.id === m.id)) ordered.push(m);
   }
-  return ordered.slice(0, admin ? 1 : 3);
+  const max = limit ?? (admin ? 1 : 3);
+  return ordered.slice(0, max);
 }
