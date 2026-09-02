@@ -201,6 +201,12 @@ export function AppShell({ me }: Props) {
                 onClick={() => go("admin-knowledge")}
               />
               <RailBtn label="Users/Groups" on={pane === "admin-users"} onClick={() => go("admin-users")} />
+              <RailBtn
+                icon={<Icon.Chart />}
+                label="Command Center"
+                on={pane === "command-center"}
+                onClick={() => go("command-center")}
+              />
             </>
           ) : null}
         </nav>

@@ -8,6 +8,7 @@ import { ReviewTablesPane } from "./review-tables";
 import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
 import { UsersPane } from "./users";
+import { CommandCenterPane } from "./command-center";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 
@@ -126,7 +127,7 @@ export function RightPane(props: {
     case "agents":
       return <AgentsPane />;
     case "command-center":
-      return <Note>Placeholder</Note>;
+      return <CommandCenterPane admin={props.admin} />;
     case "skills":
       return <ListPane path="/skills" keyName="skills" />;
     case "more":
