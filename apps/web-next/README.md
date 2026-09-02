@@ -46,3 +46,10 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - **Preview / Download** — `GET /v1/files/{file_id}/content` and `GET /v1/files/{file_id}/download` (signed URL). Skip awkward cases; errors fail closed.
 - **Empty states** — no matters, no files, or object store unset (admins also see a hint from `GET /v1/admin/s3`). Local-only; no SaaS fallback.
 - **No upload UI** here — chat/matter upload stays in Legal Assistant; general vault upload remains held.
+
+## Assistant History (phase 5)
+
+- Lists `GET /v1/conversations` (visible matters only); optional client filter by title/matter/model.
+- Select a thread to preview `GET /v1/conversations/{id}/messages`.
+- **Continue in Legal Assistant** sets `/?matter=…&convo=…` so home resumes that thread (existing plan-then-approve chat).
+- No new backend; no vault upload; loopback `/v1` only.

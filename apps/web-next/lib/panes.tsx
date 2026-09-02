@@ -75,6 +75,7 @@ function Err({ text }: { text: string }) {
 export function RightPane(props: {
   pane: Pane;
   matterId: string;
+  convoId?: string;
   query: string;
   admin: boolean;
   displayName: string;
@@ -83,11 +84,14 @@ export function RightPane(props: {
   onMatters: (rows: MatterRow[]) => void;
   onOpenMatter: OpenMatter;
   onQuery: (q: string) => void;
+  onContinueConvo?: (matterId: string, convoId: string) => void;
   onGo?: (pane: Pane) => void;
 }) {
   switch (props.pane) {
     case "home":
-      return <LegalAssistant />;
+      return (
+        <LegalAssistant resumeConvoId={props.convoId || ""} resumeMatterId={props.matterId || ""} />
+      );
     case "matters":
       return (
         <MattersPane
@@ -109,7 +113,10 @@ export function RightPane(props: {
       return <RecentMattersPane matters={props.matters} onOpen={props.onOpenMatter} />;
     case "assistant-history":
       return (
-        <Note>Past Legal Assistant conversations — list UI in a later phase.</Note>
+        <AssistantHistoryPane
+          matters={props.matters}
+          onContinue={props.onContinueConvo}
+        />
       );
     case "new-matter":
       return <NewMatterPane onCreated={props.onOpenMatter} />;
@@ -333,6 +340,153 @@ function formatBytes(n?: number): string {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+type ConvoRow = {
+  id: string;
+  matter_id: string;
+  title?: string;
+  model_name?: string;
+  created_at?: string;
+};
+
+function AssistantHistoryPane({
+  matters,
+  onContinue,
+}: {
+  matters: MatterRow[];
+  onContinue?: (matterId: string, convoId: string) => void;
+}) {
+  const [rows, setRows] = useState<ConvoRow[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState<string>("");
+  const [messages, setMessages] = useState<{ id: string; role: string; content: string }[]>([]);
+  const [msgError, setMsgError] = useState("");
+
+  const matterTitle = useMemo(() => {
+    const map = new Map(matters.map((m) => [m.id, m.title]));
+    return (id: string) => map.get(id) || "Matter";
+  }, [matters]);
+
+  useEffect(() => {
+    let c = false;
+    setLoading(true);
+    api<{ conversations: ConvoRow[] }>("/conversations")
+      .then((r) => {
+        if (!c) setRows(r.conversations || []);
+      })
+      .catch((err) => {
+        if (!c) setError(err instanceof Error ? err.message : "load failed");
+      })
+      .finally(() => {
+        if (!c) setLoading(false);
+      });
+    return () => {
+      c = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selected) {
+      setMessages([]);
+      return;
+    }
+    let c = false;
+    setMsgError("");
+    api<{ messages: { id: string; role: string; content: string }[] }>(`/conversations/${selected}/messages`)
+      .then((r) => {
+        if (!c) setMessages(r.messages || []);
+      })
+      .catch((err) => {
+        if (!c) setMsgError(err instanceof Error ? err.message : "messages failed");
+      });
+    return () => {
+      c = true;
+    };
+  }, [selected]);
+
+  const needle = filter.trim().toLowerCase();
+  const visible = needle
+    ? rows.filter((r) => {
+        const blob = `${r.title || ""} ${matterTitle(r.matter_id)} ${r.model_name || ""}`.toLowerCase();
+        return blob.includes(needle);
+      })
+    : rows;
+
+  if (loading) return <p className="muted">Loading</p>;
+  if (error) return <Err text={error} />;
+  if (rows.length === 0) {
+    return (
+      <div className="empty-state">
+        <p className="empty-title">No assistant history yet</p>
+        <p className="muted">Start a chat from Legal Assistant and threads will appear here.</p>
+      </div>
+    );
+  }
+
+  const active = rows.find((r) => r.id === selected);
+
+  return (
+    <div className="history-layout">
+      <div className="stack history-list">
+        <label className="field">
+          Filter
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter conversations" />
+        </label>
+        <p className="muted matters-count">{visible.length} conversation{visible.length === 1 ? "" : "s"}</p>
+        <ul className="matter-list">
+          {visible.map((r) => (
+            <li key={r.id}>
+              <button
+                className={selected === r.id ? "matter-card on" : "matter-card"}
+                type="button"
+                onClick={() => setSelected(r.id)}
+              >
+                <span className="matter-card-title">{r.title?.trim() || "Thread"}</span>
+                <span className="matter-card-meta">
+                  {matterTitle(r.matter_id)}
+                  {r.created_at ? ` · ${r.created_at.slice(0, 10)}` : ""}
+                  {r.model_name ? ` · ${r.model_name}` : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="stack history-detail">
+        {!selected ? (
+          <p className="muted">Select a conversation to preview messages.</p>
+        ) : (
+          <>
+            <div className="row history-actions">
+              <p className="matter-card-title">{active?.title?.trim() || "Thread"}</p>
+              {onContinue && active ? (
+                <button
+                  className="btn primary"
+                  type="button"
+                  onClick={() => onContinue(active.matter_id, active.id)}
+                >
+                  Continue in Legal Assistant
+                </button>
+              ) : null}
+            </div>
+            <Err text={msgError} />
+            <div className="history-messages">
+              {messages.length === 0 && !msgError ? <p className="muted">No messages</p> : null}
+              {messages.map((m) => (
+                <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
+                  <p>{m.content}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 
 function isStoreUnsetMessage(msg: string): boolean {
   const m = msg.toLowerCase();
