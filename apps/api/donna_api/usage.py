@@ -6,10 +6,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Query, Session
 
-from donna_api.models import GroupMember, UsageEvent, User
+from donna_api.models import File, GroupMember, Matter, UsageEvent, User
 
 WINDOW_DAYS = {"week": 7, "month": 30, "quarter": 90}
 
@@ -303,3 +303,168 @@ def usage_by_business_unit(db: Session, **kwargs) -> dict:
     return _group_rows(
         db, dimension=UsageEvent.business_unit_id, key_name="business_unit_id", **kwargs
     )
+
+
+_RESOLVED_STATUSES = frozenset({"closed", "resolved", "done", "archived"})
+
+
+def usage_matter_overview(
+    db: Session,
+    *,
+    org_id: str,
+    window: str = "week",
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+) -> dict:
+    """Matters managed/resolved in window + file totals (local Postgres, admin ids/titles only)."""
+    win, since = window_since(window)
+    # Managed = matters created or updated in the window (org-scoped).
+    managed_q = db.query(Matter).filter(
+        Matter.org_id == org_id,
+        or_(Matter.created_at >= since, Matter.updated_at >= since),
+    )
+    managed = managed_q.count()
+    open_count = (
+        db.query(Matter)
+        .filter(Matter.org_id == org_id, Matter.status == "open")
+        .count()
+    )
+    resolved = (
+        db.query(Matter)
+        .filter(
+            Matter.org_id == org_id,
+            Matter.status.in_(sorted(_RESOLVED_STATUSES)),
+            Matter.updated_at >= since,
+        )
+        .count()
+    )
+    # Usage-touched matters in window (respect optional usage filters).
+    touched_base = usage_base_query(
+        db,
+        org_id=org_id,
+        since=since,
+        user_id=user_id,
+        group_id=group_id,
+        business_unit_id=business_unit_id,
+        model_name=model_name,
+    ).filter(UsageEvent.matter_id.isnot(None))
+    touched = int(
+        touched_base.with_entities(func.count(func.distinct(UsageEvent.matter_id))).scalar() or 0
+    )
+    files_total = (
+        db.query(File)
+        .filter(File.org_id == org_id, File.deleted_at.is_(None))
+        .count()
+    )
+    return {
+        "window": win,
+        "since": since.isoformat(),
+        "matters_managed": int(managed or 0),
+        "matters_open": int(open_count or 0),
+        "matters_resolved": int(resolved or 0),
+        "matters_with_usage": touched,
+        "files_total": int(files_total or 0),
+    }
+
+
+def usage_files_per_matter(
+    db: Session,
+    *,
+    org_id: str,
+    window: str = "week",
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+    limit: int = 25,
+) -> dict:
+    """Top matters by non-deleted file count (title + id; no file contents)."""
+    win, since = window_since(window)
+    # window unused for file inventory (current stock); still returned for UI consistency
+    _ = user_id, group_id, business_unit_id, model_name
+    file_count = func.count(File.id)
+    q = (
+        db.query(
+            Matter.id.label("matter_id"),
+            Matter.title.label("title"),
+            Matter.status.label("status"),
+            file_count.label("file_count"),
+        )
+        .outerjoin(
+            File,
+            (File.matter_id == Matter.id)
+            & (File.org_id == org_id)
+            & (File.deleted_at.is_(None)),
+        )
+        .filter(Matter.org_id == org_id)
+        .group_by(Matter.id, Matter.title, Matter.status)
+        .order_by(file_count.desc(), Matter.title.asc())
+        .limit(limit)
+    )
+    items = [
+        {
+            "matter_id": r.matter_id,
+            "title": r.title or "",
+            "status": r.status or "",
+            "file_count": int(r.file_count or 0),
+        }
+        for r in q.all()
+    ]
+    return {"window": win, "since": since.isoformat(), "items": items}
+
+
+def usage_by_matter(
+    db: Session,
+    *,
+    org_id: str,
+    window: str = "week",
+    user_id: str | None = None,
+    group_id: str | None = None,
+    business_unit_id: str | None = None,
+    model_name: str | None = None,
+    limit: int = 25,
+) -> dict:
+    """Token usage by matter_id with title join (admin-needed ids only)."""
+    win, since = window_since(window)
+    events, prompt_tokens, completion_tokens = _token_sums()
+    total_tokens = func.coalesce(
+        func.sum(UsageEvent.prompt_tokens + UsageEvent.completion_tokens), 0
+    )
+    q = (
+        usage_base_query(
+            db,
+            org_id=org_id,
+            since=since,
+            user_id=user_id,
+            group_id=group_id,
+            business_unit_id=business_unit_id,
+            model_name=model_name,
+        )
+        .filter(UsageEvent.matter_id.isnot(None))
+        .outerjoin(Matter, Matter.id == UsageEvent.matter_id)
+        .with_entities(
+            UsageEvent.matter_id.label("matter_id"),
+            Matter.title.label("title"),
+            events.label("events"),
+            prompt_tokens.label("prompt_tokens"),
+            completion_tokens.label("completion_tokens"),
+            total_tokens.label("total_tokens"),
+        )
+        .group_by(UsageEvent.matter_id, Matter.title)
+        .order_by(total_tokens.desc())
+        .limit(limit)
+    )
+    items = [
+        {
+            "matter_id": r.matter_id,
+            "title": r.title or "",
+            "events": int(r.events or 0),
+            "prompt_tokens": int(r.prompt_tokens or 0),
+            "completion_tokens": int(r.completion_tokens or 0),
+            "total_tokens": int(r.total_tokens or 0),
+        }
+        for r in q.all()
+    ]
+    return {"window": win, "since": since.isoformat(), "items": items}
