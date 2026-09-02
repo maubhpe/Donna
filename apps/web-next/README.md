@@ -60,3 +60,11 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - Select a row for `GET /v1/workflows/{id}` detail (ordered steps: skill / tabular_review).
 - **Run** uses `POST /v1/workflows/{id}/run` with `{ matter_id }` against an existing matter — disabled workflows and missing matter fail closed.
 - Empty states when no workflows / no matters; no new backend, no vault upload, loopback `/v1` only.
+
+## Review Tables (phase 7)
+
+- Matter picker → `GET /v1/matters/{matter_id}/review-tables` (name + column count); client filter.
+- Select a table for `GET /v1/review-tables/{id}` detail (columns + pivoted rows).
+- **New table** uses `POST /v1/matters/{matter_id}/review-tables` with default Extract / Risk schema.
+- **Run stub** → `POST /v1/review-tables/{id}/run`; **Export CSV** → `GET /v1/review-tables/{id}/export`.
+- Empty states when no matters / no tables / no rows; existing `/v1` only; no AGPL paste; vault upload still held.
