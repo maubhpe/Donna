@@ -91,7 +91,18 @@ export function AppShell({ me }: Props) {
     [matterId, query, router],
   );
 
+  /** Primary open: set matter chip + focus Legal Assistant (ul-2 T1). */
   const openMatter = useCallback(
+    (id: string, title?: string) => {
+      touchRecent(id);
+      if (title) setMatterTitle(title);
+      go("home", { matter: id });
+    },
+    [go],
+  );
+
+  /** Matter Home workspace (Overview | Docs | Assistant | Runs). */
+  const openMatterHome = useCallback(
     (id: string, title?: string) => {
       touchRecent(id);
       if (title) setMatterTitle(title);
@@ -99,6 +110,12 @@ export function AppShell({ me }: Props) {
     },
     [go],
   );
+
+  /** Update title/recents without navigating (Matter Home load). */
+  const setMatterMeta = useCallback((id: string, title?: string) => {
+    touchRecent(id);
+    if (title) setMatterTitle(title);
+  }, []);
 
   const title = pane === "matter" ? matterTitle || "Matter" : PANE_TITLE[pane];
 
@@ -270,6 +287,8 @@ export function AppShell({ me }: Props) {
             matters={matters}
             onMatters={setMatters}
             onOpenMatter={openMatter}
+            onOpenMatterHome={openMatterHome}
+            onMatterMeta={setMatterMeta}
             onQuery={(q) => go("matters", { q })}
             onContinueConvo={(matter, convo) => go("home", { matter, convo })}
             onGo={go}

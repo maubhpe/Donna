@@ -647,7 +647,7 @@ export function LegalAssistant({
         method: "POST",
         body: JSON.stringify({
           propose: true,
-          title: workforceMode ? "Workforce plan" : "Proposed plan",
+          title: workforceMode ? "Team plan" : "Proposed plan",
           conversation_id: convoId || null,
           model_name: model || "",
           workforce: workforceMode === true,
@@ -1019,14 +1019,14 @@ export function LegalAssistant({
                   ? planStatus === "awaiting_human"
                     ? "Approval needed"
                     : runWorkforce
-                      ? "Workforce plan"
+                      ? "Team plan"
                       : "Plan"
                   : runWorkforce
-                    ? "Workforce run"
+                    ? "Team run"
                     : "Run"}
               </strong>
               <span className="muted chat-plan-status">
-                {runWorkforce ? "workforce · " : ""}
+                {runWorkforce ? "team · " : ""}
                 {planStatus || "planned"}
               </span>
             </div>

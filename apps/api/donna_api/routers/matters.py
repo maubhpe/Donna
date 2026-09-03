@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor
+from donna_api.journal import list_runs
 from donna_api.models import (
-    AgentRun,
     Conversation,
     File,
     GroupMember,
@@ -77,6 +77,7 @@ def list_matters(db: Session = Depends(get_db), actor: Actor = Depends(get_actor
                 "id": m.id,
                 "title": m.title,
                 "client_name": m.client_name,
+                "description": m.description or "",
                 "status": m.status,
                 "owner_id": m.owner_id,
                 "created_at": m.created_at.isoformat() if m.created_at else "",
@@ -113,7 +114,7 @@ def get_matter(matter_id: str, db: Session = Depends(get_db), actor: Actor = Dep
     m = _get_matter(db, actor, matter_id)
     files = db.query(File).filter(File.matter_id == m.id, File.deleted_at.is_(None)).all()
     convos = db.query(Conversation).filter(Conversation.matter_id == m.id).all()
-    runs = db.query(AgentRun).filter(AgentRun.matter_id == m.id).all()
+    runs = list_runs(db, m.id)
     outputs = db.query(Output).filter(Output.matter_id == m.id).all()
     tables = db.query(ReviewTable).filter(ReviewTable.matter_id == m.id).all()
     review = []
@@ -135,7 +136,15 @@ def get_matter(matter_id: str, db: Session = Depends(get_db), actor: Actor = Dep
             for f in files
         ],
         "conversations": [{"id": c.id, "title": c.title, "model_name": c.model_name} for c in convos],
-        "runs": [{"id": r.id, "summary": r.summary, "status": r.status, "kind": r.kind} for r in runs],
+        "runs": [
+            {
+                "id": r.id,
+                "title": r.title or "",
+                "playbook_key": r.playbook_key,
+                "status": r.status,
+            }
+            for r in runs
+        ],
         "outputs": [{"id": o.id, "filename": o.filename, "mime": o.mime, "byte_size": o.byte_size, "text_body": o.text_body} for o in outputs],
         "review": [{"id": r.id, "field_key": r.field_key, "field_value": r.field_value, "locator": r.locator} for r in review],
         "review_tables": [
