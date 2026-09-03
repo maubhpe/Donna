@@ -36,6 +36,8 @@ Or on Ubuntu/Debian:
 
 The installer does not overwrite an existing instance config, does not wipe data volumes, and does not download model weights automatically. The first image build may still need base images and packages from your network unless you mirrored them.
 
+After a healthy Docker install, open the web app at **http://127.0.0.1:3000**. Compose builds and serves it — you do **not** run `npm run dev` yourself.
+
 Details: [Docker install](docs/install-docker.md), [Ubuntu / Debian](docs/install-ubuntu.md), [Configuration](docs/configuration.md).
 
 ## Install without Docker (native)
