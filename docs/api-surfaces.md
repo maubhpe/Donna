@@ -1,0 +1,57 @@
+# API surfaces (developers)
+
+Human install and product overview live in the root [README](../README.md). This page keeps `/v1` endpoint notes that used to clutter the main README. It is not a full OpenAPI dump.
+
+## Auth / profile
+
+- `POST /v1/auth/password` — change password; revokes other Session rows and keeps the current cookie session.
+- `PATCH /v1/auth/me` — editable display name (email shown in Profile).
+- Local auth only in this cut (no OIDC/IdP).
+
+## Users / groups (admin)
+
+- `GET`/`POST`/`PATCH` `/v1/users`, `/v1/groups`, `/v1/roles`.
+- Default role Lawyer; fail-closed egress; no Lawyer elevation by default.
+- Business Unit / AI Tokens UI placeholders remain TBD.
+
+## Matters / vault / conversations
+
+- `GET`/`POST` `/v1/matters` — list/create (title + client).
+- Matter vault files under `/v1/matters/{id}/files`; content/download via `/v1/files/{id}/…`.
+- `GET /v1/conversations` — Assistant History (filter + message preview).
+
+## Workflows
+
+- `GET /v1/workflows`, `GET /v1/workflows/{id}`, `POST /v1/workflows/{id}/run`.
+- Fail closed when disabled or missing matter.
+
+## Review Tables
+
+- List: `GET /v1/matters/{id}/review-tables`
+- Detail: `GET /v1/review-tables/{id}`
+- Create: `POST /v1/matters/{id}/review-tables` (default Extract/Risk schema)
+- Run: `POST /v1/review-tables/{id}/run` (local stub)
+- Export: `GET /v1/review-tables/{id}/export`
+- Existing `/v1` only; no extraction rewrite in REFOCUS copy cuts.
+
+## Command Center (app_admin)
+
+- Gate: `app_admin` only (UI bounce + API 403).
+- Chat/orchestrate writes local Postgres `usage_events` (model id, tokens in/out, user/group/BU nullable, matter_id — no prompts, completions, vault bytes, or secrets).
+- Aggregates: `GET /v1/admin/usage/*` with windows `week` | `month` | `quarter`
+  - summary, by-user, by-group, by-model, by-business-unit, active-users
+  - matters-overview, files-per-matter, by-matter (titles/ids only)
+- CSV: `GET /v1/admin/usage/export.csv` (browser download; no phone-home / no egress analytics SDK).
+
+## Admin cards
+
+- Model Providers, Storage, Knowledge — Test/Discover on existing fail-closed allowlisted `/v1/admin/*` endpoints.
+- Security egress Admin left fail-closed.
+
+## Quick health check
+
+```bash
+# see docs/install-ubuntu.md for PYTHONPATH and config path
+python -m donna_api
+curl -sS http://127.0.0.1:8080/health
+```

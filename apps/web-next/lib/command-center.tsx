@@ -89,7 +89,7 @@ function forbidMessage(msg: string): string {
   ) {
     return msg.includes("Forbidden") || msg.includes("403")
       ? msg
-      : `Forbidden — Command Center requires app_admin. ${msg}`;
+      : `Command Center is for firm admins only. ${msg}`;
   }
   return msg;
 }
@@ -204,9 +204,9 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
   if (!admin) {
     return (
       <div className="empty-state">
-        <p className="empty-title">Command Center</p>
+        <p className="empty-title">Admins only</p>
         <p className="muted">
-          Command Center requires the <code>app_admin</code> role (fail-closed).
+          Command Center is for firm admins — usage, active matters, and who&apos;s busy.
         </p>
       </div>
     );
@@ -220,8 +220,8 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
   return (
     <div className="stack cc-shell">
       <p className="muted">
-        Local usage from <code>/v1/admin/usage</code> (ids + counts only). CSV
-        export is browser download from this host — no external analytics egress.
+        See how the firm is using Donna. Usage, active matters, and who&apos;s busy — for admins
+        only. Download a CSV anytime; nothing leaves this host.
       </p>
 
       <div className="cc-filters row">
@@ -238,22 +238,22 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
           </select>
         </label>
         <label className="field">
-          User id
+          User
           <input
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
-            placeholder="Optional user_id"
-            aria-label="Filter by user_id"
+            placeholder="Optional"
+            aria-label="Filter by user"
             autoComplete="off"
           />
         </label>
         <label className="field">
-          Group id
+          Group
           <input
             value={groupId}
             onChange={(e) => setGroupId(e.target.value)}
-            placeholder="Optional group_id"
-            aria-label="Filter by group_id"
+            placeholder="Optional"
+            aria-label="Filter by group"
             autoComplete="off"
           />
         </label>
@@ -262,8 +262,8 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
           <input
             value={modelName}
             onChange={(e) => setModelName(e.target.value)}
-            placeholder="Optional model_name"
-            aria-label="Filter by model_name"
+            placeholder="Optional"
+            aria-label="Filter by model"
             autoComplete="off"
           />
         </label>
@@ -283,7 +283,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
         </label>
         <div className="field">
           <span className="muted" style={{ fontSize: "0.8rem" }}>
-            Local CSV
+            CSV
           </span>
           <button
             type="button"
@@ -313,14 +313,13 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
       <Err text={error} />
       <Err text={exportError} />
 
-      {loading && !summary && !error ? <Note>Loading usage…</Note> : null}
+      {loading && !summary && !error ? <Note>Loading…</Note> : null}
 
       {!error && !loading && !hasEvents ? (
         <div className="empty-state">
-          <p className="empty-title">No usage yet</p>
+          <p className="empty-title">Nothing to show yet</p>
           <p className="muted">
-            No usage in this window yet. Events appear after chat/orchestrate
-            turns.
+            When people start using Donna, activity for this window will show up here.
           </p>
         </div>
       ) : null}
@@ -328,29 +327,29 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
       {!error && hasEvents ? (
         <div className="cc-metrics" aria-label="Usage summary">
           <div className="cc-metric">
-            <span className="cc-metric-label">Events</span>
+            <span className="cc-metric-label">Activity</span>
             <span className="cc-metric-value">{formatCount(summary?.events)}</span>
           </div>
           <div className="cc-metric">
-            <span className="cc-metric-label">Prompt tokens</span>
+            <span className="cc-metric-label">Tokens in</span>
             <span className="cc-metric-value">
               {formatCount(summary?.prompt_tokens)}
             </span>
           </div>
           <div className="cc-metric">
-            <span className="cc-metric-label">Completion tokens</span>
+            <span className="cc-metric-label">Tokens out</span>
             <span className="cc-metric-value">
               {formatCount(summary?.completion_tokens)}
             </span>
           </div>
           <div className="cc-metric">
-            <span className="cc-metric-label">Unique users</span>
+            <span className="cc-metric-label">People</span>
             <span className="cc-metric-value">
               {formatCount(summary?.unique_users)}
             </span>
           </div>
           <div className="cc-metric">
-            <span className="cc-metric-label">Unique models</span>
+            <span className="cc-metric-label">Models</span>
             <span className="cc-metric-value">
               {formatCount(summary?.unique_models)}
             </span>
@@ -366,7 +365,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
         </h2>
         {!error && powerUsers.length === 0 ? (
           <div className="empty-state">
-            <p className="muted">No user usage in this window yet.</p>
+            <p className="muted">No one has activity in this window yet.</p>
           </div>
         ) : null}
         {!error && powerUsers.length > 0 ? (
@@ -382,7 +381,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
                     </span>
                     <span className="cc-bar-value">
                       {formatCount(tokens)} tokens · {formatCount(row.events)}{" "}
-                      events
+                      actions
                     </span>
                   </div>
                   <div className="cc-bar-track" aria-hidden>
@@ -401,7 +400,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
         </h2>
         {!error && activeSeries.length === 0 ? (
           <div className="empty-state">
-            <p className="muted">No daily active-user history in this window yet.</p>
+            <p className="muted">No daily activity history in this window yet.</p>
           </div>
         ) : null}
         {!error && activeSeries.length > 0 ? (
@@ -448,7 +447,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
               </span>
             </div>
             <div className="cc-metric">
-              <span className="cc-metric-label">With usage</span>
+              <span className="cc-metric-label">With activity</span>
               <span className="cc-metric-value">
                 {formatCount(matterOverview.matters_with_usage)}
               </span>
@@ -463,7 +462,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
         ) : null}
         {!error && !matterOverview && !loading ? (
           <div className="empty-state">
-            <p className="muted">No matter overview available.</p>
+            <p className="muted">Matter overview is not available yet.</p>
           </div>
         ) : null}
       </section>
@@ -474,7 +473,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
         </h2>
         {!error && filesPerMatter.length === 0 ? (
           <div className="empty-state">
-            <p className="muted">No matters/files to list yet.</p>
+            <p className="muted">No matters or files to list yet.</p>
           </div>
         ) : null}
         {!error && filesPerMatter.length > 0 ? (
@@ -514,7 +513,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
         </h2>
         {!error && matterUsage.length === 0 ? (
           <div className="empty-state">
-            <p className="muted">No matter-scoped usage in this window yet.</p>
+            <p className="muted">No matter activity in this window yet.</p>
           </div>
         ) : null}
         {!error && matterUsage.length > 0 ? (
@@ -535,7 +534,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
                     </span>
                     <span className="cc-bar-value">
                       {formatCount(tokens)} tokens · {formatCount(row.events)}{" "}
-                      events
+                      actions
                     </span>
                   </div>
                   <div className="cc-bar-track" aria-hidden>

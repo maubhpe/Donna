@@ -1,22 +1,21 @@
 # Donna
 
-Donna is a **local-only** legal work application. It helps teams work matters with a vault, cited assistants, specialist workers, and optional Word insert/cite - on localhost, a private network, and/or Docker. Optional online providers stay **off** until an admin enables them. There is no silent cloud fallback.
+Donna is a **local-only** legal work application. It helps teams work matters with a vault, cited assistants, specialist workers, and optional Word insert/cite — on localhost, a private network, and/or Docker. Optional online providers stay **off** until an admin enables them. There is no silent cloud fallback.
 
 ## What you get
 
 | Area | Role |
 |------|------|
-| **API** (`apps/api`) | Auth, matters, vault, assistants, admin, `/v1` HTTP API |
-| **Worker** (`apps/worker`) | Background jobs for long-running specialist work |
-| **Web (Python)** (`apps/web`) | Lightweight web process (installers may start it) |
-| **Web (Next.js)** (`apps/web-next`) | Primary UI against `/v1` |
-| **Office** (`apps/office`, `apps/word-addin`) | Local Office.js task pane (no M365 cloud) |
-| **Packages** | Shared libraries, harness, skills, connectors |
-| **Skills** (`skills/`) | On-disk skills for the closed-tool sandbox |
-| **Deploy** (`deploy/`) | Compose, Dockerfiles, installers, Helm/PCAI recipes |
-| **Config templates** (`config/`) | Examples only - not live settings |
+| **Legal Assistant** | Chat with plan-then-approve answers, citations, and matter-scoped uploads |
+| **Matters** | Case workspaces — documents, chats, and reviews for one matter in one place |
+| **Libraries** | Shared firm knowledge (legislation, forms, precedents) — not case files |
+| **Workflows** | Saved multi-step work you can run on a matter |
+| **Review Tables** | Compare documents side by side; pull answers from many files into one exportable grid |
+| **Command Center** | Admins only — see how the firm is using Donna (usage, active matters, who’s busy) |
+| **Word add-in** | Local Office.js task pane (no M365 cloud) |
+| **Deploy** | Docker Compose, native installers, Helm/PCAI recipes |
 
-Defaults: private network mode, fail-closed outbound allowlist, no public AI endpoint by default, local object storage (MinIO-style, not AWS), local vector store (Qdrant), API on loopback (`127.0.0.1`).
+Under the hood: API + worker + Next.js UI, local object storage, local vector store, fail-closed outbound allowlist, API on loopback by default (`127.0.0.1`).
 
 ## Install with Docker (default)
 
@@ -33,56 +32,36 @@ Or on Ubuntu/Debian:
 # or: sudo ./deploy/install.sh
 ```
 
-**On first install, Donna creates an instance settings directory for this machine** (separate from the product source). It is filled from the in-repo examples, and may also use environment variables, ask you interactively for a few values, or tell you which files to review. You can change those settings later (config file and/or Admin UI). Live passwords and keys stay in that instance directory - they are never part of the shared product source.
+**On first install, Donna creates an instance settings directory for this machine** (separate from the product source). It is filled from the in-repo examples, and may also use environment variables, ask you interactively for a few values, or tell you which files to review. You can change those settings later (config file and/or Admin UI). Live passwords and keys stay in that instance directory — they are never part of the shared product source.
 
 The installer does not overwrite an existing instance config, does not wipe data volumes, and does not download model weights automatically. The first image build may still need base images and packages from your network unless you mirrored them.
 
-Details: `docs/install-docker.md`, `docs/install-ubuntu.md`, `docs/configuration.md`.
+Details: [Docker install](docs/install-docker.md), [Ubuntu / Debian](docs/install-ubuntu.md), [Configuration](docs/configuration.md).
 
 ## Install without Docker (native)
 
-Provide Postgres, Redis, local object storage, and Qdrant yourself (or point at private services you already run). Run the native install path in `docs/install-ubuntu.md`. Same rule: instance settings are created/updated at install time, then editable later.
+Provide Postgres, Redis, local object storage, and Qdrant yourself (or point at private services you already run). Follow [docs/install-ubuntu.md](docs/install-ubuntu.md). Same rule: instance settings are created/updated at install time, then editable later.
 
-## Quick API check (after install)
+## Using Donna
 
-With instance settings in place and dependencies available:
+After install, open the Next.js UI (see `apps/web-next/README.md` for local Node startup). Sign in with the account created at install time.
 
-```bash
-# see docs/install-ubuntu.md for PYTHONPATH and config path
-python -m donna_api
-curl -sS http://127.0.0.1:8080/health
-```
+**Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins also see Administration (Model Providers, Storage, Knowledge, Users/Groups, Command Center). Agents and Skills live under the profile / Settings menu.
 
-## Next.js UI
+| Surface | What it’s for |
+|---------|----------------|
+| **Legal Assistant** | Compose and chat; upload into the active matter vault; pick a workflow; quick actions (Cite · Search libraries · Read matter files · Draft deliverable). |
+| **Matters** | Browse, create, and open **cases**. Each matter has its own vault. Search from the rail magnifying glass. |
+| **Libraries** | Shared **firm knowledge** you can reuse. Case files belong in a Matter’s vault, not here. |
+| **Workflows** | List enabled workflows and run one on a matter. |
+| **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid you can export. |
+| **Recent Matters** | Matters you recently opened in this browser. |
+| **Assistant History** | Past chat threads — continue one in Legal Assistant. |
+| **Command Center** | Admins only. Usage, active matters, and who’s busy — download CSV on this host only. |
+| **Administration** | Providers, storage, knowledge, users and groups (default role Lawyer). |
+| **Profile** | Display name and password change (local auth). |
 
-**Password change:** `POST /v1/auth/password` revokes other Session rows and keeps the current cookie session.
-
-**Users / RBAC:** admins create/edit users (default role Lawyer) and groups via `/v1/users` and `/v1/groups`. Security egress stays fail-closed; no Lawyer elevation by default.
-
-
-From `apps/web-next`, install Node dependencies and start the Next.js app on `127.0.0.1:3001`. Point it at your local API (see `apps/web-next/README.md`).
-
-**Left navigation (primary rail):** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins still see the Administration group. Agents and Skills remain reachable from the profile / Settings menu (not on the primary rail).
-
-**Legal Assistant home:** compose and plan-then-approve chat; upload files into the current Legal Assistant matter vault; pick an enabled workflow to seed the composer; four quick actions (Cite sources, Search vault, Read matter files, Write deliverable) that send closed-tool skill prompts — no web_search, fetch_url, or external upload.
-
-**Matters:** browse and open matters from `/v1/matters` (title + client); create a matter from the same pane; filter client-side by title/client. The rail magnifying glass searches your matters and opens the Matters pane with results.
-
-**Recent Matters:** up to 20 matters you recently opened in this browser (localStorage). Server `last_opened_at` can follow later.
-
-**Assistant History:** list past chat threads from `GET /v1/conversations` (filter + message preview); Continue opens Legal Assistant on that matter/conversation. Existing `/v1` only.
-
-**Workflows:** list `/v1/workflows` (name, enabled, step count); open detail via `GET /v1/workflows/{id}`; run on a matter with `POST /v1/workflows/{id}/run` (existing endpoints only; fail closed when disabled or missing matter).
-
-**Review Tables:** matter-scoped list via `GET /v1/matters/{id}/review-tables`; open detail with `GET /v1/review-tables/{id}`; create with `POST …/review-tables` (default Extract/Risk schema); stub run `POST …/run`; CSV export `GET …/export`. Empty states for no matters / no tables / no rows — existing `/v1` only; no extraction rewrite.
-
-**Command Center:** `app_admin`-only (Administration → Command Center; URL bounce + API 403). Chat/orchestrate writes local Postgres `usage_events` (model id, tokens in/out, user/group/BU nullable, matter_id — no prompts, completions, vault bytes, or secrets). Aggregates via `GET /v1/admin/usage/*` with windows `week` | `month` | `quarter` (summary, by-user, by-group, by-model, by-business-unit, active-users). Shell shows summary filters plus Top Power Users and Active Users history (`display_name` + ids; no email), and Matters managed/resolved + Files per Matter (`/matters-overview`, `/files-per-matter`, `/by-matter` — titles/ids only; no vault bytes). Local CSV via `GET /v1/admin/usage/export.csv` (browser download, no phone-home). No egress analytics SDK.
-
-**Administration cards:** Model Providers, Storage, and Knowledge use collapsed cards (name + light status; pencil expands the existing editor; New opens the create form). Test/Discover stay on existing fail-closed allowlisted `/v1/admin/*` endpoints. **Users/Groups:** create/edit against `/v1/users`, `/v1/roles`, `/v1/groups` (default role Lawyer); Business Unit / AI Tokens shown as disabled TBD placeholders. Security egress Admin left fail-closed (no UI change).
-
-**Profile / password:** Profile pane shows email and editable display name (`PATCH /v1/auth/me`); Change password uses local auth only (`POST /v1/auth/password` with current + new). No OIDC/IdP. Agents and Skills stay reachable from the profile / Settings menu.
-
-**Libraries:** shared firm knowledge shell (legislation, forms, precedents) — honest empty state for now; case files live in a Matter's vault. No firm-library backend in this cut; vault browse moved under Matters.
+More product notes for operators: [docs/product-ui.md](docs/product-ui.md). Developer HTTP surface reference (relocated from older README dumps): [docs/api-surfaces.md](docs/api-surfaces.md).
 
 ## More docs
 
@@ -90,10 +69,11 @@ From `apps/web-next`, install Node dependencies and start the Next.js app on `12
 - [Ubuntu / Debian install](docs/install-ubuntu.md)
 - [Configuration](docs/configuration.md)
 - [Architecture](docs/architecture.md)
+- [Product UI notes](docs/product-ui.md)
+- [API surfaces (developers)](docs/api-surfaces.md)
 - [Word add-in](docs/word-addin.md)
 - [HPE PCAI](docs/install-pcai.md)
 
 ## License
 
 Apache-2.0 for Donna original code. Do not paste AGPL sources into this tree.
-

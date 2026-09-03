@@ -159,6 +159,7 @@ export function AppShell({ me }: Props) {
           <RailBtn
             icon={<Icon.Folder />}
             label="Matters"
+            title="Case workspaces for documents, chats, and reviews"
             on={pane === "matters" || pane === "matter"}
             onClick={() => go("matters")}
           />
@@ -178,6 +179,7 @@ export function AppShell({ me }: Props) {
           <RailBtn
             icon={<Icon.Chart />}
             label="Review Tables"
+            title="Compare documents side by side in a table"
             on={pane === "review-tables"}
             onClick={() => go("review-tables")}
           />
@@ -212,6 +214,7 @@ export function AppShell({ me }: Props) {
               <RailBtn
                 icon={<Icon.Chart />}
                 label="Command Center"
+                title="See how the firm is using Donna"
                 on={pane === "command-center"}
                 onClick={() => go("command-center")}
               />

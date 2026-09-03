@@ -1,0 +1,26 @@
+# Product UI notes (operators)
+
+Human-facing overview stays in the root [README](../README.md). Developer HTTP detail is in [api-surfaces.md](api-surfaces.md).
+
+## Surfaces
+
+- **Legal Assistant:** plan-then-approve chat; composer embeds upload, model, and send; matter vault chip shows the active matter; closed-tool quick actions only (no web search / fetch URL by default).
+- **Matters:** case workspaces — list/detail, vault browse under the matter, open in Legal Assistant. Not chat-history-primary.
+- **Libraries:** shared firm knowledge shell (legislation / forms / precedents). Empty until a firm-library backend lands. Case files are under Matters, not Libraries.
+- **Workflows:** list and run published workflows on a matter.
+- **Review Tables:** compare documents side by side; pull answers from many files into one exportable grid. Empty: start a review to line up the same questions across a set of documents.
+- **Command Center:** admins only — see how the firm is using Donna; usage, active matters, and who’s busy; local CSV only (no egress analytics SDK).
+- **Administration:** Model Providers, Storage, Knowledge cards; users and groups (default role Lawyer). Security egress stays fail-closed.
+- **Recent Matters / Assistant History:** browser-local recents; conversation list with continue into Legal Assistant.
+
+## Installer / API quick check
+
+After instance settings exist:
+
+```bash
+# see docs/install-ubuntu.md for PYTHONPATH and config path
+python -m donna_api
+curl -sS http://127.0.0.1:8080/health
+```
+
+Next.js UI defaults to loopback (see `apps/web-next`). Native listen defaults to `127.0.0.1` via `app.bind`.
