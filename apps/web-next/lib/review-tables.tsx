@@ -258,7 +258,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         body: JSON.stringify({}),
       });
       const n = Array.isArray(r.rows) ? r.rows.length : 0;
-      setRunNote(`Stub run finished (${r.mode || "stub"}) · ${n} cell${n === 1 ? "" : "s"}`);
+      setRunNote(`Review finished · ${n} cell${n === 1 ? "" : "s"} filled`);
       setListTick((x) => x + 1);
     } catch (err) {
       setRunError(err instanceof Error ? err.message : "run failed");
@@ -285,7 +285,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       <div className="empty-state">
         <p className="empty-title">No matters yet</p>
         <p className="muted">
-          Review tables are matter-scoped. Create a matter first, then add a tabular review here.
+          Reviews belong to a matter. Create a matter first, then line up the same questions across
+          its documents.
         </p>
       </div>
     );
@@ -295,8 +296,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     <div className="history-layout workflows-layout review-tables-layout">
       <div className="stack history-list">
         <p className="muted">
-          Matter review tables from <code>/v1/matters/…/review-tables</code>. Open detail, run the
-          local stub, or export CSV — no new extraction core.
+          Pull answers from many files into one grid you can export.
         </p>
         <label className="field">
           Matter
@@ -353,8 +353,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
           <div className="empty-state">
             <p className="empty-title">No review tables yet</p>
             <p className="muted">
-              Create a table with default Extract / Risk columns, then run the stub against vault
-              files (or export an empty schema).
+              Start a review to line up the same questions across a set of documents.
             </p>
             <button className="btn primary" type="button" onClick={() => setCreating(true)}>
               Create your first table
@@ -398,8 +397,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             </button>
             <p className="matter-card-title">New review table</p>
             <p className="muted">
-              Creates via <code>POST /v1/matters/…/review-tables</code> with default Extract and Risk
-              columns (schema required by the API).
+              Starts with columns for key facts and risks so you can compare documents side by side.
             </p>
             <label className="field">
               Name
@@ -417,7 +415,9 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             </button>
           </form>
         ) : !selected ? (
-          <p className="muted">Select a review table to view columns and rows, or create a new one.</p>
+          <p className="muted">
+            Select a review to see answers in a grid, or create a new one.
+          </p>
         ) : detailLoading ? (
           <p className="muted">Loading detail…</p>
         ) : detailError ? (
@@ -452,7 +452,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   disabled={runPending}
                   onClick={() => void onRun()}
                 >
-                  {runPending ? "Running…" : "Run stub"}
+                  {runPending ? "Running…" : "Run review"}
                 </button>
               </div>
             </div>
@@ -461,7 +461,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             {runNote ? <p className="muted">{runNote}</p> : null}
             <h2 className="workflows-section-title">Columns</h2>
             {cols.length === 0 ? (
-              <p className="muted">No columns in this table schema.</p>
+              <p className="muted">This table has no columns yet.</p>
             ) : (
               <ul className="workflow-steps review-columns">
                 {cols.map((col) => (
@@ -483,8 +483,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
               <div className="empty-state">
                 <p className="empty-title">No rows yet</p>
                 <p className="muted">
-                  Run the stub to fill cells from vault files (or a single placeholder row when the
-                  vault is empty). Export CSV still works for the schema alone.
+                  Run a review to pull answers from the matter&apos;s documents into this grid. You can
+                  still export the empty table as CSV.
                 </p>
               </div>
             ) : (
