@@ -1118,6 +1118,31 @@ function MatterPane({
   );
 }
 
+type WorkflowStep = {
+  order?: number;
+  kind?: string;
+  skill?: string;
+  slug?: string;
+  name?: string;
+  schema?: unknown;
+};
+
+type WorkflowRow = {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  steps?: WorkflowStep[];
+};
+
+function stepLabel(step: WorkflowStep): string {
+  const kind = String(step.kind || "skill");
+  if (kind === "tabular_review") {
+    return step.name?.trim() || "Tabular review";
+  }
+  const skill = String(step.skill || step.slug || "").trim();
+  return skill ? `${kind}: ${skill}` : kind;
+}
+
 function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
   const [rows, setRows] = useState<WorkflowRow[]>([]);
   const [error, setError] = useState("");
