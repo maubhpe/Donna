@@ -26,6 +26,7 @@ class StartPlaybookIn(BaseModel):
     conversation_id: str | None = None
     model_name: str = ""
     title: str = ""
+    workforce: bool = False  # cw-6: tag journal run; playbook steps unchanged
 
 
 class ResolveIn(BaseModel):
@@ -103,6 +104,14 @@ def start_playbook_run(
             config=config,
             title=body.title,
         )
+        # Opt-in tag only — does not change playbook step graph (fail-closed default off).
+        if body.workforce is True:
+            run.workforce_mode = True
+            if body.title:
+                pass
+            elif run.title and not run.title.lower().startswith("workforce"):
+                run.title = f"Workforce · {run.title}"[:300]
+            db.flush()
     except (JournalError, PlaybookError) as exc:
         code = int(getattr(exc, "status_code", 400) or 400)
         raise HTTPException(status_code=code, detail=str(exc)) from exc

@@ -64,6 +64,14 @@ Human install and product overview live in the root [README](../README.md). This
 - Security egress Admin left fail-closed.
 
 
+## Workforce mode (cw-6)
+
+- Opt-in only (`workforce=true` / Legal Assistant **Workforce** chip). Default remains single-agent; never silently enabled.
+- `POST /v1/matters/{id}/runs` with `{propose:true, workforce:true}` creates a planned journal run with specialist job-title steps (Coordinate → Ingest → Research → Draft → Review → Playbook). Mid-run **Review** gate keeps plan-approve gates.
+- `workforce=false` / omitted → existing demo propose path (Research → Review → Draft).
+- Playbook start may tag `workforce_mode` but keeps the playbook step graph; promote/vault upload unchanged.
+- Responses expose `workforce_mode` on journal run JSON (ids + titles only; no prompts/secrets). No Electron, no cloud, no AGPL deps.
+
 ## Libraries + promote (cw-5)
 
 - `GET /v1/libraries/collections` — org shelves (legislation / forms / precedents); seeded on first visit.

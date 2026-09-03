@@ -24,6 +24,7 @@ from donna_api.journal import (
     run_out,
     update_step,
 )
+from donna_api.workforce import is_workforce_enabled, propose_workforce_run
 from donna_api.models import JournalStep
 from donna_api.routers.matters import _can_edit, _get_matter
 
@@ -47,6 +48,7 @@ class CreateRunIn(BaseModel):
     model_name: str = ""
     steps: list[StepIn] = Field(default_factory=list)
     propose: bool = False  # stub demo plan when steps empty
+    workforce: bool = False  # cw-6: explicit opt-in; default single-agent
 
 
 class ApproveIn(BaseModel):
@@ -98,18 +100,32 @@ def create_matter_run(
     _require_edit(db, actor, matter)
     try:
         if body.propose and not body.steps:
-            run = propose_demo_run(
-                db,
-                matter_id=matter.id,
-                org_id=actor.org_id,
-                created_by=actor.id,
-                conversation_id=body.conversation_id,
-                title=body.title or "Proposed plan",
-                playbook_key=body.playbook_key,
-                model_name=body.model_name,
-                config=config,
-            )
-            action = "journal.propose"
+            if is_workforce_enabled(body.workforce):
+                run = propose_workforce_run(
+                    db,
+                    matter_id=matter.id,
+                    org_id=actor.org_id,
+                    created_by=actor.id,
+                    conversation_id=body.conversation_id,
+                    title=body.title or "Workforce plan",
+                    playbook_key=body.playbook_key,
+                    model_name=body.model_name,
+                    config=config,
+                )
+                action = "journal.propose_workforce"
+            else:
+                run = propose_demo_run(
+                    db,
+                    matter_id=matter.id,
+                    org_id=actor.org_id,
+                    created_by=actor.id,
+                    conversation_id=body.conversation_id,
+                    title=body.title or "Proposed plan",
+                    playbook_key=body.playbook_key,
+                    model_name=body.model_name,
+                    config=config,
+                )
+                action = "journal.propose"
         else:
             if not body.steps:
                 raise JournalError("steps required (or set propose=true)", status_code=400)
@@ -123,6 +139,7 @@ def create_matter_run(
                 conversation_id=body.conversation_id,
                 model_name=body.model_name,
                 config=config,
+                workforce_mode=is_workforce_enabled(body.workforce),
                 steps=[
                     {
                         "label": s.label,
