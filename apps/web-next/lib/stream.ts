@@ -10,7 +10,7 @@ export type ChatEvent = {
   status?: string;
   citations?: unknown[];
   run?: { id?: string; status?: string };
-  steps?: { id: string; worker_type?: string; instruction?: string; status?: string }[];
+  steps?: { id: string; worker_type?: string; label?: string; instruction?: string; status?: string }[];
 };
 
 export async function streamChat(

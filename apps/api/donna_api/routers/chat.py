@@ -33,6 +33,12 @@ from donna_api.orchestrate import (
     synthesize,
     tasks_for_run,
 )
+from donna_api.journal import (
+    approve_run as journal_approve_run,
+    find_by_agent_run,
+    mirror_agent_plan,
+    reject_run as journal_reject_run,
+)
 from donna_api.citations import citation_row_values, emit_cite, pin_from_citation
 from donna_api.retrieve import hybrid_retrieve
 from donna_api.routers.matters import _can_edit, _get_matter
@@ -361,6 +367,67 @@ def _ensure_convo(db: Session, matter, actor: Actor, body_convo_id: str | None, 
     return convo
 
 
+
+def _journal_mirror_plan(
+    db: Session,
+    *,
+    actor: Actor,
+    matter_id: str,
+    conversation_id: str | None,
+    agent_run: AgentRun,
+    plan_obj,
+    model_name: str = "",
+) -> None:
+    """Persist ids-only journal row for an AgentRun plan (cw-1 audit)."""
+    if find_by_agent_run(db, agent_run.id) is not None:
+        return
+    steps = []
+    if plan_obj is not None:
+        for i, s in enumerate(getattr(plan_obj, "steps", None) or []):
+            steps.append(
+                {
+                    "worker_type": getattr(s, "worker_type", "") or "",
+                    "order": int(getattr(s, "order", i) or i),
+                }
+            )
+    if not steps:
+        payload_steps = []
+        try:
+            import json as _json
+            payload_steps = (_json.loads(agent_run.payload_json or "{}").get("plan") or {}).get("steps") or []
+        except Exception:
+            payload_steps = []
+        for i, item in enumerate(payload_steps):
+            if isinstance(item, dict):
+                steps.append(
+                    {
+                        "worker_type": str(item.get("worker_type") or ""),
+                        "order": int(item.get("order") if item.get("order") is not None else i),
+                    }
+                )
+    mirror_agent_plan(
+        db,
+        matter_id=matter_id,
+        org_id=actor.org_id,
+        created_by=actor.id,
+        conversation_id=conversation_id,
+        agent_run_id=agent_run.id,
+        plan_steps=steps,
+        model_name=model_name or "",
+        title=(agent_run.summary or "Plan")[:300],
+    )
+
+
+def _journal_sync_status(db: Session, agent_run: AgentRun, *, approved: bool, execute_stub: bool = False) -> None:
+    jrun = find_by_agent_run(db, agent_run.id)
+    if jrun is None:
+        return
+    if approved:
+        journal_approve_run(db, jrun, execute_stub=execute_stub)
+    else:
+        journal_reject_run(db, jrun, reason="Rejected")
+
+
 @router.post("/matters/{matter_id}/plan")
 def create_plan(
     matter_id: str,
@@ -398,9 +465,19 @@ def create_plan(
             query=body.text,
             plan=plan,
         )
+        _journal_mirror_plan(
+            db,
+            actor=actor,
+            matter_id=matter.id,
+            conversation_id=convo.id if convo else None,
+            agent_run=run,
+            plan_obj=plan,
+            model_name=model or "",
+        )
         view = plan_view(run, _tasks)
         if body.run:
             view = approve_plan(db, config, run, actor, run_now=True)
+            _journal_sync_status(db, run, approved=True, execute_stub=False)
     except (PlanDenied, ToolDenied) as exc:
         _raise_plan(exc)
     audit(db, actor.id, actor.org_id, "plan.create", "agent_run", run.id)
@@ -449,6 +526,7 @@ def approve_plan_run(
         )
     except (PlanDenied, ToolDenied) as exc:
         _raise_plan(exc)
+    _journal_sync_status(db, run, approved=True, execute_stub=False)
     audit(db, actor.id, actor.org_id, "plan.approve", "agent_run", run.id)
     db.commit()
     return view
@@ -469,6 +547,7 @@ def reject_plan_run(
         view = reject_plan(db, run, reason=body.reason)
     except PlanDenied as exc:
         _raise_plan(exc)
+    _journal_sync_status(db, run, approved=False)
     audit(db, actor.id, actor.org_id, "plan.reject", "agent_run", run.id)
     db.commit()
     return view
@@ -514,6 +593,7 @@ def chat_stream(
                 raise HTTPException(status_code=404, detail="plan not found")
             if action == "reject":
                 reject_plan(db, plan_run, reason=body.text or "")
+                _journal_sync_status(db, plan_run, approved=False)
                 audit(db, actor.id, actor.org_id, "plan.reject", "agent_run", plan_run.id)
             else:
                 view = approve_plan(
@@ -526,6 +606,7 @@ def chat_stream(
                 )
                 notes = view.get("notes") or []
                 events = view.get("events") or []
+                _journal_sync_status(db, plan_run, approved=True, execute_stub=False)
                 audit(db, actor.id, actor.org_id, "plan.approve", "agent_run", plan_run.id)
             plan_obj = plan_from_run(plan_run, tasks_for_run(db, plan_run))
         else:
@@ -547,10 +628,20 @@ def chat_stream(
                 query=body.text,
                 plan=plan_obj,
             )
+            _journal_mirror_plan(
+                db,
+                actor=actor,
+                matter_id=matter.id,
+                conversation_id=convo.id,
+                agent_run=plan_run,
+                plan_obj=plan_obj,
+                model_name=display_model,
+            )
             if body.run:
                 view = approve_plan(db, config, plan_run, actor, run_now=True)
                 notes = view.get("notes") or []
                 events = view.get("events") or []
+                _journal_sync_status(db, plan_run, approved=True, execute_stub=False)
             audit(db, actor.id, actor.org_id, "plan.create", "agent_run", plan_run.id)
     except HTTPException:
         raise
@@ -591,7 +682,15 @@ def chat_stream(
             }
         )
         if plan_view_payload:
-            yield _sse({"type": "plan", **plan_view_payload})
+            plan_steps = list((plan_view_payload.get("plan") or {}).get("steps") or [])
+            yield _sse(
+                {
+                    "type": "plan",
+                    **plan_view_payload,
+                    "steps": plan_steps,
+                    "status": (plan_view_payload.get("run") or {}).get("status") or "",
+                }
+            )
         if stored_hits:
             yield _sse({"type": "citations", "citations": stored_hits})
         for ev in stored_events:

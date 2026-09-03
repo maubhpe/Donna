@@ -42,6 +42,21 @@ STATUS_COMPLETED = "completed"
 _HOLD_STATUSES = {STATUS_AWAITING, STATUS_PLANNED}
 _CANCELABLE = {STATUS_AWAITING, STATUS_PLANNED, STATUS_QUEUED}
 
+_STEP_LABELS = {
+    "retriever": "Retrieve sources",
+    "reviewer": "Review",
+    "drafter": "Draft",
+    "researcher": "Research",
+}
+
+
+def _step_label(worker_type: str) -> str:
+    key = (worker_type or "").strip().lower()
+    if key in _STEP_LABELS:
+        return _STEP_LABELS[key]
+    return (worker_type or "Step").replace("_", " ").strip().title() or "Step"
+
+
 
 def available_workers(db: Session, org_id: str) -> dict[str, Agent]:
     rows = (
@@ -307,6 +322,7 @@ def plan_view(run: AgentRun, tasks: list[AgentTask]) -> dict:
                 {
                     "id": t.id,
                     "worker_type": t.worker_type,
+                    "label": _step_label(t.worker_type),
                     "instruction": t.instruction,
                     "status": t.status,
                     "tools": (_loads(t.payload_json).get("tools") or []),

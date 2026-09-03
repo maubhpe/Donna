@@ -16,9 +16,48 @@ type AgentRow = {
 
 type Msg = { id: string; role: string; content: string };
 
-type PlanStep = { id: string; worker_type?: string; instruction?: string; status?: string };
+type PlanStep = {
+  id: string;
+  worker_type?: string;
+  label?: string;
+  instruction?: string;
+  detail?: string;
+  status?: string;
+  order?: number;
+};
+
+type JournalRun = {
+  id: string;
+  status: string;
+  title?: string;
+  playbook_key?: string | null;
+  steps: PlanStep[];
+};
 
 type WorkflowRow = { id: string; name: string; enabled?: boolean };
+
+const WORKER_LABELS: Record<string, string> = {
+  retriever: "Retrieve sources",
+  reviewer: "Review",
+  drafter: "Draft",
+  researcher: "Research",
+};
+
+function stepLabel(s: PlanStep): string {
+  if (s.label?.trim()) return s.label.trim();
+  const w = (s.worker_type || "").toLowerCase();
+  if (w && WORKER_LABELS[w]) return WORKER_LABELS[w];
+  if (s.worker_type) return s.worker_type.replace(/_/g, " ");
+  return "Step";
+}
+
+function isPlanGate(status: string): boolean {
+  return status === "planned" || status === "awaiting_approval" || status === "awaiting_human";
+}
+
+function isRunning(status: string): boolean {
+  return status === "running" || status === "approved" || status === "queued";
+}
 
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 
@@ -83,6 +122,8 @@ export function LegalAssistant({
   const [runId, setRunId] = useState("");
   const [planSteps, setPlanSteps] = useState<PlanStep[]>([]);
   const [planStatus, setPlanStatus] = useState("");
+  const [journalRunId, setJournalRunId] = useState("");
+  const [runSource, setRunSource] = useState<"journal" | "orchestrate" | "">("");
   const [workflows, setWorkflows] = useState<WorkflowRow[]>([]);
   const [workflowId, setWorkflowId] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -105,7 +146,7 @@ export function LegalAssistant({
     const el = threadRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, pending, planSteps, uploadNote, error]);
+  }, [messages, pending, planSteps, planStatus, uploadNote, error]);
 
   function dismissVaultHint() {
     setShowVaultHint(false);
@@ -142,6 +183,8 @@ export function LegalAssistant({
       setPlanSteps([]);
       setPlanStatus("");
       setRunId("");
+      setJournalRunId("");
+      setRunSource("");
       setUploadNote("");
       setWorkflowId("");
       if (opts?.keepConvo) {
@@ -262,6 +305,8 @@ export function LegalAssistant({
             setPlanSteps(ev.steps || []);
             setPlanStatus(ev.run?.status || ev.status || "");
             if (ev.run?.id) setRunId(ev.run.id);
+            setRunSource("orchestrate");
+            setJournalRunId("");
           }
           if (ev.type === "token" && ev.text) {
             assistant += ev.text;
@@ -290,6 +335,78 @@ export function LegalAssistant({
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "chat failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function applyJournal(run: JournalRun) {
+    setJournalRunId(run.id);
+    setRunId(run.id);
+    setRunSource("journal");
+    setPlanStatus(run.status || "");
+    setPlanSteps(
+      (run.steps || []).map((s, i) => ({
+        id: s.id,
+        label: s.label,
+        detail: s.detail,
+        instruction: s.detail || s.instruction,
+        status: s.status,
+        order: s.order ?? i,
+      })),
+    );
+  }
+
+  async function proposePlan() {
+    if (!matterId || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const res = await api<{ run: JournalRun }>(`/matters/${matterId}/runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          propose: true,
+          title: "Proposed plan",
+          conversation_id: convoId || null,
+        }),
+      });
+      if (res.run) applyJournal(res.run);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Propose plan failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function approveJournal() {
+    if (!journalRunId || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const res = await api<{ run: JournalRun }>(`/runs/${journalRunId}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ execute: true }),
+      });
+      if (res.run) applyJournal(res.run);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approve failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function cancelJournal() {
+    if (!journalRunId || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const res = await api<{ run: JournalRun }>(`/runs/${journalRunId}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Cancelled from Legal Assistant" }),
+      });
+      if (res.run) applyJournal(res.run);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancel failed");
     } finally {
       setPending(false);
     }
@@ -449,32 +566,77 @@ export function LegalAssistant({
           </div>
         ))}
         {planSteps.length ? (
-          <div className="chat-plan">
-            <p className="muted">Plan {planStatus}</p>
-            <ol>
-              {planSteps.map((s) => (
-                <li key={s.id}>
-                  {s.worker_type} {s.instruction} {s.status}
-                </li>
-              ))}
-            </ol>
-            {runId && planStatus && planStatus !== "rejected" && planStatus !== "completed" ? (
-              <div className="row">
+          <div className="chat-plan" aria-live="polite">
+            <div className="chat-plan-head">
+              <strong>{isPlanGate(planStatus) ? "Plan" : "Run"}</strong>
+              <span className="muted chat-plan-status">{planStatus || "planned"}</span>
+            </div>
+            {isRunning(planStatus) ? (
+              <p className="chat-progress">
+                Step{" "}
+                {Math.min(
+                  planSteps.filter((s) => s.status === "completed" || s.status === "failed").length + 1,
+                  planSteps.length,
+                )}{" "}
+                of {planSteps.length}
+                {": "}
+                {stepLabel(
+                  planSteps.find((s) => s.status === "running") ||
+                    planSteps.find((s) => s.status !== "completed" && s.status !== "failed" && s.status !== "cancelled") ||
+                    planSteps[planSteps.length - 1],
+                )}
+              </p>
+            ) : null}
+            {isPlanGate(planStatus) ? (
+              <ol className="chat-plan-steps">
+                {planSteps.map((s) => (
+                  <li key={s.id}>
+                    <span className="chat-step-label">{stepLabel(s)}</span>
+                    {s.instruction || s.detail ? (
+                      <span className="muted chat-step-detail">{s.instruction || s.detail}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+            {!isPlanGate(planStatus)
+              ? planSteps.map((s) => (
+                  <div key={s.id} className="chat-step-card">
+                    <div className="chat-step-card-head">
+                      <strong>{stepLabel(s)}</strong>
+                      <span className="muted">{s.status || ""}</span>
+                    </div>
+                    {s.detail || s.instruction ? (
+                      <p className="chat-step-card-body">{s.detail || s.instruction}</p>
+                    ) : null}
+                  </div>
+                ))
+              : null}
+            {runId && isPlanGate(planStatus) ? (
+              <div className="row chat-plan-actions">
                 <button
                   className="btn primary"
                   type="button"
                   disabled={pending}
-                  onClick={() => void send({ action: "approve", run_id: runId, text: "approve" })}
+                  onClick={() =>
+                    runSource === "journal"
+                      ? void approveJournal()
+                      : void send({ action: "approve", run_id: runId, text: "approve", run: true })
+                  }
                 >
-                  Approve
+                  Approve &amp; run
                 </button>
                 <button
                   className="btn"
                   type="button"
                   disabled={pending}
-                  onClick={() => void send({ action: "reject", run_id: runId, text: "reject" })}
+                  onClick={() =>
+                    runSource === "journal"
+                      ? void cancelJournal()
+                      : void send({ action: "reject", run_id: runId, text: "reject" })
+                  }
                 >
-                  Reject
+                  Cancel
                 </button>
               </div>
             ) : null}
@@ -501,6 +663,14 @@ export function LegalAssistant({
               {action.label}
             </button>
           ))}
+          <button
+            className="chat-chip"
+            type="button"
+            disabled={!canCompose || !matterId}
+            onClick={() => void proposePlan()}
+          >
+            Propose plan
+          </button>
           {workflows.length ? (
             <select
               value={workflowId}
