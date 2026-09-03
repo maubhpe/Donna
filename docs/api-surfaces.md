@@ -20,6 +20,14 @@ Human install and product overview live in the root [README](../README.md). This
 - Matter vault files under `/v1/matters/{id}/files`; content/download via `/v1/files/{id}/…`.
 - `GET /v1/conversations` — Assistant History (filter + message preview).
 
+
+## Vault ingest + matter RAG (cw-2)
+
+- `POST /v1/matters/{id}/files` — upload to matter vault; chunks via **Docling when installed locally**, else legacy pypdf/docx/xlsx/pptx/utf-8. Response includes `ingest_engine`, `chunk_count`. Bytes stay local (object store + Postgres chunks; optional Qdrant upsert when vector+embed configured). No cloud OCR.
+- `GET /v1/ingest/status` — reports whether Docling is importable; auth required; no network probe.
+- `POST /v1/matters/{id}/retrieve` — matter-scoped hybrid FTS (+ Qdrant when configured); citation pin fields enriched from Postgres.
+- Legal Assistant shows citation pins from chat SSE `citations` events and conversation history; pin click loads `/v1/files/{id}/span` (Postgres only).
+
 ## Workflows
 
 - `GET /v1/workflows`, `GET /v1/workflows/{id}`, `POST /v1/workflows/{id}/run`.

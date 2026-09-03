@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import uuid
 from datetime import datetime, timezone
 
@@ -14,6 +13,7 @@ from donna_api.deps import Actor, get_actor, settings_dep
 from donna_shared.egress import EgressDenied
 from donna_api.models import Chunk, File, ObjectStoreConfig
 from donna_api.citations import resolve_span
+from donna_api.ingest import docling_status, ingest_bytes
 from donna_api.retrieval.fts import index_chunk_text
 from donna_api.retrieve import maybe_index_vectors
 from donna_api.routers.matters import _can_edit, _get_matter
@@ -21,69 +21,6 @@ from donna_api.s3store import ObjectStoreError, get_bytes, put_bytes, signed_get
 
 router = APIRouter(tags=["vault"])
 
-
-def _window_chunks(text: str, size: int = 1200) -> list[tuple[str, str, int | None, int | None]]:
-    chunks: list[tuple[str, str, int | None, int | None]] = []
-    body = text or ""
-    for i in range(0, max(len(body), 1), size):
-        raw = body[i : i + size]
-        piece = raw.strip()
-        if not piece:
-            continue
-        lead = len(raw) - len(raw.lstrip())
-        start = i + lead
-        end = start + len(piece)
-        chunks.append((f"c.{len(chunks)+1}", piece, start, end))
-    return chunks or [("c.1", "", None, None)]
-
-
-def _chunk_text(filename: str, mime: str, data: bytes) -> list[tuple[str, str, int | None, int | None]]:
-    text = ""
-    name = filename.lower()
-    try:
-        if name.endswith(".pdf") or mime == "application/pdf":
-            from pypdf import PdfReader
-
-            reader = PdfReader(io.BytesIO(data))
-            pages = []
-            for i, page in enumerate(reader.pages, start=1):
-                page_text = page.extract_text() or ""
-                if page_text.strip():
-                    pages.append((f"p.{i}", page_text, 0, len(page_text)))
-            return pages
-        if name.endswith(".docx"):
-            from docx import Document
-
-            doc = Document(io.BytesIO(data))
-            text = "\n".join(p.text for p in doc.paragraphs)
-        elif name.endswith(".xlsx"):
-            from openpyxl import load_workbook
-
-            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-            parts = []
-            for ws in wb.worksheets:
-                for row in ws.iter_rows(values_only=True):
-                    parts.append(" ".join("" if c is None else str(c) for c in row))
-            text = "\n".join(parts)
-        elif name.endswith(".pptx"):
-            from pptx import Presentation
-
-            prs = Presentation(io.BytesIO(data))
-            parts = []
-            for i, slide in enumerate(prs.slides, start=1):
-                bits = []
-                for shape in slide.shapes:
-                    if hasattr(shape, "text"):
-                        bits.append(shape.text)
-                slide_text = "\n".join(bits)
-                if slide_text.strip():
-                    parts.append((f"slide.{i}", slide_text, 0, len(slide_text)))
-            return parts
-        else:
-            text = data.decode("utf-8", errors="replace")
-    except Exception:
-        text = data.decode("utf-8", errors="replace")
-    return _window_chunks(text)
 
 
 @router.post("/matters/{matter_id}/files")
@@ -136,28 +73,49 @@ async def upload_file(
     )
     db.add(rec)
     db.flush()
+    ingested = ingest_bytes(rec.filename, rec.mime, data)
     stored: list[Chunk] = []
-    for i, (loc, text, char_start, char_end) in enumerate(_chunk_text(rec.filename, rec.mime, data)):
-        if not text.strip():
+    for i, piece in enumerate(ingested.chunks):
+        body = piece.text or ""
+        if not body.strip():
             continue
         ch = Chunk(
             file_id=rec.id,
             matter_id=matter.id,
             ordinal=i,
-            locator=loc,
-            text=text,
-            tsv=index_chunk_text(text),
-            char_start=char_start,
-            char_end=char_end,
+            locator=piece.locator,
+            text=body,
+            tsv=index_chunk_text(body),
+            char_start=piece.char_start,
+            char_end=piece.char_end,
         )
         db.add(ch)
         stored.append(ch)
     db.flush()
     maybe_index_vectors(db, config, stored, filename=rec.filename)
     rec.ingested_at = datetime.now(timezone.utc)
-    audit(db, actor.id, actor.org_id, "file.upload", "file", rec.id, rec.filename)
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "file.upload",
+        "file",
+        rec.id,
+        f"{rec.filename} engine={ingested.engine}",
+    )
     db.commit()
-    return {"file": {"id": rec.id, "filename": rec.filename, "byte_size": rec.byte_size, "deduped": False}}
+    return {
+        "file": {
+            "id": rec.id,
+            "filename": rec.filename,
+            "byte_size": rec.byte_size,
+            "deduped": False,
+            "ingested": True,
+            "chunk_count": len(stored),
+            "ingest_engine": ingested.engine,
+            "ingest_detail": ingested.detail,
+        }
+    }
 
 
 @router.get("/matters/{matter_id}/files")
@@ -277,6 +235,20 @@ def file_span(
     if payload is None:
         raise HTTPException(status_code=404, detail="file not found")
     return payload
+
+
+@router.get("/ingest/status")
+def ingest_status(actor: Actor = Depends(get_actor)) -> dict:
+    """Local Docling/legacy ingest capability. Auth required; no network probe."""
+    _ = actor
+    st = docling_status()
+    return {
+        "local_only": True,
+        "docling": st,
+        "fallback": "legacy",
+        "vector": "qdrant-when-configured",
+        "stores": ["postgres_chunks", "qdrant_optional"],
+    }
 
 
 @router.delete("/files/{file_id}")

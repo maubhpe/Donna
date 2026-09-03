@@ -14,7 +14,21 @@ type AgentRow = {
   enabled?: boolean;
 };
 
-type Msg = { id: string; role: string; content: string };
+type CitationPin = {
+  file_id?: string | null;
+  chunk_id?: string | null;
+  filename?: string;
+  locator?: string;
+  ordinal?: number;
+  start?: number | null;
+  end?: number | null;
+  snippet?: string;
+  quote?: string;
+  score?: number;
+  source?: string;
+};
+
+type Msg = { id: string; role: string; content: string; citations?: CitationPin[] };
 
 type PlanStep = {
   id: string;
@@ -57,6 +71,48 @@ function isPlanGate(status: string): boolean {
 
 function isRunning(status: string): boolean {
   return status === "running" || status === "approved" || status === "queued";
+}
+
+
+function pinLabel(c: CitationPin): string {
+  const name = (c.filename || "vault").trim();
+  const loc = (c.locator || "").trim();
+  const span =
+    c.start != null && c.end != null ? ` [${c.start}:${c.end}]` : c.ordinal != null ? ` · chunk ${c.ordinal}` : "";
+  return `${name}${loc ? ` ${loc}` : ""}${span}`.trim();
+}
+
+async function openCitationPin(pin: CitationPin, setPreview: (v: { label: string; text: string } | null) => void) {
+  if (!pin.file_id) {
+    setPreview({ label: pinLabel(pin), text: pin.snippet || pin.quote || "No vault file on this pin." });
+    return;
+  }
+  const qs = new URLSearchParams();
+  if (pin.chunk_id) qs.set("chunk_id", pin.chunk_id);
+  if (pin.ordinal != null) qs.set("ordinal", String(pin.ordinal));
+  if (pin.locator) qs.set("locator", pin.locator);
+  if (pin.start != null) qs.set("start", String(pin.start));
+  if (pin.end != null) qs.set("end", String(pin.end));
+  try {
+    const r = await api<{
+      filename?: string;
+      locator?: string;
+      span?: string;
+      text?: string;
+      start?: number | null;
+      end?: number | null;
+    }>(`/files/${pin.file_id}/span?${qs.toString()}`);
+    const body = (r.span || r.text || pin.snippet || pin.quote || "").trim();
+    setPreview({
+      label: `${r.filename || pin.filename || "vault"}${r.locator ? ` · ${r.locator}` : ""}`,
+      text: body || "No Postgres chunk text for this pin.",
+    });
+  } catch (err) {
+    setPreview({
+      label: pinLabel(pin),
+      text: err instanceof Error ? err.message : "Could not load citation span",
+    });
+  }
 }
 
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
@@ -128,6 +184,7 @@ export function LegalAssistant({
   const [workflowId, setWorkflowId] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
+  const [pinPreview, setPinPreview] = useState<{ label: string; text: string } | null>(null);
   const [showVaultHint, setShowVaultHint] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -146,7 +203,7 @@ export function LegalAssistant({
     const el = threadRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, pending, planSteps, planStatus, uploadNote, error]);
+  }, [messages, pending, planSteps, planStatus, uploadNote, error, pinPreview]);
 
   function dismissVaultHint() {
     setShowVaultHint(false);
@@ -171,7 +228,12 @@ export function LegalAssistant({
 
   const loadConversation = useCallback(async (id: string) => {
     const hist = await api<{ messages: Msg[]; model_name?: string }>(`/conversations/${id}/messages`);
-    setMessages(hist.messages || []);
+    setMessages(
+      (hist.messages || []).map((m) => ({
+        ...m,
+        citations: Array.isArray(m.citations) ? m.citations : [],
+      })),
+    );
     if (hist.model_name) setModel(hist.model_name);
   }, []);
 
@@ -186,6 +248,7 @@ export function LegalAssistant({
       setJournalRunId("");
       setRunSource("");
       setUploadNote("");
+      setPinPreview(null);
       setWorkflowId("");
       if (opts?.keepConvo) {
         setConvoId(opts.keepConvo);
@@ -309,6 +372,19 @@ export function LegalAssistant({
             if (ev.run?.id) setRunId(ev.run.id);
             setRunSource("orchestrate");
             setJournalRunId("");
+          }
+          if (ev.type === "citations" && Array.isArray(ev.citations)) {
+            const pins = (ev.citations as CitationPin[]).filter((c) => c && (c.file_id || c.snippet || c.quote));
+            setMessages((m) => {
+              const next = [...m];
+              const last = next[next.length - 1];
+              if (last && (last.id === "stream" || last.role === "assistant")) {
+                next[next.length - 1] = { ...last, citations: pins };
+              } else {
+                next.push({ id: "stream", role: "assistant", content: assistant, citations: pins });
+              }
+              return next;
+            });
           }
           if (ev.type === "token" && ev.text) {
             assistant += ev.text;
@@ -491,16 +567,30 @@ export function LegalAssistant({
       for (const file of Array.from(fileList)) {
         const fd = new FormData();
         fd.append("upload", file);
-        const res = await api<{ file: { id: string; filename: string; deduped?: boolean } }>(
-          `/matters/${matterId}/files`,
-          { method: "POST", body: fd },
-        );
-        names.push(res.file?.filename || file.name);
+        const res = await api<{
+          file: {
+            id: string;
+            filename: string;
+            deduped?: boolean;
+            chunk_count?: number;
+            ingest_engine?: string;
+          };
+        }>(`/matters/${matterId}/files`, { method: "POST", body: fd });
+        const fname = res.file?.filename || file.name;
+        const engine = res.file?.ingest_engine;
+        const chunks = res.file?.chunk_count;
+        const extra =
+          res.file?.deduped
+            ? " (already in vault)"
+            : engine
+              ? ` · ${engine}${typeof chunks === "number" ? ` · ${chunks} chunk${chunks === 1 ? "" : "s"}` : ""}`
+              : "";
+        names.push(`${fname}${extra}`);
       }
       setUploadNote(
         names.length === 1
-          ? `Uploaded ${names[0]} into ${matterTitle || "this matter"} vault.`
-          : `Uploaded ${names.length} files into ${matterTitle || "this matter"} vault.`,
+          ? `Ingested ${names[0]} into ${matterTitle || "this matter"} vault (matter RAG).`
+          : `Ingested ${names.length} files into ${matterTitle || "this matter"} vault (matter RAG).\n${names.join("\n")}`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
@@ -566,8 +656,39 @@ export function LegalAssistant({
         {messages.map((m) => (
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
             <p>{m.content}</p>
+            {m.role !== "user" && m.citations && m.citations.some((c) => c.file_id || c.snippet || c.quote) ? (
+              <div className="chat-cites" aria-label="Citations">
+                {m.citations
+                  .filter((c) => c.file_id || c.snippet || c.quote)
+                  .map((c, i) => (
+                    <button
+                      key={`${m.id}-cite-${c.chunk_id || c.file_id || i}`}
+                      type="button"
+                      className="chat-cite-pin"
+                      title={c.snippet || c.quote || pinLabel(c)}
+                      onClick={() => void openCitationPin(c, setPinPreview)}
+                    >
+                      <span className="chat-cite-label">{pinLabel(c)}</span>
+                      {c.snippet || c.quote ? (
+                        <span className="chat-cite-snippet muted">{(c.snippet || c.quote || "").slice(0, 160)}</span>
+                      ) : null}
+                    </button>
+                  ))}
+              </div>
+            ) : null}
           </div>
         ))}
+        {pinPreview ? (
+          <div className="chat-pin-preview" role="region" aria-label="Citation preview">
+            <div className="chat-pin-preview-head">
+              <strong>{pinPreview.label}</strong>
+              <button type="button" className="text-btn" onClick={() => setPinPreview(null)}>
+                Close
+              </button>
+            </div>
+            <pre className="chat-pin-preview-body">{pinPreview.text}</pre>
+          </div>
+        ) : null}
         {planSteps.length ? (
           <div className="chat-plan" aria-live="polite">
             <div className="chat-plan-head">

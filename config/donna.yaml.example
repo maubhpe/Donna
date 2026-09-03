@@ -81,6 +81,9 @@ vector:
   collection: donna_chunks
   distance: cosine
 
+# Optional: install docling in the API venv for richer local PDF/Office ingest (cw-2).
+# Donna never calls Docling Cloud; DocumentStream(bytes) only. Without docling, legacy parsers run.
+
 inference:
   # embed_model is used only with a non-empty allowlisted base_url. No public embed API.
   base_url: ""

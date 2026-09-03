@@ -1,5 +1,19 @@
 import { csrfToken } from "./api";
 
+export type CitationPin = {
+  file_id?: string | null;
+  chunk_id?: string | null;
+  filename?: string;
+  locator?: string;
+  ordinal?: number;
+  start?: number | null;
+  end?: number | null;
+  snippet?: string;
+  quote?: string;
+  score?: number;
+  source?: string;
+};
+
 export type ChatEvent = {
   type: string;
   text?: string;
@@ -8,7 +22,7 @@ export type ChatEvent = {
   model?: string;
   run_id?: string;
   status?: string;
-  citations?: unknown[];
+  citations?: CitationPin[];
   run?: { id?: string; status?: string };
   steps?: { id: string; worker_type?: string; label?: string; instruction?: string; status?: string; order?: number }[];
   plan?: {
