@@ -4,7 +4,7 @@ Human-facing overview stays in the root [README](../README.md). Developer HTTP d
 
 ## Surfaces
 
-- **Legal Assistant:** plan-then-approve chat; composer embeds upload, model, and send; matter vault chip shows the active matter; closed-tool quick actions only (no web search / fetch URL by default).
+- **Legal Assistant:** propose-plan → approve & run (or cancel) with a visible run journal for steps; composer embeds upload, model, and send; matter vault chip shows the active matter; closed-tool quick actions only (no web search / fetch URL by default).
 - **Matters:** case workspaces — list/detail, vault browse under the matter, open in Legal Assistant. Not chat-history-primary.
 - **Libraries:** shared firm knowledge shell (legislation / forms / precedents). Empty until a firm-library backend lands. Case files are under Matters, not Libraries.
 - **Workflows:** list and run published workflows on a matter.
