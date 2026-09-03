@@ -387,10 +387,10 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .matter-workspace-files { margin-top: 0.25rem; }
 .matters-hint { margin: 0; font-size: 0.85rem; }
 
-/* Libraries (vault browse) */
+/* Libraries (shared firm knowledge shell) */
 .libraries-pane { max-width: 42rem; }
-.libraries-tabs { gap: 0.5rem; flex-wrap: wrap; }
-.libraries-pane .field select { text-align: left; }
+.libraries-subtitle { margin: 0; max-width: 36rem; }
+.libraries-pane .empty-state { gap: 0.75rem; }
 .file-card { gap: 0.35rem; }
 .file-card:hover { background: var(--elevated); border-color: var(--muted); }
 .file-actions { gap: 0.5rem; margin-top: 0.35rem; }

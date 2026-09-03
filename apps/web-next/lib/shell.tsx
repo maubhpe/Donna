@@ -165,7 +165,8 @@ export function AppShell({ me }: Props) {
           <RailBtn
             icon={<Icon.Library />}
             label="Libraries"
-            on={pane === "libraries"}
+            title="Firm knowledge you can reuse"
+            on={pane === "libraries" || pane === "vaults"}
             onClick={() => go("libraries")}
           />
           <RailBtn
@@ -279,16 +280,23 @@ export function AppShell({ me }: Props) {
 function RailBtn({
   icon,
   label,
+  title,
   on,
   onClick,
 }: {
   icon?: ReactNode;
   label: string;
+  title?: string;
   on: boolean;
   onClick: () => void;
 }) {
   return (
-    <button className={on ? "rail-item on" : "rail-item"} type="button" onClick={onClick}>
+    <button
+      className={on ? "rail-item on" : "rail-item"}
+      type="button"
+      title={title}
+      onClick={onClick}
+    >
       {icon}
       <span>{label}</span>
     </button>
