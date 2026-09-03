@@ -132,7 +132,24 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .chat-bubble { max-width: 40rem; margin: 0.6rem 0; padding: 0.75rem 1rem; border-radius: 12px; background: var(--elevated); }
 .chat-bubble.user { margin-left: auto; background: var(--surface); }
 .chat-bubble p { margin: 0; white-space: pre-wrap; }
-.chat-plan { max-width: 40rem; margin: 0.75rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 12px; }
+.chat-plan { max-width: 40rem; margin: 0.75rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 12px; background: var(--elevated); }
+.chat-plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
+.chat-plan-status { font-size: 0.85rem; text-transform: lowercase; }
+.chat-progress { margin: 0 0 0.65rem; font-size: 0.9rem; font-weight: 500; }
+.chat-plan-steps { margin: 0.35rem 0 0.75rem; padding-left: 1.2rem; }
+.chat-plan-steps li { margin: 0.35rem 0; }
+.chat-step-label { display: block; font-weight: 560; }
+.chat-step-detail { display: block; font-size: 0.85rem; margin-top: 0.15rem; }
+.chat-plan-actions { margin-top: 0.65rem; gap: 0.5rem; }
+.chat-step-card {
+  margin: 0.5rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.chat-step-card-head { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
+.chat-step-card-body { margin: 0.35rem 0 0; font-size: 0.9rem; white-space: pre-wrap; }
 .chat-matter-bar {
   flex-shrink: 0;
   display: flex;

@@ -404,6 +404,45 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+
+class JournalRun(Base):
+    """Cowork run journal (cw-1): auditable plan → approve → steps. Ids only; no prompt text."""
+
+    __tablename__ = "journal_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id"), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="planned")
+    title: Mapped[str] = mapped_column(String(300), default="")
+    playbook_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(36), default="", index=True)  # user id
+    model_name: Mapped[str] = mapped_column(String(200), default="")  # model id/name for audit
+    agent_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    steps: Mapped[list[JournalStep]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", order_by="JournalStep.ordinal"
+    )
+    __table_args__ = (Index("ix_journal_runs_matter_created", "matter_id", "created_at"),)
+
+
+class JournalStep(Base):
+    """Ordered job-title steps for a journal run (Research / Review / Draft — not bot names)."""
+
+    __tablename__ = "journal_steps"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    run_id: Mapped[str] = mapped_column(ForeignKey("journal_runs.id"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, default=0)
+    label: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(32), default="planned")
+    detail: Mapped[str] = mapped_column(Text, default="")  # outcome notes only; no raw prompts
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    run: Mapped[JournalRun] = relationship(back_populates="steps")
+    __table_args__ = (Index("ix_journal_steps_run_ordinal", "run_id", "ordinal"),)
+
+
 class UsageEvent(Base):
     """Local-only model/token usage row for Command Center aggregates (cc-1 writes)."""
 
