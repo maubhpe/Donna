@@ -33,35 +33,36 @@ Login is /login. After a successful login the shell goes to /. Nav is Home and M
 
 No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or public OAuth. No slogans. Python donna_web is not overwritten.
 
-## Matters and Recent Matters (phase 3)
+## Matters and Matter Home (ul-2)
 
-- **Matters** pane lists `/v1/matters` with title and client; open on click; create via the in-pane form (same fields as New Matter). Client-side search filters the list. Empty states explain next steps.
-- **Recent Matters** shows up to 20 IDs from `donna.recentMatterIds` localStorage (via `lib/recents.ts`), matched against the loaded matters list.
-- Rail **Search** (magnifying glass) submits to `/?pane=matters&q=…` — Matters-scoped title/metadata filter only; still loopback `/v1`.
-- Delete/archive is not exposed in the UI in this cut (API hard-delete exists; soft-delete can wait).
+- **Matters** list: search by title/client/metadata; create; row menu for Edit / Delete (confirm) / Matter home.
+- Primary row open sets the matter chip and focuses **Legal Assistant**.
+- **Matter Home** (`?pane=matter&matter=…`): Overview · Docs · Assistant · Runs — short empty copy, status chip in the header.
+- **Recent Matters** shows up to 20 IDs from `donna.recentMatterIds` localStorage.
+- Rail **Search** submits to `/?pane=matters&q=…`. Local `/v1` only; vault upload still held.
 
-## Libraries (rf-3 + cw-5)
+## Libraries
 
 - **Libraries** is shared firm knowledge (legislation, forms, precedents) — not a matter-vault file browser.
-- **cw-5 / ul-1:** Promote from Legal Assistant → scrub → single human **Approve** / **Reject** for anyone with matter access (User/Group; lawyer+). No partner theatre. Pending is never shown as published. Published items are shelf-only (`rag_indexed=false`).
-- Hint + **Open Matters** points case files at a Matter's vault (vault browse lives under Matters / rf-2).
+- Promote from Legal Assistant → scrub → single human **Approve** / **Reject** for anyone with matter access. No partner theatre. Pending is never shown as published. Published items stay shelf-only until indexing is enabled.
+- Case files live on a Matter (Docs), not in Libraries.
 - General vault upload remains held; local-only; no AGPL.
 
-## Assistant History (phase 5)
+## Assistant History
 
 - Lists `GET /v1/conversations` (visible matters only); optional client filter by title/matter/model.
 - Select a thread to preview `GET /v1/conversations/{id}/messages`.
 - **Continue in Legal Assistant** sets `/?matter=…&convo=…` so home resumes that thread (existing plan-then-approve chat).
 - No new backend; no vault upload; loopback `/v1` only.
 
-## Workflows (phase 6)
+## Workflows
 
 - Lists `GET /v1/workflows` with name, enabled/disabled, and step count; client filter.
 - Select a row for `GET /v1/workflows/{id}` detail (ordered steps: skill / tabular_review).
 - **Run** uses `POST /v1/workflows/{id}/run` with `{ matter_id }` against an existing matter — disabled workflows and missing matter fail closed.
 - Empty states when no workflows / no matters; no new backend, no vault upload, loopback `/v1` only.
 
-## Review Tables (phase 7)
+## Review Tables
 
 - Matter picker → `GET /v1/matters/{matter_id}/review-tables` (name + column count); client filter.
 - Select a table for `GET /v1/review-tables/{id}` detail (columns + pivoted rows).
@@ -69,31 +70,31 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - **Run stub** → `POST /v1/review-tables/{id}/run`; **Export CSV** → `GET /v1/review-tables/{id}/export`.
 - Empty states when no matters / no tables / no rows; existing `/v1` only; no AGPL paste; vault upload still held.
 
-## Administration cards (phase 8)
+## Administration cards
 
 - **Model Providers**, **Storage**, and **Knowledge** panes: collapsed cards show name + light status; pencil expands the existing inline editor; **New** opens the create form.
 - Reuses `GET/POST/PATCH/DELETE /v1/admin/providers` (+ `/test`, `/{id}/discover`), `GET/PUT /v1/admin/s3` (+ `/test`), `GET/PUT /v1/admin/vector` (+ `/test`). Test/Discover remain fail-closed allowlist on the API.
 - Security egress Admin not changed this phase (fail-closed `assert_allowed` remains). No AGPL; vault upload still held.
 
-## Profile / password (phase 9)
+## Profile / password
 
 - Profile pane: editable display name via `PATCH /v1/auth/me`.
 - Change password via `POST /v1/auth/password` (current + new); local auth only; other sessions cleared.
 - Agents / Skills / Settings shortcuts remain on the profile surface. No OIDC/IdP.
 
-## Users / Groups (phase 10)
+## Users / Groups
 
 - Replace read-only Users/Groups with create/edit against existing `GET/POST /v1/users`, `PUT /v1/users/{id}/roles`, `GET /v1/roles`, `GET/POST /v1/groups`, and group member add/remove.
 - New user default role is `lawyer` (from `/v1/roles` only — no invented privileged roles).
 - Business Unit and AI Tokens: disabled TBD placeholders (no backend).
 - Security Admin / egress toggles not added; leave fail-closed allowlist alone.
 
-## Users / RBAC (phase 10)
+## Users / RBAC
 
 - Users/Groups admin pane: create user (email, display name, password, roles defaulting to **lawyer**), edit roles, create groups, add/remove members via `/v1/users`, `/v1/users/{id}/roles`, `/v1/groups`, membership routes.
 - Do not elevate Lawyer by default. Business Unit / AI Tokens omitted (TBD). Security Admin egress untouched (fail-closed).
 
-## Command Center (cc-3)
+## Command Center
 
 - Admin-only shell against local `/v1/admin/usage/summary` (window week|month|quarter; optional user_id/group_id/model_name). No egress analytics; chart cards deferred to later cuts.
 
@@ -101,4 +102,4 @@ Command Center (admin): Top Power Users and Active Users history from local `/v1
 
 Command Center (admin): Matters managed/resolved + Files per Matter from local /v1/admin/usage/matters-overview, /files-per-matter, /by-matter (titles/ids only; no vault bytes).
 
-Command Center (cc-6): `app_admin`-only role gate (URL bounce + API 403); local CSV via `GET /v1/admin/usage/export.csv` (browser download, no phone-home).
+Command Center: `app_admin`-only role gate (URL bounce + API 403); local CSV via `GET /v1/admin/usage/export.csv` (browser download, no phone-home).

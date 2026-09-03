@@ -9,6 +9,7 @@ import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
 import { UsersPane } from "./users";
 import { CommandCenterPane } from "./command-center";
+import * as Icon from "./icons";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 
@@ -86,6 +87,8 @@ export function RightPane(props: {
   matters: MatterRow[];
   onMatters: (rows: MatterRow[]) => void;
   onOpenMatter: OpenMatter;
+  onOpenMatterHome?: OpenMatter;
+  onMatterMeta?: OpenMatter;
   onQuery: (q: string) => void;
   onContinueConvo?: (matterId: string, convoId: string) => void;
   onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
@@ -103,6 +106,7 @@ export function RightPane(props: {
           query={props.query}
           onQuery={props.onQuery}
           onOpen={props.onOpenMatter}
+          onOpenHome={props.onOpenMatterHome || props.onOpenMatter}
           onMatters={props.onMatters}
         />
       );
@@ -140,12 +144,20 @@ export function RightPane(props: {
           query={props.query}
           onQuery={props.onQuery}
           onOpen={props.onOpenMatter}
+          onOpenHome={props.onOpenMatterHome || props.onOpenMatter}
           onMatters={props.onMatters}
           searchOnly
         />
       );
     case "matter":
-      return <MatterPane id={props.matterId} onTitle={props.onOpenMatter} onGo={props.onGo} />;
+      return (
+        <MatterPane
+          id={props.matterId}
+          onTitle={props.onMatterMeta || props.onOpenMatter}
+          onOpenAssistant={props.onOpenMatter}
+          onGo={props.onGo}
+        />
+      );
     case "admin-providers":
       return <ProvidersPane />;
     case "admin-storage":
@@ -177,6 +189,7 @@ function MattersPane({
   query,
   onQuery,
   onOpen,
+  onOpenHome,
   onMatters,
   searchOnly = false,
 }: {
@@ -184,15 +197,37 @@ function MattersPane({
   query: string;
   onQuery: (q: string) => void;
   onOpen: OpenMatter;
+  onOpenHome: OpenMatter;
   onMatters: (rows: MatterRow[]) => void;
   searchOnly?: boolean;
 }) {
   const [creating, setCreating] = useState(false);
   const [localQuery, setLocalQuery] = useState(query);
+  const [menuId, setMenuId] = useState<string>("");
+  const [editing, setEditing] = useState<MatterRow | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editClient, setEditClient] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editPending, setEditPending] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<MatterRow | null>(null);
+  const [deletePending, setDeletePending] = useState(false);
 
   useEffect(() => {
     setLocalQuery(query);
   }, [query]);
+
+  useEffect(() => {
+    if (!menuId) return;
+    function onDoc(e: MouseEvent) {
+      const t = e.target as HTMLElement | null;
+      if (t && t.closest("[data-matter-menu]")) return;
+      setMenuId("");
+    }
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [menuId]);
 
   const rows = useMemo(() => filterMatters(matters, localQuery), [matters, localQuery]);
 
@@ -207,6 +242,54 @@ function MattersPane({
       onMatters(r.matters || []);
     } catch {
       /* keep existing list */
+    }
+  }
+
+  function startEdit(m: MatterRow) {
+    setMenuId("");
+    setConfirmDelete(null);
+    setEditing(m);
+    setEditTitle(m.title || "");
+    setEditClient(m.client_name || "");
+    setEditDescription(m.description || "");
+    setEditError("");
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editing || editPending) return;
+    setEditPending(true);
+    setEditError("");
+    try {
+      await api(`/matters/${editing.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          client_name: editClient.trim(),
+          description: editDescription.trim(),
+        }),
+      });
+      setEditing(null);
+      await refreshMatters();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setEditPending(false);
+    }
+  }
+
+  async function doDelete() {
+    if (!confirmDelete || deletePending) return;
+    setDeletePending(true);
+    setActionError("");
+    try {
+      await api(`/matters/${confirmDelete.id}`, { method: "DELETE" });
+      setConfirmDelete(null);
+      await refreshMatters();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeletePending(false);
     }
   }
 
@@ -227,12 +310,59 @@ function MattersPane({
     );
   }
 
+  if (editing) {
+    return (
+      <div className="stack matters-pane">
+        <button className="text-btn" type="button" onClick={() => setEditing(null)}>
+          ← Back to matters
+        </button>
+        <h2 className="matter-workspace-section">Edit matter</h2>
+        <form className="stack" onSubmit={(e) => void saveEdit(e)}>
+          <label className="field">
+            Title
+            <input
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              required
+              placeholder="Matter title"
+            />
+          </label>
+          <label className="field">
+            Client
+            <input
+              value={editClient}
+              onChange={(e) => setEditClient(e.target.value)}
+              placeholder="Client name"
+            />
+          </label>
+          <label className="field">
+            Description
+            <input
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              placeholder="Optional"
+            />
+          </label>
+          <Err text={editError} />
+          <div className="row matters-toolbar">
+            <button className="btn primary" type="submit" disabled={editPending || !editTitle.trim()}>
+              {editPending ? "Saving…" : "Save"}
+            </button>
+            <button className="btn" type="button" onClick={() => setEditing(null)} disabled={editPending}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="stack matters-pane">
       {!searchOnly ? (
         <div className="row matters-toolbar">
           <button className="btn primary" type="button" onClick={() => setCreating(true)}>
-            New Matter
+            New matter
           </button>
           <p className="muted matters-count">
             {matters.length === 0
@@ -242,9 +372,6 @@ function MattersPane({
                 }`}
           </p>
         </div>
-      ) : (
-      )}
-      {!searchOnly ? (
       ) : null}
       <label className="field">
         Search matters
@@ -255,12 +382,32 @@ function MattersPane({
           aria-label="Filter matters"
         />
       </label>
+      <Err text={actionError} />
+      {confirmDelete ? (
+        <div className="matter-confirm" role="alertdialog" aria-label="Confirm delete">
+          <p className="empty-title" style={{ fontSize: "1.05rem" }}>
+            Delete {confirmDelete.title}?
+          </p>
+          <p className="muted">This cannot be undone.</p>
+          <div className="row matters-toolbar">
+            <button className="btn danger" type="button" disabled={deletePending} onClick={() => void doDelete()}>
+              {deletePending ? "Deleting…" : "Delete"}
+            </button>
+            <button
+              className="btn"
+              type="button"
+              disabled={deletePending}
+              onClick={() => setConfirmDelete(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
       {matters.length === 0 ? (
         <div className="empty-state">
           <p className="empty-title">No matters</p>
-          <p className="muted">
-            Create one to keep work for a case together.
-          </p>
+          <p className="muted">Create one to keep work for a case together.</p>
           {!searchOnly ? (
             <button className="btn primary" type="button" onClick={() => setCreating(true)}>
               New matter
@@ -275,9 +422,9 @@ function MattersPane({
       ) : (
         <ul className="matter-list">
           {rows.map((m) => (
-            <li key={m.id}>
+            <li key={m.id} className="matter-row">
               <button
-                className="matter-card"
+                className="matter-card matter-card-main"
                 type="button"
                 onClick={() => onOpen(m.id, m.title)}
               >
@@ -287,6 +434,58 @@ function MattersPane({
                   {m.status ? ` · ${m.status}` : ""}
                 </span>
               </button>
+              <div className="matter-row-menu" data-matter-menu>
+                <button
+                  className="icon-btn matter-menu-btn"
+                  type="button"
+                  aria-label={`Actions for ${m.title}`}
+                  aria-expanded={menuId === m.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuId((cur) => (cur === m.id ? "" : m.id));
+                  }}
+                >
+                  <Icon.Dots />
+                </button>
+                {menuId === m.id ? (
+                  <div className="matter-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuId("");
+                        onOpen(m.id, m.title);
+                      }}
+                    >
+                      Open in Assistant
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuId("");
+                        onOpenHome(m.id, m.title);
+                      }}
+                    >
+                      Matter home
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => startEdit(m)}>
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="danger-item"
+                      onClick={() => {
+                        setMenuId("");
+                        setConfirmDelete(m);
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>
@@ -636,12 +835,18 @@ function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
 function MatterPane({
   id,
   onTitle,
+  onOpenAssistant,
   onGo,
 }: {
   id: string;
   onTitle: OpenMatter;
+  onOpenAssistant: OpenMatter;
   onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
 }) {
+  type MatterSurface = "overview" | "docs" | "assistant" | "runs";
+  type RunRow = { id: string; summary?: string; status?: string; kind?: string };
+  type ConvoMini = { id: string; title?: string; model_name?: string };
+
   const [error, setError] = useState("");
   const [fileError, setFileError] = useState("");
   const [row, setRow] = useState<{
@@ -651,16 +856,21 @@ function MatterPane({
     status?: string;
   } | null>(null);
   const [files, setFiles] = useState<VaultFile[]>([]);
+  const [runs, setRuns] = useState<RunRow[]>([]);
+  const [convos, setConvos] = useState<ConvoMini[]>([]);
   const [filesLoading, setFilesLoading] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [preview, setPreview] = useState<{ filename: string; content: string } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [surface, setSurface] = useState<MatterSurface>("overview");
 
   useEffect(() => {
     if (!id) return;
     let c = false;
     setError("");
     setRow(null);
+    setRuns([]);
+    setConvos([]);
     api<{
       matter: {
         id: string;
@@ -669,10 +879,16 @@ function MatterPane({
         description?: string;
         status?: string;
       };
+      files?: VaultFile[];
+      runs?: RunRow[];
+      conversations?: ConvoMini[];
     }>(`/matters/${id}`)
       .then((r) => {
         if (c) return;
         setRow(r.matter);
+        setRuns(r.runs || []);
+        setConvos(r.conversations || []);
+        if (r.files) setFiles(r.files);
         touchRecent(id);
         onTitle(id, r.matter.title);
       })
@@ -682,7 +898,7 @@ function MatterPane({
     return () => {
       c = true;
     };
-  }, [id, onTitle]);
+  }, [id, onTitle, refreshKey]);
 
   useEffect(() => {
     if (!id) return;
@@ -736,20 +952,27 @@ function MatterPane({
   }
 
   function openInLA() {
-    onGo?.("home", { matter: id });
+    onOpenAssistant(id, row?.title);
   }
 
   if (error) return <Err text={error} />;
   if (!row) return <Note>Loading</Note>;
 
+  const statusLabel = (row.status || "open").trim() || "open";
+  const recentRuns = runs.slice(0, 5);
+
   return (
     <div className="stack matter-workspace">
       <header className="matter-workspace-header">
         <div>
-          <p className="matter-workspace-title">{row.title || id}</p>
+          <div className="row matter-ethical-wall">
+            <p className="matter-workspace-title">{row.title || id}</p>
+            <span className="matter-status-chip" title="Matter status">
+              {statusLabel}
+            </span>
+          </div>
           <p className="muted matter-workspace-meta">
             {row.client_name?.trim() || "No client"}
-            {row.status ? ` · ${row.status}` : ""}
           </p>
           {row.description?.trim() ? (
             <p className="muted matter-workspace-desc">{row.description.trim()}</p>
@@ -759,88 +982,220 @@ function MatterPane({
           <button className="btn primary" type="button" onClick={openInLA}>
             Open in Legal Assistant
           </button>
-          <button
-            className="btn"
-            type="button"
-            disabled={filesLoading}
-            onClick={() => setRefreshKey((n) => n + 1)}
-          >
-            {filesLoading ? "Refreshing…" : "Refresh files"}
-          </button>
         </div>
       </header>
 
-      <section className="matter-workspace-files" aria-label="Matter vault files">
-        <div className="row matters-toolbar">
-          <h2 className="matter-workspace-section">Vault files</h2>
-          <p className="muted matters-count">
-            {filesLoading
-              ? "Loading…"
-              : files.length === 0
-                ? "No files yet"
-                : `${files.length} file${files.length === 1 ? "" : "s"}`}
-          </p>
-        </div>
-        <Err text={fileError} />
-        {filesLoading && files.length === 0 ? (
-          <Note>Loading files…</Note>
-        ) : !filesLoading && files.length === 0 ? (
+      <div className="matter-segments" role="tablist" aria-label="Matter surfaces">
+        {(
+          [
+            ["overview", "Overview"],
+            ["docs", "Docs"],
+            ["assistant", "Assistant"],
+            ["runs", "Runs"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={surface === key}
+            className={surface === key ? "matter-seg on" : "matter-seg"}
+            onClick={() => setSurface(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {surface === "overview" ? (
+        <section className="matter-overview" aria-label="Matter overview">
+          <div className="matter-cards">
+            <button className="matter-stat-card" type="button" onClick={() => setSurface("docs")}>
+              <span className="matter-stat-value">{filesLoading ? "…" : files.length}</span>
+              <span className="muted">Docs</span>
+            </button>
+            <button className="matter-stat-card" type="button" onClick={() => setSurface("runs")}>
+              <span className="matter-stat-value">{runs.length}</span>
+              <span className="muted">Runs</span>
+            </button>
+            <button className="matter-stat-card" type="button" onClick={() => setSurface("assistant")}>
+              <span className="matter-stat-value">{convos.length}</span>
+              <span className="muted">Threads</span>
+            </button>
+            <div className="matter-stat-card matter-stat-static">
+              <span className="matter-stat-value matter-stat-status">{statusLabel}</span>
+              <span className="muted">Status</span>
+            </div>
+          </div>
+          <div className="row matters-toolbar" style={{ marginTop: "0.75rem" }}>
+            <h2 className="matter-workspace-section">Recent runs</h2>
+            <button className="text-btn" type="button" onClick={() => setSurface("runs")}>
+              All runs
+            </button>
+          </div>
+          {recentRuns.length === 0 ? (
+            <div className="empty-state">
+              <p className="empty-title">No runs yet</p>
+              <p className="muted">Run a playbook from Legal Assistant.</p>
+              <button className="btn primary" type="button" onClick={openInLA}>
+                Open in Legal Assistant
+              </button>
+            </div>
+          ) : (
+            <ul className="matter-list">
+              {recentRuns.map((r) => (
+                <li key={r.id}>
+                  <div className="matter-card">
+                    <span className="matter-card-title">{r.summary?.trim() || r.kind || "Run"}</span>
+                    <span className="matter-card-meta">{r.status || "—"}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {surface === "docs" ? (
+        <section className="matter-workspace-files" aria-label="Matter documents">
+          <div className="row matters-toolbar">
+            <h2 className="matter-workspace-section">Docs</h2>
+            <div className="row" style={{ gap: "0.5rem" }}>
+              <p className="muted matters-count">
+                {filesLoading
+                  ? "Loading…"
+                  : files.length === 0
+                    ? "No files"
+                    : `${files.length} file${files.length === 1 ? "" : "s"}`}
+              </p>
+              <button
+                className="btn"
+                type="button"
+                disabled={filesLoading}
+                onClick={() => setRefreshKey((n) => n + 1)}
+              >
+                {filesLoading ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
+          </div>
+          <Err text={fileError} />
+          {filesLoading && files.length === 0 ? (
+            <Note>Loading files…</Note>
+          ) : !filesLoading && files.length === 0 ? (
+            <div className="empty-state">
+              <p className="empty-title">No files yet</p>
+              <p className="muted">Upload from Legal Assistant on this matter.</p>
+              <button className="btn primary" type="button" onClick={openInLA}>
+                Open in Legal Assistant
+              </button>
+            </div>
+          ) : (
+            <ul className="matter-list file-list">
+              {files.map((f) => (
+                <li key={f.id}>
+                  <div className="matter-card file-card">
+                    <span className="matter-card-title">{f.filename}</span>
+                    <span className="matter-card-meta">
+                      {formatBytes(f.byte_size)}
+                      {f.mime ? ` · ${f.mime}` : ""}
+                    </span>
+                    <div className="row file-actions">
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={busyId === f.id}
+                        onClick={() => void onPreview(f.id)}
+                      >
+                        Preview
+                      </button>
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={busyId === f.id}
+                        onClick={() => void onDownload(f.id)}
+                      >
+                        Download
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {preview ? (
+            <div className="file-preview">
+              <div className="row matters-toolbar">
+                <p className="empty-title" style={{ fontSize: "1.05rem" }}>
+                  {preview.filename}
+                </p>
+                <button className="text-btn" type="button" onClick={() => setPreview(null)}>
+                  Close preview
+                </button>
+              </div>
+              <pre className="file-preview-body">{preview.content || "(empty preview)"}</pre>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {surface === "assistant" ? (
+        <section className="stack" aria-label="Matter assistant">
           <div className="empty-state">
-            <p className="empty-title">No documents in this matter yet</p>
-            <p className="muted">
-              Create one to keep work for a case together.
-            </p>
+            <p className="empty-title">Legal Assistant</p>
+            <p className="muted">Ask about this matter with the chip set.</p>
             <button className="btn primary" type="button" onClick={openInLA}>
               Open in Legal Assistant
             </button>
           </div>
-        ) : (
-          <ul className="matter-list file-list">
-            {files.map((f) => (
-              <li key={f.id}>
-                <div className="matter-card file-card">
-                  <span className="matter-card-title">{f.filename}</span>
-                  <span className="matter-card-meta">
-                    {formatBytes(f.byte_size)}
-                    {f.mime ? ` · ${f.mime}` : ""}
-                  </span>
-                  <div className="row file-actions">
-                    <button
-                      className="btn"
-                      type="button"
-                      disabled={busyId === f.id}
-                      onClick={() => void onPreview(f.id)}
-                    >
-                      Preview
-                    </button>
-                    <button
-                      className="btn"
-                      type="button"
-                      disabled={busyId === f.id}
-                      onClick={() => void onDownload(f.id)}
-                    >
-                      Download
-                    </button>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {preview ? (
-          <div className="file-preview">
-            <div className="row matters-toolbar">
-              <p className="empty-title" style={{ fontSize: "1.05rem" }}>
-                {preview.filename}
-              </p>
-              <button className="text-btn" type="button" onClick={() => setPreview(null)}>
-                Close preview
-              </button>
-            </div>
-            <pre className="file-preview-body">{preview.content || "(empty preview)"}</pre>
+          {convos.length ? (
+            <ul className="matter-list">
+              {convos.slice(0, 8).map((c) => (
+                <li key={c.id}>
+                  <button
+                    className="matter-card"
+                    type="button"
+                    onClick={() => onGo?.("home", { matter: id, convo: c.id })}
+                  >
+                    <span className="matter-card-title">{c.title?.trim() || "Thread"}</span>
+                    <span className="matter-card-meta">{c.model_name || "Continue"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      {surface === "runs" ? (
+        <section className="stack" aria-label="Playbook runs">
+          <div className="row matters-toolbar">
+            <h2 className="matter-workspace-section">Runs</h2>
+            <button className="btn primary" type="button" onClick={openInLA}>
+              Run in Assistant
+            </button>
           </div>
-        ) : null}
-      </section>
+          {runs.length === 0 ? (
+            <div className="empty-state">
+              <p className="empty-title">No runs yet</p>
+              <p className="muted">Run a playbook from Legal Assistant.</p>
+            </div>
+          ) : (
+            <ul className="matter-list">
+              {runs.map((r) => (
+                <li key={r.id}>
+                  <div className="matter-card">
+                    <span className="matter-card-title">{r.summary?.trim() || r.kind || "Run"}</span>
+                    <span className="matter-card-meta">
+                      {r.status || "—"}
+                      {r.kind ? ` · ${r.kind}` : ""}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

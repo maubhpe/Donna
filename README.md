@@ -51,7 +51,7 @@ After install, open the Next.js UI (see `apps/web-next/README.md` for local Node
 | Surface | What it’s for |
 |---------|----------------|
 | **Legal Assistant** | Compose and chat; optional **Library** toggle (off by default) and **Single/Team**; **Propose plan** or start a **playbook** (NDA chip · Playbooks… · `/nda` / `/playbook`); **Approve & run** or **Cancel**; mid-run gates for sensitive steps; **Promote** → scrub → human **Approve** / **Reject**; watch job-title progress in the run journal; upload into the active matter vault (files are indexed locally for search); answers can show **citation pins** you open to the source span; models are chosen by task through your **local gateway** (nothing phones home unless an admin allows it); pick a workflow; quick actions (Cite · Matter files · Libraries · Draft). |
-| **Matters** | Browse, create, and open **cases**. Each matter has its own vault — uploads are searchable for Legal Assistant cites. Search from the rail magnifying glass. |
+| **Matters** | Search, create, edit, delete. Primary open sets the matter chip and focuses Legal Assistant. **Matter Home** has Overview · Docs · Assistant · Runs. |
 | **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant as approve-gated plans. |
 | **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid you can export. |

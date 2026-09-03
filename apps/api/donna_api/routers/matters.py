@@ -77,6 +77,7 @@ def list_matters(db: Session = Depends(get_db), actor: Actor = Depends(get_actor
                 "id": m.id,
                 "title": m.title,
                 "client_name": m.client_name,
+                "description": m.description or "",
                 "status": m.status,
                 "owner_id": m.owner_id,
                 "created_at": m.created_at.isoformat() if m.created_at else "",
