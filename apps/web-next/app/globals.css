@@ -313,6 +313,11 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 }
 .chat-chip:hover:not(:disabled) { background: var(--surface); }
 .chat-chip:disabled { opacity: 0.5; }
+.chat-chip-on,
+.chat-chip[aria-pressed="true"] {
+  border-color: var(--accent, #5b8def);
+  background: color-mix(in srgb, var(--accent, #5b8def) 18%, var(--elevated));
+}
 .chat-quick select {
   height: 32px;
   padding: 0 0.85rem;

@@ -55,6 +55,8 @@ WORKER_LABELS = {
     "drafter": "Draft",
     "researcher": "Research",
     "chief_of_staff": "Coordinate",
+    "ingest": "Ingest",
+    "playbook": "Playbook",
 }
 
 DEMO_STEPS = (
@@ -164,6 +166,7 @@ def run_out(run: JournalRun, steps: list[JournalStep] | None = None) -> dict:
         "status": run.status,
         "title": run.title or "",
         "playbook_key": run.playbook_key,
+        "workforce_mode": bool(getattr(run, "workforce_mode", False)),
         "created_by": run.created_by or "",
         "model_name": run.model_name or "",
         "agent_run_id": run.agent_run_id,
@@ -187,6 +190,7 @@ def create_run(
     status: str = STATUS_PLANNED,
     steps: list[dict] | None = None,
     config: dict | None = None,
+    workforce_mode: bool = False,
 ) -> JournalRun:
     if status not in RUN_STATUSES:
         raise JournalError(f"invalid run status: {status}", status_code=400)
@@ -197,6 +201,7 @@ def create_run(
         status=status,
         title=(title or "")[:300],
         playbook_key=(playbook_key or None),
+        workforce_mode=bool(workforce_mode),
         created_by=created_by or "",
         agent_run_id=agent_run_id,
         model_name=(model_name or "")[:200],
@@ -374,7 +379,11 @@ def approve_run(
         raise JournalError(f"cannot approve from status {run.status}", status_code=400)
 
     gate_ordinals: set[int] = set()
-    if run.playbook_key:
+    if getattr(run, "workforce_mode", False) and not run.playbook_key:
+        from donna_api.workforce import gate_ordinals_for_workforce
+
+        gate_ordinals = gate_ordinals_for_workforce()
+    elif run.playbook_key:
         # Lazy import avoids circular import at module load.
         from donna_api.playbooks import gate_ordinals_for_run
 
@@ -394,6 +403,11 @@ def approve_run(
             step.status = STATUS_APPROVED
     db.flush()
     if execute_stub:
+        # Workforce role stubs only when opted-in and not a playbook catalog run.
+        if getattr(run, "workforce_mode", False) and not run.playbook_key:
+            from donna_api.workforce import execute_workforce_run
+
+            return execute_workforce_run(db, run, config=config)
         if run.playbook_key:
             from donna_api.playbooks import execute_playbook_run
 

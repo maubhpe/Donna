@@ -45,6 +45,7 @@ type JournalRun = {
   status: string;
   title?: string;
   playbook_key?: string | null;
+  workforce_mode?: boolean;
   steps: PlanStep[];
 };
 
@@ -77,6 +78,9 @@ const WORKER_LABELS: Record<string, string> = {
   reviewer: "Review",
   drafter: "Draft",
   researcher: "Research",
+  ingest: "Ingest",
+  playbook: "Playbook",
+  chief_of_staff: "Coordinate",
 };
 
 function stepLabel(s: PlanStep): string {
@@ -139,6 +143,7 @@ async function openCitationPin(pin: CitationPin, setPreview: (v: { label: string
 
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
+const WORKFORCE_KEY = "donna.workforceMode";
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
@@ -208,6 +213,8 @@ export function LegalAssistant({
   const [playbooks, setPlaybooks] = useState<PlaybookRow[]>([]);
   const [playbookKey, setPlaybookKey] = useState("");
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
+  const [workforceMode, setWorkforceMode] = useState(false);
+  const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteTitle, setPromoteTitle] = useState("");
   const [promotePreview, setPromotePreview] = useState("");
@@ -226,9 +233,12 @@ export function LegalAssistant({
     try {
       setShowVaultHint(localStorage.getItem(VAULT_HINT_KEY) !== "1");
       setShowFirstPlaybook(localStorage.getItem(FIRST_PLAYBOOK_KEY) !== "1");
+      // Fail-closed: only explicit "1" enables Workforce (opt-in).
+      setWorkforceMode(localStorage.getItem(WORKFORCE_KEY) === "1");
     } catch {
       setShowVaultHint(true);
       setShowFirstPlaybook(true);
+      setWorkforceMode(false);
     }
   }, []);
 
@@ -281,6 +291,7 @@ export function LegalAssistant({
       setRunId("");
       setJournalRunId("");
       setRunSource("");
+      setRunWorkforce(false);
       setUploadNote("");
       setPinPreview(null);
       setWorkflowId("");
@@ -419,6 +430,7 @@ export function LegalAssistant({
             if (ev.run?.id) setRunId(ev.run.id);
             setRunSource("orchestrate");
             setJournalRunId("");
+            setRunWorkforce(false);
           }
           if (ev.type === "citations" && Array.isArray(ev.citations)) {
             const pins = (ev.citations as CitationPin[]).filter((c) => c && (c.file_id || c.snippet || c.quote));
@@ -470,6 +482,7 @@ export function LegalAssistant({
     setRunId(run.id);
     setRunSource("journal");
     setPlanStatus(run.status || "");
+    setRunWorkforce(Boolean(run.workforce_mode));
     setPlanSteps(
       (run.steps || []).map((s, i) => ({
         id: s.id,
@@ -586,6 +599,18 @@ export function LegalAssistant({
     }
   }
 
+  function toggleWorkforce() {
+    setWorkforceMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(WORKFORCE_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
   async function proposePlan() {
     if (!matterId || pending) return;
     setPending(true);
@@ -595,9 +620,10 @@ export function LegalAssistant({
         method: "POST",
         body: JSON.stringify({
           propose: true,
-          title: "Proposed plan",
+          title: workforceMode ? "Workforce plan" : "Proposed plan",
           conversation_id: convoId || null,
           model_name: model || "",
+          workforce: workforceMode === true,
         }),
       });
       if (res.run) applyJournal(res.run);
@@ -667,6 +693,7 @@ export function LegalAssistant({
           body: JSON.stringify({
             conversation_id: convoId || null,
             model_name: model || "",
+            workforce: workforceMode === true,
           }),
         },
       );
@@ -958,10 +985,17 @@ export function LegalAssistant({
                 {isPlanGate(planStatus)
                   ? planStatus === "awaiting_human"
                     ? "Approval needed"
-                    : "Plan"
-                  : "Run"}
+                    : runWorkforce
+                      ? "Workforce plan"
+                      : "Plan"
+                  : runWorkforce
+                    ? "Workforce run"
+                    : "Run"}
               </strong>
-              <span className="muted chat-plan-status">{planStatus || "planned"}</span>
+              <span className="muted chat-plan-status">
+                {runWorkforce ? "workforce · " : ""}
+                {planStatus || "planned"}
+              </span>
             </div>
             {isRunning(planStatus) ? (
               <p className="chat-progress">
@@ -1161,6 +1195,19 @@ export function LegalAssistant({
               {action.label}
             </button>
           ))}
+          <button
+            className={workforceMode ? "chat-chip chat-chip-on" : "chat-chip"}
+            type="button"
+            aria-pressed={workforceMode}
+            title={
+              workforceMode
+                ? "Workforce on — Propose plan uses specialist roles (opt-in). Click to turn off."
+                : "Workforce off (default single-agent). Click to opt in to multi-specialist mode."
+            }
+            onClick={() => toggleWorkforce()}
+          >
+            Workforce{workforceMode ? ": On" : ""}
+          </button>
           <button
             className="chat-chip"
             type="button"

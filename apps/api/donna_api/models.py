@@ -416,6 +416,7 @@ class JournalRun(Base):
     status: Mapped[str] = mapped_column(String(32), default="planned")
     title: Mapped[str] = mapped_column(String(300), default="")
     playbook_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    workforce_mode: Mapped[bool] = mapped_column(Boolean, default=False)  # cw-6: opt-in multi-specialist
     created_by: Mapped[str] = mapped_column(String(36), default="", index=True)  # user id
     model_name: Mapped[str] = mapped_column(String(200), default="")  # model id/name for audit
     agent_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
