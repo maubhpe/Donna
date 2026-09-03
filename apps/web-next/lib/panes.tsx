@@ -844,7 +844,7 @@ function MatterPane({
   onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
 }) {
   type MatterSurface = "overview" | "docs" | "assistant" | "runs";
-  type RunRow = { id: string; summary?: string; status?: string; kind?: string };
+  type RunRow = { id: string; title?: string; playbook_key?: string | null; status?: string };
   type ConvoMini = { id: string; title?: string; model_name?: string };
 
   const [error, setError] = useState("");
@@ -880,13 +880,11 @@ function MatterPane({
         status?: string;
       };
       files?: VaultFile[];
-      runs?: RunRow[];
       conversations?: ConvoMini[];
     }>(`/matters/${id}`)
       .then((r) => {
         if (c) return;
         setRow(r.matter);
-        setRuns(r.runs || []);
         setConvos(r.conversations || []);
         if (r.files) setFiles(r.files);
         touchRecent(id);
@@ -899,6 +897,22 @@ function MatterPane({
       c = true;
     };
   }, [id, onTitle, refreshKey]);
+
+  useEffect(() => {
+    if (!id) return;
+    let c = false;
+    setRuns([]);
+    api<{ runs: RunRow[] }>(`/matters/${id}/runs`)
+      .then((r) => {
+        if (!c) setRuns(r.runs || []);
+      })
+      .catch(() => {
+        if (!c) setRuns([]);
+      });
+    return () => {
+      c = true;
+    };
+  }, [id, refreshKey]);
 
   useEffect(() => {
     if (!id) return;
@@ -1046,7 +1060,7 @@ function MatterPane({
               {recentRuns.map((r) => (
                 <li key={r.id}>
                   <div className="matter-card">
-                    <span className="matter-card-title">{r.summary?.trim() || r.kind || "Run"}</span>
+                    <span className="matter-card-title">{r.title?.trim() || r.playbook_key || "Run"}</span>
                     <span className="matter-card-meta">{r.status || "—"}</span>
                   </div>
                 </li>
@@ -1184,10 +1198,10 @@ function MatterPane({
               {runs.map((r) => (
                 <li key={r.id}>
                   <div className="matter-card">
-                    <span className="matter-card-title">{r.summary?.trim() || r.kind || "Run"}</span>
+                    <span className="matter-card-title">{r.title?.trim() || r.playbook_key || "Run"}</span>
                     <span className="matter-card-meta">
                       {r.status || "—"}
-                      {r.kind ? ` · ${r.kind}` : ""}
+                      {r.playbook_key ? ` · ${r.playbook_key}` : ""}
                     </span>
                   </div>
                 </li>
