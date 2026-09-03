@@ -383,7 +383,7 @@ export function LegalAssistant({
     setPending(true);
     setError("");
     try {
-      const res = await api<{ run: JournalRun }>(`/runs/${journalRunId}/approve`, {
+      const res = await api<{ run: JournalRun }>(`/journal/runs/${journalRunId}/approve`, {
         method: "POST",
         body: JSON.stringify({ execute: true }),
       });
@@ -400,7 +400,7 @@ export function LegalAssistant({
     setPending(true);
     setError("");
     try {
-      const res = await api<{ run: JournalRun }>(`/runs/${journalRunId}/cancel`, {
+      const res = await api<{ run: JournalRun }>(`/journal/runs/${journalRunId}/cancel`, {
         method: "POST",
         body: JSON.stringify({ reason: "Cancelled from Legal Assistant" }),
       });
