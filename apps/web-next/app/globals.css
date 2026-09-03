@@ -358,6 +358,35 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .matters-pane .field input,
 .stack .field input { text-align: left; }
 
+
+/* Matter workspace (detail pane) */
+.matter-workspace { max-width: 46rem; }
+.matter-workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+.matter-workspace-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1.45rem;
+  font-weight: 400;
+}
+.matter-workspace-meta { margin: 0.25rem 0 0; }
+.matter-workspace-desc { margin: 0.45rem 0 0; max-width: 36rem; }
+.matter-workspace-actions { gap: 0.5rem; flex-wrap: wrap; }
+.matter-workspace-section {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.matter-workspace-files { margin-top: 0.25rem; }
+.matters-hint { margin: 0; font-size: 0.85rem; }
+
 /* Libraries (vault browse) */
 .libraries-pane { max-width: 42rem; }
 .libraries-tabs { gap: 0.5rem; flex-wrap: wrap; }

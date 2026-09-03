@@ -88,7 +88,7 @@ export function RightPane(props: {
   onOpenMatter: OpenMatter;
   onQuery: (q: string) => void;
   onContinueConvo?: (matterId: string, convoId: string) => void;
-  onGo?: (pane: Pane) => void;
+  onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
   onDisplayName?: (name: string) => void;
 }) {
   switch (props.pane) {
@@ -145,7 +145,7 @@ export function RightPane(props: {
         />
       );
     case "matter":
-      return <MatterPane id={props.matterId} onTitle={props.onOpenMatter} />;
+      return <MatterPane id={props.matterId} onTitle={props.onOpenMatter} onGo={props.onGo} />;
     case "admin-providers":
       return <ProvidersPane />;
     case "admin-storage":
@@ -245,6 +245,11 @@ function MattersPane({
       ) : (
         <p className="muted">Search results across your matters (title, client, status).</p>
       )}
+      {!searchOnly ? (
+        <p className="muted matters-hint">
+          Matter cards only — conversation history lives under Assistant History.
+        </p>
+      ) : null}
       <label className="field">
         Search matters
         <input
@@ -258,7 +263,7 @@ function MattersPane({
         <div className="empty-state">
           <p className="empty-title">No matters yet</p>
           <p className="muted">
-            Create a matter to organize client work, vault files, and Legal Assistant chat.
+            Open a matter to keep documents, chats, and reviews for one case in one place.
           </p>
           {!searchOnly ? (
             <button className="btn primary" type="button" onClick={() => setCreating(true)}>
@@ -667,8 +672,8 @@ function LibrariesPane({ matters, admin }: { matters: MatterRow[]; admin: boolea
   return (
     <div className="stack libraries-pane">
       <p className="muted">
-        Browse matter vault files already stored in Donna. Upload stays in Legal Assistant for this
-        cut — general vault upload is held.
+        Browse matter vault files already stored in Donna. Case files belong in a Matter. Upload
+        stays in Legal Assistant for this cut — general vault upload is held.
       </p>
       <div className="row libraries-tabs" role="tablist" aria-label="Library views">
         <button
@@ -901,17 +906,34 @@ function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
   );
 }
 
-function MatterPane({ id, onTitle }: { id: string; onTitle: OpenMatter }) {
+function MatterPane({
+  id,
+  onTitle,
+  onGo,
+}: {
+  id: string;
+  onTitle: OpenMatter;
+  onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
+}) {
   const [error, setError] = useState("");
+  const [fileError, setFileError] = useState("");
   const [row, setRow] = useState<{
     title?: string;
     client_name?: string;
     description?: string;
     status?: string;
   } | null>(null);
+  const [files, setFiles] = useState<VaultFile[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [busyId, setBusyId] = useState("");
+  const [preview, setPreview] = useState<{ filename: string; content: string } | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
   useEffect(() => {
     if (!id) return;
     let c = false;
+    setError("");
+    setRow(null);
     api<{
       matter: {
         id: string;
@@ -934,24 +956,164 @@ function MatterPane({ id, onTitle }: { id: string; onTitle: OpenMatter }) {
       c = true;
     };
   }, [id, onTitle]);
+
+  useEffect(() => {
+    if (!id) return;
+    let c = false;
+    setFilesLoading(true);
+    setFileError("");
+    setPreview(null);
+    api<{ files: VaultFile[] }>(`/matters/${id}/files`)
+      .then((r) => {
+        if (c) return;
+        setFiles(r.files || []);
+      })
+      .catch((err) => {
+        if (c) return;
+        setFileError(err instanceof Error ? err.message : "load files failed");
+        setFiles([]);
+      })
+      .finally(() => {
+        if (!c) setFilesLoading(false);
+      });
+    return () => {
+      c = true;
+    };
+  }, [id, refreshKey]);
+
+  async function onDownload(fileId: string) {
+    setBusyId(fileId);
+    setFileError("");
+    try {
+      const r = await api<{ url: string; filename: string }>(`/files/${fileId}/download`);
+      if (!r.url) throw new Error("download URL missing");
+      window.open(r.url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : "download failed");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function onPreview(fileId: string) {
+    setBusyId(fileId);
+    setFileError("");
+    try {
+      const r = await api<{ filename: string; content: string }>(`/files/${fileId}/content`);
+      setPreview({ filename: r.filename || "Preview", content: r.content || "" });
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : "preview failed");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  function openInLA() {
+    onGo?.("home", { matter: id });
+  }
+
   if (error) return <Err text={error} />;
   if (!row) return <Note>Loading</Note>;
+
   return (
-    <div className="stack">
-      <dl className="kv">
-        <dt>Title</dt>
-        <dd>{row.title || id}</dd>
-        <dt>Client</dt>
-        <dd>{row.client_name?.trim() || "—"}</dd>
-        <dt>Status</dt>
-        <dd>{row.status || "—"}</dd>
-        <dt>Description</dt>
-        <dd>{row.description?.trim() || "—"}</dd>
-      </dl>
-      <p className="muted">
-        Use Legal Assistant from the left rail for chat on this matter. Browse vault files from
-        Libraries (matter vault or firm-wide list).
-      </p>
+    <div className="stack matter-workspace">
+      <header className="matter-workspace-header">
+        <div>
+          <p className="matter-workspace-title">{row.title || id}</p>
+          <p className="muted matter-workspace-meta">
+            {row.client_name?.trim() || "No client"}
+            {row.status ? ` · ${row.status}` : ""}
+          </p>
+          {row.description?.trim() ? (
+            <p className="muted matter-workspace-desc">{row.description.trim()}</p>
+          ) : null}
+        </div>
+        <div className="row matter-workspace-actions">
+          <button className="btn primary" type="button" onClick={openInLA}>
+            Open in Legal Assistant
+          </button>
+          <button
+            className="btn"
+            type="button"
+            disabled={filesLoading}
+            onClick={() => setRefreshKey((n) => n + 1)}
+          >
+            {filesLoading ? "Refreshing…" : "Refresh files"}
+          </button>
+        </div>
+      </header>
+
+      <section className="matter-workspace-files" aria-label="Matter vault files">
+        <div className="row matters-toolbar">
+          <h2 className="matter-workspace-section">Vault files</h2>
+          <p className="muted matters-count">
+            {filesLoading
+              ? "Loading…"
+              : files.length === 0
+                ? "No files yet"
+                : `${files.length} file${files.length === 1 ? "" : "s"}`}
+          </p>
+        </div>
+        <Err text={fileError} />
+        {filesLoading && files.length === 0 ? (
+          <Note>Loading files…</Note>
+        ) : !filesLoading && files.length === 0 ? (
+          <div className="empty-state">
+            <p className="empty-title">No documents in this matter yet</p>
+            <p className="muted">
+              Open a matter to keep documents, chats, and reviews for one case in one place.
+            </p>
+            <button className="btn primary" type="button" onClick={openInLA}>
+              Open in Legal Assistant
+            </button>
+          </div>
+        ) : (
+          <ul className="matter-list file-list">
+            {files.map((f) => (
+              <li key={f.id}>
+                <div className="matter-card file-card">
+                  <span className="matter-card-title">{f.filename}</span>
+                  <span className="matter-card-meta">
+                    {formatBytes(f.byte_size)}
+                    {f.mime ? ` · ${f.mime}` : ""}
+                  </span>
+                  <div className="row file-actions">
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={busyId === f.id}
+                      onClick={() => void onPreview(f.id)}
+                    >
+                      Preview
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={busyId === f.id}
+                      onClick={() => void onDownload(f.id)}
+                    >
+                      Download
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {preview ? (
+          <div className="file-preview">
+            <div className="row matters-toolbar">
+              <p className="empty-title" style={{ fontSize: "1.05rem" }}>
+                {preview.filename}
+              </p>
+              <button className="text-btn" type="button" onClick={() => setPreview(null)}>
+                Close preview
+              </button>
+            </div>
+            <pre className="file-preview-body">{preview.content || "(empty preview)"}</pre>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }

@@ -159,7 +159,7 @@ export function AppShell({ me }: Props) {
           <RailBtn
             icon={<Icon.Folder />}
             label="Matters"
-            on={pane === "matters"}
+            on={pane === "matters" || pane === "matter"}
             onClick={() => go("matters")}
           />
           <RailBtn
