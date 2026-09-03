@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import * as Icon from "./icons";
 import { type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ChatEvent } from "./stream";
 
@@ -19,17 +20,19 @@ type PlanStep = { id: string; worker_type?: string; instruction?: string; status
 
 type WorkflowRow = { id: string; name: string; enabled?: boolean };
 
+const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
+
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
   {
     id: "cite_sources",
-    label: "Cite sources",
+    label: "Cite",
     prompt:
       "Using the cite_sources skill, attach vault quote locators (file and span) to the claims in the current matter context. Stay closed-tool; do not use web_search or fetch_url.",
   },
   {
     id: "search_vault",
-    label: "Search vault",
+    label: "Search libraries",
     prompt:
       "Using the search_vault skill, search this matter's vault for material relevant to the question below and return locators for citation. Stay closed-tool; do not use web_search or fetch_url.\n\nQuestion: ",
   },
@@ -41,11 +44,23 @@ const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
   },
   {
     id: "write_deliverable",
-    label: "Write deliverable",
+    label: "Draft deliverable",
     prompt:
       "Using the write_deliverable skill, draft a matter deliverable into the local output folder from the vault and chat context. Stay closed-tool; do not use web_search, fetch_url, HTTP, Graph, or MCP.",
   },
 ];
+
+function syncMatterQuery(matterId: string, convoId?: string | null) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (matterId) url.searchParams.set("matter", matterId);
+  else url.searchParams.delete("matter");
+  if (convoId) url.searchParams.set("convo", convoId);
+  else url.searchParams.delete("convo");
+  // Home pane stays query-less for pane=.
+  url.searchParams.delete("pane");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+}
 
 export function LegalAssistant({
   resumeConvoId = "",
@@ -56,7 +71,9 @@ export function LegalAssistant({
 } = {}) {
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [matters, setMatters] = useState<MatterRow[]>([]);
   const [matterId, setMatterId] = useState("");
+  const [matterTitle, setMatterTitle] = useState("");
   const [convoId, setConvoId] = useState("");
   const [model, setModel] = useState("unconfigured");
   const [models, setModels] = useState<string[]>(["unconfigured"]);
@@ -70,13 +87,84 @@ export function LegalAssistant({
   const [workflowId, setWorkflowId] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
-  const bottom = useRef<HTMLDivElement>(null);
+  const [showVaultHint, setShowVaultHint] = useState(false);
+  const threadRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages, pending, planSteps]);
+    try {
+      setShowVaultHint(localStorage.getItem(VAULT_HINT_KEY) !== "1");
+    } catch {
+      setShowVaultHint(true);
+    }
+  }, []);
+
+  // Scroll only the conversation thread — never ancestors via scrollIntoView.
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages, pending, planSteps, uploadNote, error]);
+
+  function dismissVaultHint() {
+    setShowVaultHint(false);
+    try {
+      localStorage.setItem(VAULT_HINT_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function resizeDraft() {
+    const el = draftRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const max = 9 * 16; // ~9rem
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+  }
+
+  useEffect(() => {
+    resizeDraft();
+  }, [draft]);
+
+  const loadConversation = useCallback(async (id: string) => {
+    const hist = await api<{ messages: Msg[]; model_name?: string }>(`/conversations/${id}/messages`);
+    setMessages(hist.messages || []);
+    if (hist.model_name) setModel(hist.model_name);
+  }, []);
+
+  const openMatter = useCallback(
+    async (matter: MatterRow, opts?: { keepConvo?: string }) => {
+      setMatterId(matter.id);
+      setMatterTitle(matter.title || "");
+      touchRecent(matter.id);
+      setPlanSteps([]);
+      setPlanStatus("");
+      setRunId("");
+      setUploadNote("");
+      setWorkflowId("");
+      if (opts?.keepConvo) {
+        setConvoId(opts.keepConvo);
+        syncMatterQuery(matter.id, opts.keepConvo);
+        await loadConversation(opts.keepConvo);
+        return;
+      }
+      syncMatterQuery(matter.id);
+      setConvoId("");
+      setMessages([]);
+      const convos = await api<{ conversations: { id: string; model_name?: string }[] }>(
+        `/matters/${matter.id}/conversations`,
+      );
+      const latest = (convos.conversations || []).at(-1);
+      if (latest) {
+        setConvoId(latest.id);
+        if (latest.model_name) setModel(latest.model_name);
+        await loadConversation(latest.id);
+      }
+    },
+    [loadConversation],
+  );
 
   const boot = useCallback(async () => {
     setError("");
@@ -107,56 +195,45 @@ export function LegalAssistant({
     if (cos?.model_name) setModel(cos.model_name);
 
     const listed = await api<{ matters: MatterRow[] }>("/matters");
+    const all = listed.matters || [];
+    setMatters(all);
     let matter =
-      (resumeMatterId && (listed.matters || []).find((m) => m.id === resumeMatterId)) ||
-      (listed.matters || []).find((m) => m.title === "Legal Assistant") ||
-      listed.matters?.[0];
+      (resumeMatterId && all.find((m) => m.id === resumeMatterId)) ||
+      all.find((m) => m.title === "Legal Assistant") ||
+      all[0];
     if (!matter) {
       const created = await api<{ matter: { id: string; title: string } }>("/matters", {
         method: "POST",
         body: JSON.stringify({ title: "Legal Assistant" }),
       });
       matter = { id: created.matter.id, title: created.matter.title };
+      setMatters((prev) => [...prev, matter as MatterRow]);
     }
-    setMatterId(matter.id);
-    touchRecent(matter.id);
 
-    if (resumeConvoId) {
-      setConvoId(resumeConvoId);
-      const hist = await api<{ messages: Msg[]; model_name?: string }>(
-        `/conversations/${resumeConvoId}/messages`,
-      );
-      setMessages(hist.messages || []);
-      if (hist.model_name) setModel(hist.model_name);
+    if (resumeConvoId && resumeMatterId && matter.id === resumeMatterId) {
+      await openMatter(matter, { keepConvo: resumeConvoId });
     } else {
-      const convos = await api<{ conversations: { id: string; model_name?: string }[] }>(
-        `/matters/${matter.id}/conversations`,
-      );
-      const latest = (convos.conversations || []).at(-1);
-      if (latest) {
-        setConvoId(latest.id);
-        if (latest.model_name) setModel(latest.model_name);
-        const hist = await api<{ messages: Msg[]; model_name?: string }>(
-          `/conversations/${latest.id}/messages`,
-        );
-        setMessages(hist.messages || []);
-        if (hist.model_name) setModel(hist.model_name);
-      }
+      await openMatter(matter);
     }
 
-    const wf = await api<{ workflows: WorkflowRow[] }>("/workflows").catch(() => ({ workflows: [] as WorkflowRow[] }));
+    const wf = await api<{ workflows: WorkflowRow[] }>("/workflows").catch(() => ({
+      workflows: [] as WorkflowRow[],
+    }));
     const enabled = (wf.workflows || []).filter((w) => w.enabled !== false);
     setWorkflows(enabled);
 
     setReady(true);
-  }, [resumeConvoId, resumeMatterId]);
+  }, [openMatter, resumeConvoId, resumeMatterId]);
 
   useEffect(() => {
     boot().catch((err) => setError(err instanceof Error ? err.message : "load failed"));
   }, [boot]);
 
   async function send(extra: Record<string, unknown> = {}) {
-    if (!matterId) return;
+    if (!matterId) {
+      setError("Choose a matter before sending");
+      return;
+    }
     const text = typeof extra.text === "string" ? extra.text : draft.trim();
     if (!text && !extra.action) return;
     setError("");
@@ -223,6 +300,13 @@ export function LegalAssistant({
     void send();
   }
 
+  function onDraftKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (ready && !pending && draft.trim() && matterId) void send();
+    }
+  }
+
   function applyQuickAction(action: (typeof QUICK_ACTIONS)[number], sendNow: boolean) {
     if (sendNow && !action.prompt.endsWith("Question: ")) {
       void send({ text: action.prompt });
@@ -235,6 +319,7 @@ export function LegalAssistant({
       el.focus();
       const len = action.prompt.length;
       el.setSelectionRange(len, len);
+      resizeDraft();
     });
   }
 
@@ -244,15 +329,40 @@ export function LegalAssistant({
     if (!wf) return;
     const prompt = `Run the local workflow "${wf.name}" on this matter using only enabled closed-tool skills already available in Donna. Do not use web_search, fetch_url, HTTP, Graph, or MCP. Summarize each step and wait for approval if a plan is required.`;
     setDraft(prompt);
-    requestAnimationFrame(() => draftRef.current?.focus());
+    requestAnimationFrame(() => {
+      draftRef.current?.focus();
+      resizeDraft();
+    });
+  }
+
+  async function onMatterChange(nextId: string) {
+    if (!nextId) {
+      setMatterId("");
+      setMatterTitle("");
+      setConvoId("");
+      setMessages([]);
+      syncMatterQuery("");
+      return;
+    }
+    const matter = matters.find((m) => m.id === nextId);
+    if (!matter) return;
+    setReady(false);
+    try {
+      await openMatter(matter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to switch matter");
+    } finally {
+      setReady(true);
+    }
   }
 
   async function onUploadSelected(fileList: FileList | null) {
     if (!fileList?.length) return;
     if (!matterId) {
-      setError("Matter is not ready for upload");
+      setError("Choose a matter before uploading — uploads go into that matter’s vault.");
       return;
     }
+    dismissVaultHint();
     setUploading(true);
     setUploadNote("");
     setError("");
@@ -269,8 +379,8 @@ export function LegalAssistant({
       }
       setUploadNote(
         names.length === 1
-          ? `Uploaded ${names[0]} into this matter vault.`
-          : `Uploaded ${names.length} files into this matter vault.`,
+          ? `Uploaded ${names[0]} into ${matterTitle || "this matter"} vault.`
+          : `Uploaded ${names.length} files into ${matterTitle || "this matter"} vault.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
@@ -282,29 +392,55 @@ export function LegalAssistant({
 
   const empty = messages.length === 0;
   const canCompose = ready && !pending;
+  const canUpload = canCompose && !uploading && Boolean(matterId);
+  const chipLabel = matterTitle || "Choose a matter";
+  const placeholder = !ready
+    ? "Loading"
+    : matterId
+      ? `Ask about ${matterTitle || "this matter"}…`
+      : "Choose a matter to start…";
 
   return (
     <div className="chat">
-      <div className="chat-thread">
+      <div className="chat-matter-bar">
+        <div className="chat-matter-chip">
+          <label htmlFor="la-matter-vault">Matter Vault</label>
+          <select
+            id="la-matter-vault"
+            value={matterId}
+            disabled={!ready}
+            aria-label="Matter vault target"
+            onChange={(e) => void onMatterChange(e.target.value)}
+          >
+            {!matterId ? <option value="">Choose a matter</option> : null}
+            {matters.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.title || "Untitled matter"}
+              </option>
+            ))}
+          </select>
+        </div>
+        {showVaultHint ? (
+          <p className="muted chat-matter-hint">
+            Files you upload land in this matter’s vault.{" "}
+            <button className="text-btn" type="button" onClick={dismissVaultHint}>
+              Got it
+            </button>
+          </p>
+        ) : (
+          <p className="muted chat-matter-hint" aria-live="polite">
+            Uploads → {chipLabel}
+          </p>
+        )}
+      </div>
+
+      <div className="chat-thread" ref={threadRef}>
         {empty ? (
           <div className="chat-empty">
             <p className="chat-prompt">What&apos;s the Matter?</p>
             <p className="chat-empty-hint muted">
               Compose a question, attach files to this matter, or start from a local skill or workflow.
             </p>
-            <div className="chat-quick" role="group" aria-label="Quick actions">
-              {QUICK_ACTIONS.map((action) => (
-                <button
-                  key={action.id}
-                  className="chat-chip"
-                  type="button"
-                  disabled={!canCompose}
-                  onClick={() => applyQuickAction(action, action.id !== "search_vault")}
-                >
-                  {action.label}
-                </button>
-              ))}
-            </div>
           </div>
         ) : null}
         {messages.map((m) => (
@@ -324,10 +460,20 @@ export function LegalAssistant({
             </ol>
             {runId && planStatus && planStatus !== "rejected" && planStatus !== "completed" ? (
               <div className="row">
-                <button className="btn primary" type="button" disabled={pending} onClick={() => void send({ action: "approve", run_id: runId, text: "approve" })}>
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void send({ action: "approve", run_id: runId, text: "approve" })}
+                >
                   Approve
                 </button>
-                <button className="btn" type="button" disabled={pending} onClick={() => void send({ action: "reject", run_id: runId, text: "reject" })}>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void send({ action: "reject", run_id: runId, text: "reject" })}
+                >
                   Reject
                 </button>
               </div>
@@ -340,79 +486,102 @@ export function LegalAssistant({
             {error}
           </p>
         ) : null}
-        <div ref={bottom} />
       </div>
+
       <form className="chat-composer" onSubmit={onSubmit}>
-        {!empty ? (
-          <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
-            {QUICK_ACTIONS.map((action) => (
-              <button
-                key={action.id}
-                className="chat-chip"
-                type="button"
-                disabled={!canCompose}
-                onClick={() => applyQuickAction(action, false)}
-              >
-                {action.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <div className="chat-tools">
-          <label className="field model-field">
-            Model
-            <select value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
-              {models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field workflow-field">
-            Workflow
+        <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
+          {QUICK_ACTIONS.map((action) => (
+            <button
+              key={action.id}
+              className="chat-chip"
+              type="button"
+              disabled={!canCompose || !matterId}
+              onClick={() => applyQuickAction(action, empty && action.id !== "search_vault")}
+            >
+              {action.label}
+            </button>
+          ))}
+          {workflows.length ? (
             <select
               value={workflowId}
+              aria-label="Workflow"
+              disabled={!canCompose || !matterId}
               onChange={(e) => onPickWorkflow(e.target.value)}
-              disabled={!canCompose || workflows.length === 0}
             >
-              <option value="">{workflows.length ? "Seed a workflow…" : "No workflows"}</option>
+              <option value="">Workflow…</option>
               {workflows.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
                 </option>
               ))}
             </select>
-          </label>
+          ) : null}
         </div>
-        <textarea
-          ref={draftRef}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          rows={3}
-          disabled={!ready || pending}
-          placeholder={ready ? "Ask about this matter…" : "Loading"}
-        />
-        <div className="chat-actions">
-          <input
-            ref={fileInput}
-            type="file"
-            className="sr-only"
-            multiple
-            disabled={!canCompose || uploading}
-            onChange={(e) => void onUploadSelected(e.target.files)}
+
+        <div className="chat-composer-box">
+          <textarea
+            ref={draftRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onDraftKeyDown}
+            rows={1}
+            disabled={!ready || pending}
+            placeholder={placeholder}
+            aria-label="Message"
           />
-          <button
-            className="btn"
-            type="button"
-            disabled={!canCompose || uploading}
-            onClick={() => fileInput.current?.click()}
-          >
-            {uploading ? "Uploading…" : "Upload"}
-          </button>
-          <button className="btn primary" type="submit" disabled={!ready || pending || !draft.trim()}>
-            Send
-          </button>
+          <div className="chat-composer-toolbar">
+            <input
+              ref={fileInput}
+              type="file"
+              className="sr-only"
+              multiple
+              disabled={!canUpload}
+              onChange={(e) => void onUploadSelected(e.target.files)}
+            />
+            <button
+              className="chat-icon-btn"
+              type="button"
+              aria-label={uploading ? "Uploading" : "Upload to matter vault"}
+              title={matterId ? "Upload to matter vault" : "Choose a matter to upload"}
+              disabled={!canUpload}
+              onClick={() => {
+                if (!matterId) {
+                  setError("Choose a matter before uploading — uploads go into that matter’s vault.");
+                  return;
+                }
+                fileInput.current?.click();
+              }}
+            >
+              <Icon.Plus />
+            </button>
+
+            <div className="chat-composer-model">
+              <span className="sr-only">Model</span>
+              <select
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                disabled={!models.length}
+                aria-label="Model"
+              >
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <span className="chat-composer-toolbar-spacer" aria-hidden />
+
+            <button
+              className="chat-icon-btn send"
+              type="submit"
+              aria-label="Send"
+              disabled={!ready || pending || !draft.trim() || !matterId}
+            >
+              <Icon.ArrowUp />
+            </button>
+          </div>
         </div>
       </form>
     </div>
