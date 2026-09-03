@@ -131,3 +131,19 @@ export function Pencil(p: P) {
     </svg>
   );
 }
+
+export function ArrowUp(p: P) {
+  return (
+    <svg {...s} className={p.className} aria-hidden>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  );
+}
+export function Mic(p: P) {
+  return (
+    <svg {...s} className={p.className} aria-hidden>
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" />
+    </svg>
+  );
+}
