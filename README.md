@@ -6,7 +6,7 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 
 | Area | Role |
 |------|------|
-| **Legal Assistant** | Chat with propose-plan → approve & run (or cancel), a visible run journal for steps, citations, and matter-scoped uploads |
+| **Legal Assistant** | Chat with propose-plan → approve & run (or cancel), playbooks (e.g. NDA), a visible run journal for steps, citations, and matter-scoped uploads |
 | **Matters** | Case workspaces — documents, chats, and reviews for one matter in one place |
 | **Libraries** | Shared firm knowledge (legislation, forms, precedents) — not case files |
 | **Workflows** | Saved multi-step work you can run on a matter |
@@ -50,7 +50,7 @@ After install, open the Next.js UI (see `apps/web-next/README.md` for local Node
 
 | Surface | What it’s for |
 |---------|----------------|
-| **Legal Assistant** | Compose and chat; **Propose plan**, then **Approve & run** or **Cancel**; watch step progress in the run journal; upload into the active matter vault; pick a workflow; quick actions (Cite · Search libraries · Read matter files · Draft deliverable). |
+| **Legal Assistant** | Compose and chat; **Propose plan** or start a **playbook** (NDA chip · Playbooks… · `/nda` / `/playbook`); **Approve & run** or **Cancel**; mid-run gates for sensitive steps; watch job-title progress in the run journal; upload into the active matter vault; pick a workflow; quick actions (Cite · Search libraries · Read matter files · Draft deliverable). |
 | **Matters** | Browse, create, and open **cases**. Each matter has its own vault. Search from the rail magnifying glass. |
 | **Libraries** | Shared **firm knowledge** you can reuse. Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. |

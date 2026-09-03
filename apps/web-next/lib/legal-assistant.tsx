@@ -50,6 +50,13 @@ type JournalRun = {
 
 type WorkflowRow = { id: string; name: string; enabled?: boolean };
 
+type PlaybookRow = {
+  key: string;
+  name: string;
+  description?: string;
+  steps?: { label: string; detail?: string; gate?: boolean; task_class?: string }[];
+};
+
 const WORKER_LABELS: Record<string, string> = {
   retriever: "Retrieve sources",
   reviewer: "Review",
@@ -116,6 +123,7 @@ async function openCitationPin(pin: CitationPin, setPreview: (v: { label: string
 }
 
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
+const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
@@ -182,6 +190,9 @@ export function LegalAssistant({
   const [runSource, setRunSource] = useState<"journal" | "orchestrate" | "">("");
   const [workflows, setWorkflows] = useState<WorkflowRow[]>([]);
   const [workflowId, setWorkflowId] = useState("");
+  const [playbooks, setPlaybooks] = useState<PlaybookRow[]>([]);
+  const [playbookKey, setPlaybookKey] = useState("");
+  const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
   const [pinPreview, setPinPreview] = useState<{ label: string; text: string } | null>(null);
@@ -193,8 +204,10 @@ export function LegalAssistant({
   useEffect(() => {
     try {
       setShowVaultHint(localStorage.getItem(VAULT_HINT_KEY) !== "1");
+      setShowFirstPlaybook(localStorage.getItem(FIRST_PLAYBOOK_KEY) !== "1");
     } catch {
       setShowVaultHint(true);
+      setShowFirstPlaybook(true);
     }
   }, []);
 
@@ -250,6 +263,7 @@ export function LegalAssistant({
       setUploadNote("");
       setPinPreview(null);
       setWorkflowId("");
+      setPlaybookKey("");
       if (opts?.keepConvo) {
         setConvoId(opts.keepConvo);
         syncMatterQuery(matter.id, opts.keepConvo);
@@ -327,6 +341,11 @@ export function LegalAssistant({
     }));
     const enabled = (wf.workflows || []).filter((w) => w.enabled !== false);
     setWorkflows(enabled);
+
+    const pb = await api<{ playbooks: PlaybookRow[] }>("/playbooks").catch(() => ({
+      playbooks: [] as PlaybookRow[],
+    }));
+    setPlaybooks(pb.playbooks || []);
 
     setReady(true);
   }, [openMatter, resumeConvoId, resumeMatterId]);
@@ -466,7 +485,10 @@ export function LegalAssistant({
         method: "POST",
         body: JSON.stringify({ execute: true }),
       });
-      if (res.run) applyJournal(res.run);
+      if (res.run) {
+        applyJournal(res.run);
+        if (res.run.status === "completed" && res.run.playbook_key) markFirstPlaybookDone();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approve failed");
     } finally {
@@ -491,15 +513,90 @@ export function LegalAssistant({
     }
   }
 
+  function markFirstPlaybookDone() {
+    setShowFirstPlaybook(false);
+    try {
+      localStorage.setItem(FIRST_PLAYBOOK_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function startPlaybook(key: string) {
+    if (!matterId || pending || !key) return;
+    setPending(true);
+    setError("");
+    setPlaybookKey(key);
+    try {
+      const res = await api<{ run: JournalRun; playbook?: PlaybookRow }>(
+        `/matters/${matterId}/playbooks/${encodeURIComponent(key)}/run`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            conversation_id: convoId || null,
+            model_name: model || "",
+          }),
+        },
+      );
+      if (res.run) applyJournal(res.run);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Start playbook failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function onPickPlaybook(key: string) {
+    setPlaybookKey(key);
+    if (!key) return;
+    void startPlaybook(key);
+  }
+
+  async function handleComposerIntent(raw: string): Promise<boolean> {
+    const text = raw.trim();
+    if (!text.startsWith("/")) return false;
+    if (!matterId) {
+      setError("Choose a matter before starting a playbook");
+      return true;
+    }
+    try {
+      const res = await api<{ playbook: PlaybookRow | null }>("/playbooks/resolve", {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      });
+      if (!res.playbook?.key) {
+        setError("No playbook matched that command. Try /nda or /playbook nda.");
+        return true;
+      }
+      setDraft("");
+      await startPlaybook(res.playbook.key);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Playbook command failed");
+      return true;
+    }
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    const text = draft.trim();
+    if (text.startsWith("/")) {
+      void handleComposerIntent(text);
+      return;
+    }
     void send();
   }
 
   function onDraftKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (ready && !pending && draft.trim() && matterId) void send();
+      const text = draft.trim();
+      if (!ready || pending || !text) return;
+      if (text.startsWith("/")) {
+        void handleComposerIntent(text);
+        return;
+      }
+      if (matterId) void send();
     }
   }
 
@@ -649,8 +746,41 @@ export function LegalAssistant({
           <div className="chat-empty">
             <p className="chat-prompt">What&apos;s the Matter?</p>
             <p className="chat-empty-hint muted">
-              Compose a question, attach files to this matter, or start from a local skill or workflow.
+              Compose a question, attach files to this matter, or start a playbook (/nda · /playbook).
             </p>
+            {showFirstPlaybook ? (
+              <div className="chat-plan" style={{ marginTop: "1rem", textAlign: "left" }}>
+                {!matterId ? (
+                  <p className="muted">Choose a matter first to run a playbook.</p>
+                ) : playbooks.length ? (
+                  <>
+                    <div className="chat-plan-head">
+                      <strong>Run your first playbook</strong>
+                      <button className="text-btn" type="button" onClick={markFirstPlaybookDone}>
+                        Dismiss
+                      </button>
+                    </div>
+                    <p className="muted chat-step-detail">
+                      Example: Run the NDA playbook on this matter
+                    </p>
+                    <div className="row chat-plan-actions">
+                      <button
+                        className="btn primary"
+                        type="button"
+                        disabled={pending}
+                        onClick={() => void startPlaybook(playbooks.find((p) => p.key === "nda")?.key || playbooks[0].key)}
+                      >
+                        Run {playbooks.find((p) => p.key === "nda")?.name || playbooks[0].name}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted">
+                    No playbooks are installed yet. Ask an admin to add YAML under config/playbooks.
+                  </p>
+                )}
+              </div>
+            ) : null}
           </div>
         ) : null}
         {messages.map((m) => (
@@ -692,7 +822,13 @@ export function LegalAssistant({
         {planSteps.length ? (
           <div className="chat-plan" aria-live="polite">
             <div className="chat-plan-head">
-              <strong>{isPlanGate(planStatus) ? "Plan" : "Run"}</strong>
+              <strong>
+                {isPlanGate(planStatus)
+                  ? planStatus === "awaiting_human"
+                    ? "Approval needed"
+                    : "Plan"
+                  : "Run"}
+              </strong>
               <span className="muted chat-plan-status">{planStatus || "planned"}</span>
             </div>
             {isRunning(planStatus) ? (
@@ -795,6 +931,32 @@ export function LegalAssistant({
           >
             Propose plan
           </button>
+          {playbooks.some((p) => p.key === "nda") ? (
+            <button
+              className="chat-chip"
+              type="button"
+              disabled={!canCompose || !matterId || pending}
+              onClick={() => void startPlaybook("nda")}
+              title="Start the NDA playbook on this matter"
+            >
+              NDA
+            </button>
+          ) : null}
+          {playbooks.length ? (
+            <select
+              value={playbookKey}
+              aria-label="Playbooks"
+              disabled={!canCompose || !matterId || pending}
+              onChange={(e) => onPickPlaybook(e.target.value)}
+            >
+              <option value="">Playbooks…</option>
+              {playbooks.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           {workflows.length ? (
             <select
               value={workflowId}

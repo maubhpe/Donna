@@ -172,13 +172,14 @@ def approve_journal_run(
     body: ApproveIn | None = None,
     db: Session = Depends(get_db),
     actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
 ) -> dict:
     run = _require_run(db, actor, run_id)
     matter = _get_matter(db, actor, run.matter_id)
     _require_edit(db, actor, matter)
     body = body or ApproveIn()
     try:
-        run = approve_run(db, run, execute_stub=bool(body.execute))
+        run = approve_run(db, run, execute_stub=bool(body.execute), config=config)
     except JournalError as exc:
         _raise(exc)
     audit(db, actor.id, actor.org_id, "journal.approve", "journal_run", run.id)

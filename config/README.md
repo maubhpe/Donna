@@ -8,3 +8,5 @@ runtime directory `../donna-run/config/` (override with `DONNA_RUN` or
 overwrite an existing file.
 
 Do not commit real secrets into this repository.
+
+Playbook YAML starters live in `playbooks/` (see that folder’s README).
