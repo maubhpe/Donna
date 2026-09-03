@@ -86,6 +86,7 @@ vector:
 
 inference:
   # embed_model is used only with a non-empty allowlisted base_url. No public embed API.
+  # Empty base_url: no public OpenAI default / no phone-home (fail-closed).
   base_url: ""
   api_key: ""
   chat_model: ""
@@ -93,6 +94,18 @@ inference:
   timeout_s: 120
   verify_tls: true
   telemetry: false
+  # LiteLLM-class task-class routes (cw-3). All share inference.base_url unless a
+  # route sets its own allowlisted base_url. Values may be a model id string or
+  # {model, base_url, api_key}. Empty model falls back to chat_model / embed_model.
+  routes:
+    chat: ""
+    plan: ""
+    embed: ""
+    extract: ""
+    draft: ""
+    review: ""
+    research: ""
+    coordinate: ""
 
 auth:
   session_secret: ""
@@ -113,6 +126,7 @@ egress:
     - "127.0.0.1"
     - "::1"
     - "localhost"
+    - "host.docker.internal"
     - "10.0.0.0/8"
     - "172.16.0.0/12"
     - "192.168.0.0/16"

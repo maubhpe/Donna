@@ -7,7 +7,9 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from donna_shared.egress import EgressDenied, assert_allowed
+from donna_shared.egress import EgressDenied
+from donna_shared.gateway import assert_gateway_endpoint
+from donna_shared.inference import InferenceNotConfigured
 
 WORKER_TYPES = ("retriever", "reviewer", "drafter", "researcher")
 
@@ -17,11 +19,17 @@ class WorkerDenied(RuntimeError):
 
 
 def assert_worker_endpoints(config: dict, primary_url: str = "", fallback_url: str = "") -> None:
-    """Primary and fallback both pass assert_allowed. Fallback cannot skip allow_public_endpoints."""
+    """Primary and fallback both pass assert_allowed post-rewrite. Fail-closed if empty when set."""
     if (primary_url or "").strip():
-        assert_allowed(primary_url, config)
+        try:
+            assert_gateway_endpoint(primary_url, config)
+        except InferenceNotConfigured as exc:
+            raise EgressDenied(str(exc)) from exc
     if (fallback_url or "").strip():
-        assert_allowed(fallback_url, config)
+        try:
+            assert_gateway_endpoint(fallback_url, config)
+        except InferenceNotConfigured as exc:
+            raise EgressDenied(str(exc)) from exc
 
 
 def agent_endpoints(db: Session, config: dict, agent: Any) -> tuple[str, str]:

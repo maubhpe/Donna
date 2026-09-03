@@ -15,7 +15,7 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 | **Word add-in** | Local Office.js task pane (no M365 cloud) |
 | **Deploy** | Docker Compose, native installers, Helm/PCAI recipes |
 
-Under the hood: API + worker + Next.js UI, local object storage, local vector store, fail-closed outbound allowlist, API on loopback by default (`127.0.0.1`).
+Under the hood: API + worker + Next.js UI, local object storage, local vector store, LiteLLM-class task-class model routing (configured base URL only), fail-closed outbound allowlist, API on loopback by default (`127.0.0.1`).
 
 ## Install with Docker (default)
 

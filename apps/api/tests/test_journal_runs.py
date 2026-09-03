@@ -129,3 +129,32 @@ def test_no_secrets_in_run_out(db: Session) -> None:
     blob = str(payload).lower()
     for bad in ("password", "api_key", "secret", "token", "authorization"):
         assert bad not in blob
+
+
+def test_journal_step_model_route_tags(db: Session) -> None:
+    cfg = {
+        "inference": {
+            "base_url": "",
+            "chat_model": "audit-model",
+            "routes": {"draft": "draft-model", "research": "research-model"},
+        },
+        "egress": {"allow_public_endpoints": False, "allowlist": ["localhost"], "network_mode": "private"},
+    }
+    run = propose_demo_run(
+        db,
+        matter_id="matter-1",
+        org_id="org-1",
+        created_by="user-1",
+        model_name="audit-model",
+        config=cfg,
+    )
+    db.commit()
+    out = run_out(run)
+    routes = {s["label"]: s for s in out["steps"]}
+    assert routes["Research"]["route_id"] == "research"
+    assert routes["Research"]["model_id"] == "research-model"
+    assert routes["Draft"]["route_id"] == "draft"
+    assert routes["Draft"]["model_id"] == "draft-model"
+    assert routes["Review"]["route_id"] == "review"
+    assert routes["Review"]["model_id"] == "audit-model"  # falls back to chat_model / run model
+    assert "api_key" not in str(out).lower()

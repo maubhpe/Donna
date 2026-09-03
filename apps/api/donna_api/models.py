@@ -437,6 +437,8 @@ class JournalStep(Base):
     label: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(32), default="planned")
     detail: Mapped[str] = mapped_column(Text, default="")  # outcome notes only; no raw prompts
+    model_id: Mapped[str] = mapped_column(String(200), default="")  # cw-3: gateway model id (audit)
+    route_id: Mapped[str] = mapped_column(String(64), default="")  # cw-3: task-class route id (audit)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     run: Mapped[JournalRun] = relationship(back_populates="steps")

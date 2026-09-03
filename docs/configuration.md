@@ -15,7 +15,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 | `redis` | Host, ports, db, password, optional `dsn` (in-cluster ARQ queue; never a public Redis) |
 | `s3` | MinIO/S3 endpoint parts, bucket, keys, path-style, TLS |
 | `vector` | Qdrant only. host/endpoint/collection. Empty URL skips vector (FTS-only). |
-| `inference` | OpenAI-compatible `base_url` (empty by default), models, telemetry off |
+| `inference` | OpenAI-compatible `base_url` (empty by default), models, telemetry off, optional `routes` (cw-3 task-class) |
 | `auth` | Session/CSRF secrets, cookie flags, OIDC hook fields |
 | `egress` | `network_mode: private`, `allow_public_endpoints: false`, fail-closed `allowlist` |
 | `pcai` | Namespace, image tag, Istio host/gateway, Kyverno vendor-service label, MLIS / KB / object storage URLs |
@@ -23,6 +23,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 ## Private defaults
 
 - `inference.base_url` starts empty. There is no public OpenAI URL in the example or in code.
+- `inference.routes` (optional) maps task classes (`chat`, `plan`, `embed`, `draft`, …) to a model id or `{model, base_url, api_key}`. All destinations still pass fail-closed egress after loopback rewrite.
 - Installers do not auto-pull Ollama weights.
 - `egress.allow_public_endpoints` is false and `egress.network_mode` is `private`.
 - Private mode is an **allowlist that fails closed**. A destination that is not on `egress.allowlist` is denied. This is not a public-host denylist.
