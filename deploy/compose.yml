@@ -80,11 +80,15 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
+      args:
+        DONNA_API_ORIGIN: ${DONNA_API_ORIGIN:-http://api:8080}
     ports:
       - "${APP__BIND:-127.0.0.1}:${APP__WEB_PORT:-3000}:${APP__WEB_PORT:-3000}"
     environment:
       <<: *app-env
       PORT: ${APP__WEB_PORT:-3000}
+      DONNA_API_ORIGIN: ${DONNA_API_ORIGIN:-http://api:8080}
+      NEXT_TELEMETRY_DISABLED: "1"
     volumes:
       - ${DONNA_CONFIG_FILE:-../../donna-run/config/donna.yaml}:/etc/donna/donna.yaml:ro
     depends_on:

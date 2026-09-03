@@ -2,7 +2,7 @@
   "name": "donna-web-next",
   "version": "0.2.0",
   "private": true,
-  "description": "Donna v0.2 App Router. Python donna_web remains the live UI until cutover.",
+  "description": "Donna App Router UI. Compose builds and serves this image on port 3000; optional local Node uses 3001.",
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3001",
     "build": "next build",

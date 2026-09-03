@@ -44,7 +44,9 @@ Provide Postgres, Redis, local object storage, and Qdrant yourself (or point at 
 
 ## Using Donna
 
-After install, open the web app and sign in with the account created at install time. (Local Node startup for developers: see `apps/web-next/README.md`.)
+After install, open **http://127.0.0.1:3000** (or your configured `app.bind` / `app.web_port`) and sign in with the account created at install time. Compose builds and serves the UI — you do not need a separate Node process.
+
+Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `apps/web-next/README.md`.
 
 **Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins also see Administration (Model Providers, Storage, Knowledge, Users/Groups, Command Center). Agents and Skills live under the profile / Settings menu.
 
