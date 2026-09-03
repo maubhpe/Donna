@@ -302,7 +302,9 @@ export function LegalAssistant({
             if (ev.run_id) setRunId(ev.run_id);
           }
           if (ev.type === "plan") {
-            setPlanSteps(ev.steps || []);
+            const nested = (ev as ChatEvent & { plan?: { steps?: PlanStep[] } }).plan?.steps;
+            const steps = (ev.steps && ev.steps.length ? ev.steps : nested) || [];
+            setPlanSteps(steps);
             setPlanStatus(ev.run?.status || ev.status || "");
             if (ev.run?.id) setRunId(ev.run.id);
             setRunSource("orchestrate");
@@ -368,6 +370,7 @@ export function LegalAssistant({
           propose: true,
           title: "Proposed plan",
           conversation_id: convoId || null,
+          model_name: model || "",
         }),
       });
       if (res.run) applyJournal(res.run);
