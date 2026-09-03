@@ -94,12 +94,19 @@ def get_collection_by_key(db: Session, org_id: str, key: str) -> LibraryCollecti
 
 
 def can_approve_promote(actor_roles: list[str], actor_id: str, matter: Matter) -> bool:
-    """T3 gate: app_admin (Security Admin) or matter owner. Fail-closed otherwise."""
+    """Human gate: app_admin, matter owner, or lawyer+ with matter access (caller checked view).
+
+    Partner theatre removed — anyone who can view the matter (User/Group) and is lawyer+
+    may Approve/Reject. Fail-closed for roles below lawyer.
+    """
     from donna_api.security import has_at_least
 
     if has_at_least(actor_roles, "app_admin"):
         return True
-    return bool(matter.owner_id and matter.owner_id == actor_id)
+    if matter.owner_id and matter.owner_id == actor_id:
+        return True
+    # Matter visibility is enforced by the router (_get_matter / User+Group shares).
+    return bool(has_at_least(actor_roles, "lawyer"))
 
 
 def _resolve_source_preview(
@@ -199,7 +206,7 @@ def approve_promote(
         )
     if not can_approve_promote(actor_roles, actor_id, matter):
         raise PromoteError(
-            "only app_admin or matter owner can approve promote", status_code=403
+            "matter access required to approve promote", status_code=403
         )
     coll = get_collection_by_key(db, proposal.org_id, proposal.collection_key)
     if coll is None:
@@ -249,7 +256,7 @@ def reject_promote(
         )
     if not can_approve_promote(actor_roles, actor_id, matter):
         raise PromoteError(
-            "only app_admin or matter owner can reject promote", status_code=403
+            "matter access required to reject promote", status_code=403
         )
     now = datetime.now(timezone.utc)
     proposal.status = STATUS_REJECTED

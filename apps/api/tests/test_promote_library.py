@@ -108,25 +108,15 @@ def test_approve_lands_without_rag_index(db: Session) -> None:
         scrub_preview="Standard engagement letter paragraph.",
     )
     db.commit()
-    # Lawyer who is not owner cannot approve
-    assert can_approve_promote(["lawyer"], "lawyer-1", matter) is False
-    with pytest.raises(PromoteError) as exc:
-        approve_promote(
-            db,
-            prop,
-            matter=matter,
-            actor_id="lawyer-1",
-            actor_roles=["lawyer"],
-        )
-    assert exc.value.status_code == 403
-    assert list_library_items(db, org_id="org-1") == []
+    # Lawyer with matter access can approve (no partner theatre)
+    assert can_approve_promote(["lawyer"], "lawyer-1", matter) is True
+    assert can_approve_promote(["reviewer"], "lawyer-1", matter) is False
 
-    # Matter owner can approve
     prop = approve_promote(
         db,
         prop,
         matter=matter,
-        actor_id="owner-1",
+        actor_id="lawyer-1",
         actor_roles=["lawyer"],
     )
     db.commit()
