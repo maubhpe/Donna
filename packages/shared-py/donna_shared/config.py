@@ -143,6 +143,29 @@ def _validate(cfg: dict[str, Any]) -> None:
     inference = cfg.get("inference") or {}
     base = str(inference.get("base_url") or "").strip()
     inference["base_url"] = base
+    # LiteLLM-class task routes (cw-3). Missing routes → empty map (fail closed at resolve).
+    routes = inference.get("routes")
+    if routes is None:
+        inference["routes"] = {}
+    elif not isinstance(routes, dict):
+        raise ConfigError("inference.routes must be a mapping of task_class → model or {model, base_url}")
+    else:
+        cleaned = {}
+        for key, val in routes.items():
+            k = str(key or "").strip().lower()
+            if not k:
+                continue
+            if isinstance(val, str):
+                cleaned[k] = val.strip()
+            elif isinstance(val, dict):
+                cleaned[k] = {
+                    "model": str(val.get("model") or "").strip(),
+                    "base_url": str(val.get("base_url") or "").strip(),
+                    "api_key": str(val.get("api_key") or "").strip(),
+                }
+            else:
+                raise ConfigError(f"inference.routes.{k} must be a string model id or a mapping")
+        inference["routes"] = cleaned
     egress = cfg.get("egress") or {}
     if "allowlist" not in egress or not isinstance(egress.get("allowlist"), list):
         raise ConfigError("egress.allowlist must be a list (fail-closed)")

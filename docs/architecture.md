@@ -18,9 +18,9 @@ Donna is a local-first Harvey.AI-like legal work platform. The model is replacea
 | --- | --- |
 | Control plane | API owns policy. UI never talks to models, S3, or the vector DB. |
 | Data plane | Object store holds blobs. Vector DB holds embeddings. Postgres holds metadata. |
-| Inference | Operator-configured private endpoint. Empty by default. |
+| Inference | Operator-configured private endpoint via LiteLLM-class task-class routes. Empty by default (no public OpenAI / no phone-home). |
 | Sandbox (P1+) | Matter snapshot, documents read-only, outputs writable, network off. |
-| Egress | Fail-closed allowlist on every outbound call, including OpenAI SDK and per-agent fallback. |
+| Egress | Fail-closed allowlist on every outbound call, including OpenAI SDK, gateway routes, and per-agent fallback (assert after loopback rewrite). |
 
 ## Processes
 

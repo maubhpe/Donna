@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
-from donna_api.deps import Actor, get_actor
+from donna_api.deps import Actor, get_actor, settings_dep
 from donna_api.journal import (
     JournalError,
     approve_run,
@@ -35,6 +35,9 @@ class StepIn(BaseModel):
     detail: str = ""
     order: int | None = None
     status: str = "planned"
+    task_class: str = ""
+    model_id: str = ""
+    route_id: str = ""
 
 
 class CreateRunIn(BaseModel):
@@ -58,6 +61,8 @@ class StepPatchIn(BaseModel):
     status: str | None = None
     detail: str | None = None
     label: str | None = None
+    model_id: str | None = None
+    route_id: str | None = None
 
 
 def _raise(exc: JournalError) -> None:
@@ -87,6 +92,7 @@ def create_matter_run(
     body: CreateRunIn,
     db: Session = Depends(get_db),
     actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
 ) -> dict:
     matter = _get_matter(db, actor, matter_id)
     _require_edit(db, actor, matter)
@@ -100,9 +106,9 @@ def create_matter_run(
                 conversation_id=body.conversation_id,
                 title=body.title or "Proposed plan",
                 playbook_key=body.playbook_key,
+                model_name=body.model_name,
+                config=config,
             )
-            if body.model_name:
-                run.model_name = body.model_name[:200]
             action = "journal.propose"
         else:
             if not body.steps:
@@ -116,12 +122,16 @@ def create_matter_run(
                 playbook_key=body.playbook_key,
                 conversation_id=body.conversation_id,
                 model_name=body.model_name,
+                config=config,
                 steps=[
                     {
                         "label": s.label,
                         "detail": s.detail,
                         "order": s.order if s.order is not None else i,
                         "status": s.status,
+                        "task_class": s.task_class,
+                        "model_id": s.model_id,
+                        "route_id": s.route_id,
                     }
                     for i, s in enumerate(body.steps)
                 ],
@@ -233,7 +243,13 @@ def patch_journal_step(
     step = db.get(JournalStep, step_id)
     if step is None or step.run_id != run.id:
         raise HTTPException(status_code=404, detail="step not found")
-    if body.status is None and body.detail is None and body.label is None:
+    if (
+        body.status is None
+        and body.detail is None
+        and body.label is None
+        and body.model_id is None
+        and body.route_id is None
+    ):
         raise HTTPException(status_code=400, detail="no fields to update")
     try:
         update_step(
@@ -243,6 +259,8 @@ def patch_journal_step(
             status=body.status,
             detail=body.detail,
             label=body.label,
+            model_id=body.model_id,
+            route_id=body.route_id,
         )
     except JournalError as exc:
         _raise(exc)

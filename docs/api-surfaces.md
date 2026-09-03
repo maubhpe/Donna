@@ -28,6 +28,13 @@ Human install and product overview live in the root [README](../README.md). This
 - `POST /v1/matters/{id}/retrieve` — matter-scoped hybrid FTS (+ Qdrant when configured); citation pin fields enriched from Postgres.
 - Legal Assistant shows citation pins from chat SSE `citations` events and conversation history; pin click loads `/v1/files/{id}/span` (Postgres only).
 
+
+## Inference gateway (cw-3)
+
+- LiteLLM-**class** local routing in `donna_shared.gateway` (not a vendored LiteLLM binary): task-class routes over configured `inference.base_url` only — no public OpenAI default / no phone-home.
+- Empty or misconfigured provider stays **fail-closed** (`InferenceNotConfigured` / `EgressDenied`). Destinations are `assert_allowed` **after** Docker loopback rewrite.
+- Run journal steps expose `model_id` + `route_id` (ids only; no prompts/secrets) on `GET /v1/journal/runs/{id}` and matter run lists.
+
 ## Workflows
 
 - `GET /v1/workflows`, `GET /v1/workflows/{id}`, `POST /v1/workflows/{id}/run`.

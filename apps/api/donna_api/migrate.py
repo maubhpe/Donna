@@ -27,6 +27,8 @@ _COLUMNS: list[tuple[str, str, str]] = [
     ("citations", "ordinal", "INTEGER DEFAULT 0"),
     ("citations", "start_char", "INTEGER"),
     ("citations", "end_char", "INTEGER"),
+    ("journal_steps", "model_id", "VARCHAR(200) DEFAULT ''"),
+    ("journal_steps", "route_id", "VARCHAR(64) DEFAULT ''"),
 ]
 
 

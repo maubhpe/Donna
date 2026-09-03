@@ -1,19 +1,17 @@
-"""Stream chat via donna_shared.inference. Empty base_url never hits a public host."""
+"""Stream chat via donna_shared gateway + inference. Empty base_url never hits a public host."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 
-from donna_shared.egress import EgressDenied, assert_allowed, rewrite_loopback_url
+from donna_shared.egress import EgressDenied
+from donna_shared.gateway import assert_gateway_endpoint, resolve_route
 from donna_shared.inference import InferenceNotConfigured, openai_client
 
 
 def client_at(config: dict, base_url: str, api_key: str):
-    if not (base_url or "").strip():
-        raise InferenceNotConfigured(
-            "no provider configured: inference.base_url is empty; Donna will not call a public model host"
-        )
-    dest = rewrite_loopback_url(base_url.strip())
+    """Build an OpenAI-compatible client after loopback rewrite + fail-closed egress."""
+    dest = assert_gateway_endpoint(base_url, config)
     overlay = {
         **config,
         "inference": {
@@ -23,7 +21,6 @@ def client_at(config: dict, base_url: str, api_key: str):
             "telemetry": False,
         },
     }
-    assert_allowed(dest, overlay)
     return openai_client(overlay)
 
 
@@ -54,14 +51,24 @@ def stream_chat(
     fallback_api_key: str = "",
     fallback_model: str = "",
     usage_out: dict | None = None,
+    task_class: str = "chat",
 ) -> Iterator[str]:
+    """Stream a chat completion. Primary and fallback both pass the gateway egress gate."""
     endpoints = list(
         _iter_endpoints(base_url, api_key, model, fallback_base_url, fallback_api_key, fallback_model)
     )
     if not endpoints:
-        raise InferenceNotConfigured(
-            "no provider configured: inference.base_url is empty; Donna will not call a public model host"
-        )
+        # Task-class route may still resolve a configured base_url / model.
+        try:
+            route = resolve_route(config, task_class or "chat", require_configured=True)
+        except InferenceNotConfigured:
+            raise InferenceNotConfigured(
+                "no provider configured: inference.base_url is empty; Donna will not call a public model host"
+            ) from None
+        endpoints = [(route.base_url, route.api_key, route.model_id or model)]
+        if usage_out is not None:
+            usage_out.setdefault("route_id", route.route_id)
+            usage_out.setdefault("model_id", route.model_id)
     last: Exception | None = None
     for base, key, mdl in endpoints:
         try:
@@ -109,6 +116,9 @@ def stream_chat(
 
 
 def embed_texts(config: dict, base_url: str, api_key: str, model: str, texts: list[str]) -> list[list[float]]:
+    if not (base_url or "").strip():
+        route = resolve_route(config, "embed", model_override=model, require_configured=True)
+        base_url, api_key, model = route.base_url, route.api_key or api_key, route.model_id or model
     client = client_at(config, base_url, api_key)
     resp = client.embeddings.create(model=model or "default", input=texts)
     return [item.embedding for item in resp.data]
@@ -125,6 +135,7 @@ def complete_chat(
     fallback_api_key: str = "",
     fallback_model: str = "",
     usage_out: dict | None = None,
+    task_class: str = "chat",
 ) -> str:
     return "".join(
         stream_chat(
@@ -137,6 +148,7 @@ def complete_chat(
             fallback_api_key=fallback_api_key,
             fallback_model=fallback_model,
             usage_out=usage_out,
+            task_class=task_class,
         )
     )
 
@@ -163,3 +175,15 @@ def provider_pair(db, config: dict, agent) -> tuple[str, str, str, str, str, str
             fb_key = decrypt_secret(fp.api_key_enc, config)
             fb_model = agent.fallback_model_name
     return base, key, model, fb_base, fb_key, fb_model
+
+
+def resolve_task_route(config: dict, task_class: str, *, model: str = "", base_url: str = "", api_key: str = ""):
+    """Public helper: resolve a LiteLLM-class task-class route (fail-closed)."""
+    return resolve_route(
+        config,
+        task_class,
+        model_override=model,
+        base_url_override=base_url,
+        api_key_override=api_key,
+        require_configured=True,
+    )

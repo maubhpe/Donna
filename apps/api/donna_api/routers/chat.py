@@ -377,6 +377,7 @@ def _journal_mirror_plan(
     agent_run: AgentRun,
     plan_obj,
     model_name: str = "",
+    config: dict | None = None,
 ) -> None:
     """Persist ids-only journal row for an AgentRun plan (cw-1 audit)."""
     if find_by_agent_run(db, agent_run.id) is not None:
@@ -415,6 +416,7 @@ def _journal_mirror_plan(
         plan_steps=steps,
         model_name=model_name or "",
         title=(agent_run.summary or "Plan")[:300],
+        config=config,
     )
 
 
@@ -473,6 +475,7 @@ def create_plan(
             agent_run=run,
             plan_obj=plan,
             model_name=model or "",
+            config=config,
         )
         view = plan_view(run, _tasks)
         if body.run:
@@ -636,6 +639,7 @@ def chat_stream(
                 agent_run=plan_run,
                 plan_obj=plan_obj,
                 model_name=display_model,
+                config=config,
             )
             if body.run:
                 view = approve_plan(db, config, plan_run, actor, run_now=True)

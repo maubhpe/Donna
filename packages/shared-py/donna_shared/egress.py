@@ -86,10 +86,14 @@ def _is_private_hostname(host: str) -> bool:
 
 def _allowlist_match(host: str, allowlist: list[str]) -> bool:
     addr = _ip(host)
-    for raw in allowlist:
-        entry = str(raw or "").strip().lower().rstrip(".")
-        if not entry:
-            continue
+    normalized = [str(x or "").strip().lower().rstrip(".") for x in allowlist]
+    entries = [e for e in normalized if e]
+    # Docker rewrite maps loopback → host.docker.internal; honor loopback allowlist.
+    if host == "host.docker.internal":
+        loopback_aliases = {"localhost", "localhost.localdomain", "ip6-localhost", "127.0.0.1", "::1"}
+        if any(e in loopback_aliases or e == "host.docker.internal" for e in entries):
+            return True
+    for entry in entries:
         if entry == host:
             return True
         net = _network(entry)

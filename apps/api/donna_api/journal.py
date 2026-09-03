@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from donna_api.models import JournalRun, JournalStep
+from donna_shared.gateway import normalize_task_class, resolve_route, task_class_for_worker
 
 # Product vocabulary (cw-1). Distinct from AgentRun awaiting_approval where noted.
 STATUS_PLANNED = "planned"
@@ -57,10 +58,61 @@ WORKER_LABELS = {
 }
 
 DEMO_STEPS = (
-    {"label": "Research", "detail": "Gather matter vault context for the request."},
-    {"label": "Review", "detail": "Check findings against the matter documents."},
-    {"label": "Draft", "detail": "Prepare a deliverable outline for approval."},
+    {
+        "label": "Research",
+        "detail": "Gather matter vault context for the request.",
+        "task_class": "research",
+    },
+    {
+        "label": "Review",
+        "detail": "Check findings against the matter documents.",
+        "task_class": "review",
+    },
+    {
+        "label": "Draft",
+        "detail": "Prepare a deliverable outline for approval.",
+        "task_class": "draft",
+    },
 )
+
+
+def _step_route_tags(
+    *,
+    task_class: str = "",
+    worker_type: str = "",
+    model_name: str = "",
+    model_id: str = "",
+    route_id: str = "",
+    config: dict | None = None,
+) -> dict[str, str]:
+    """Ids-only model/route tags for journal steps (cw-3). Never includes secrets."""
+    explicit_model = (model_id or "").strip()
+    explicit_route = (route_id or "").strip()
+    if explicit_model and explicit_route:
+        return {"model_id": explicit_model[:200], "route_id": explicit_route[:64]}
+    tc = (task_class or "").strip() or task_class_for_worker(worker_type)
+    if config is not None:
+        try:
+            # Prefer per-route model; run-level model_name is fallback only.
+            route = resolve_route(
+                config,
+                tc or "chat",
+                model_override=explicit_model,
+                require_configured=False,
+            )
+            tags = route.journal_tags()
+            return {
+                "model_id": (
+                    explicit_model or tags.get("model_id") or (model_name or "").strip()
+                )[:200],
+                "route_id": (explicit_route or tags.get("route_id") or "")[:64],
+            }
+        except Exception:
+            pass
+    return {
+        "model_id": (explicit_model or (model_name or "").strip())[:200],
+        "route_id": (explicit_route or normalize_task_class(tc or "chat"))[:64],
+    }
 
 
 class JournalError(RuntimeError):
@@ -95,6 +147,8 @@ def step_out(step: JournalStep) -> dict:
         "label": step.label or "",
         "status": step.status,
         "detail": step.detail or "",
+        "model_id": getattr(step, "model_id", None) or "",
+        "route_id": getattr(step, "route_id", None) or "",
         "started_at": _iso(step.started_at),
         "finished_at": _iso(step.finished_at),
     }
@@ -132,6 +186,7 @@ def create_run(
     model_name: str = "",
     status: str = STATUS_PLANNED,
     steps: list[dict] | None = None,
+    config: dict | None = None,
 ) -> JournalRun:
     if status not in RUN_STATUSES:
         raise JournalError(f"invalid run status: {status}", status_code=400)
@@ -158,12 +213,22 @@ def create_run(
         if step_status not in STEP_STATUSES:
             raise JournalError(f"invalid step status: {step_status}", status_code=400)
         ordinal = int(row.get("order") if row.get("order") is not None else i)
+        tags = _step_route_tags(
+            task_class=str(row.get("task_class") or ""),
+            worker_type=str(row.get("worker_type") or ""),
+            model_name=model_name,
+            model_id=str(row.get("model_id") or ""),
+            route_id=str(row.get("route_id") or ""),
+            config=config,
+        )
         step = JournalStep(
             run_id=run.id,
             ordinal=ordinal,
             label=label[:200],
             status=step_status,
             detail=str(row.get("detail") or "")[:8000],
+            model_id=tags["model_id"],
+            route_id=tags["route_id"],
         )
         db.add(step)
     db.flush()
@@ -180,6 +245,8 @@ def propose_demo_run(
     conversation_id: str | None = None,
     title: str = "Proposed plan",
     playbook_key: str | None = None,
+    model_name: str = "",
+    config: dict | None = None,
 ) -> JournalRun:
     """Stub plan for LA “Propose plan” when full orchestrate wiring is not used."""
     return create_run(
@@ -190,8 +257,18 @@ def propose_demo_run(
         title=title,
         playbook_key=playbook_key,
         conversation_id=conversation_id,
+        model_name=model_name,
         status=STATUS_PLANNED,
-        steps=[{"label": s["label"], "detail": s["detail"], "order": i} for i, s in enumerate(DEMO_STEPS)],
+        config=config,
+        steps=[
+            {
+                "label": s["label"],
+                "detail": s["detail"],
+                "order": i,
+                "task_class": s.get("task_class") or "",
+            }
+            for i, s in enumerate(DEMO_STEPS)
+        ],
     )
 
 
@@ -207,10 +284,11 @@ def mirror_agent_plan(
     plan_steps: list[dict],
     model_name: str = "",
     title: str = "",
+    config: dict | None = None,
 ) -> JournalRun:
     """Mirror an AgentRun(kind=plan) into the journal with human step labels.
 
-    Audit rows store ids + job titles only — no prompt/instruction text.
+    Audit rows store ids + job titles + model/route tags only — no prompt text.
     """
     steps = []
     for i, item in enumerate(plan_steps or []):
@@ -222,10 +300,22 @@ def mirror_agent_plan(
                 "label": label,
                 "detail": "",
                 "status": STATUS_PLANNED,
+                "worker_type": worker,
+                "task_class": str(item.get("task_class") or ""),
+                "model_id": str(item.get("model_id") or ""),
+                "route_id": str(item.get("route_id") or ""),
             }
         )
     if not steps:
-        steps = [{"order": 0, "label": "Coordinate", "detail": "", "status": STATUS_PLANNED}]
+        steps = [
+            {
+                "order": 0,
+                "label": "Coordinate",
+                "detail": "",
+                "status": STATUS_PLANNED,
+                "task_class": "coordinate",
+            }
+        ]
     # Title is a short UI label (not the full prompt). Prefer explicit title.
     safe_title = (title or "").strip()
     if not safe_title:
@@ -241,6 +331,7 @@ def mirror_agent_plan(
         model_name=model_name,
         status=STATUS_PLANNED,
         steps=steps,
+        config=config,
     )
 
 
@@ -344,6 +435,8 @@ def update_step(
     status: str | None = None,
     detail: str | None = None,
     label: str | None = None,
+    model_id: str | None = None,
+    route_id: str | None = None,
 ) -> JournalStep:
     if run.status == STATUS_CANCELLED:
         raise JournalError("run is cancelled", status_code=400)
@@ -372,6 +465,10 @@ def update_step(
         if not cleaned:
             raise JournalError("step label required", status_code=400)
         step.label = cleaned[:200]
+    if model_id is not None:
+        step.model_id = str(model_id or "")[:200]
+    if route_id is not None:
+        step.route_id = str(route_id or "")[:64]
     run.updated_at = _now()
     db.flush()
     return step
