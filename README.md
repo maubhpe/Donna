@@ -6,9 +6,9 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 
 | Area | Role |
 |------|------|
-| **Legal Assistant** | Chat with propose-plan → approve & run (or cancel), playbooks (e.g. NDA), a visible run journal, matter-file uploads that index locally, and citation pins into those files |
+| **Legal Assistant** | Chat with propose-plan → approve & run (or cancel), playbooks (e.g. NDA), human-gated promote-to-library, a visible run journal, matter-file uploads that index locally, and citation pins into those files |
 | **Matters** | Case workspaces — documents, chats, and reviews for one matter in one place |
-| **Libraries** | Shared firm knowledge (legislation, forms, precedents) — not case files |
+| **Libraries** | Shared firm knowledge (legislation, forms, precedents) via human-gated promote — not case files |
 | **Workflows** | Saved multi-step work you can run on a matter |
 | **Review Tables** | Compare documents side by side; pull answers from many files into one exportable grid |
 | **Command Center** | Admins only — see how the firm is using Donna (usage, active matters, who’s busy) |
@@ -50,9 +50,9 @@ After install, open the Next.js UI (see `apps/web-next/README.md` for local Node
 
 | Surface | What it’s for |
 |---------|----------------|
-| **Legal Assistant** | Compose and chat; **Propose plan** or start a **playbook** (NDA chip · Playbooks… · `/nda` / `/playbook`); **Approve & run** or **Cancel**; mid-run gates for sensitive steps; watch job-title progress in the run journal; upload into the active matter vault (files are indexed locally for search); answers can show **citation pins** you open to the source span; pick a workflow; quick actions (Cite · Search libraries · Read matter files · Draft deliverable). |
+| **Legal Assistant** | Compose and chat; **Propose plan** or start a **playbook** (NDA chip · Playbooks… · `/nda` / `/playbook`); **Approve & run** or **Cancel**; mid-run gates for sensitive steps; **Propose promote** → scrub → partner **Approve & publish** / **Reject**; watch job-title progress in the run journal; upload into the active matter vault (files are indexed locally for search); answers can show **citation pins** you open to the source span; pick a workflow; quick actions (Cite · Search libraries · Read matter files · Draft deliverable). |
 | **Matters** | Browse, create, and open **cases**. Each matter has its own vault — uploads are searchable for Legal Assistant cites. Search from the rail magnifying glass. |
-| **Libraries** | Shared **firm knowledge** you can reuse. Case files belong in a Matter’s vault, not here. |
+| **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. |
 | **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid you can export. |
 | **Recent Matters** | Matters you recently opened in this browser. |

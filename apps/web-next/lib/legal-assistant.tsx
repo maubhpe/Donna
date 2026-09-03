@@ -57,6 +57,21 @@ type PlaybookRow = {
   steps?: { label: string; detail?: string; gate?: boolean; task_class?: string }[];
 };
 
+type PromoteProposal = {
+  id: string;
+  status: string;
+  title: string;
+  collection_key?: string;
+  scrub_preview?: string;
+  can_approve?: boolean;
+  in_libraries?: boolean;
+  library_item_id?: string | null;
+  review_note?: string;
+  matter_id?: string;
+};
+
+type LibraryCollection = { key: string; name: string; description?: string };
+
 const WORKER_LABELS: Record<string, string> = {
   retriever: "Retrieve sources",
   reviewer: "Review",
@@ -193,6 +208,12 @@ export function LegalAssistant({
   const [playbooks, setPlaybooks] = useState<PlaybookRow[]>([]);
   const [playbookKey, setPlaybookKey] = useState("");
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
+  const [promoteOpen, setPromoteOpen] = useState(false);
+  const [promoteTitle, setPromoteTitle] = useState("");
+  const [promotePreview, setPromotePreview] = useState("");
+  const [promoteCollection, setPromoteCollection] = useState("precedents");
+  const [libraryCollections, setLibraryCollections] = useState<LibraryCollection[]>([]);
+  const [promoteProposals, setPromoteProposals] = useState<PromoteProposal[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
   const [pinPreview, setPinPreview] = useState<{ label: string; text: string } | null>(null);
@@ -216,7 +237,7 @@ export function LegalAssistant({
     const el = threadRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, pending, planSteps, planStatus, uploadNote, error, pinPreview]);
+  }, [messages, pending, planSteps, planStatus, uploadNote, error, pinPreview, promoteProposals, promoteOpen]);
 
   function dismissVaultHint() {
     setShowVaultHint(false);
@@ -264,6 +285,13 @@ export function LegalAssistant({
       setPinPreview(null);
       setWorkflowId("");
       setPlaybookKey("");
+      setPromoteOpen(false);
+      setPromoteProposals([]);
+      void api<{ proposals: PromoteProposal[] }>(
+        `/libraries/proposals?matter_id=${encodeURIComponent(matter.id)}&status=proposed`,
+      )
+        .then((res) => setPromoteProposals(res.proposals || []))
+        .catch(() => setPromoteProposals([]));
       if (opts?.keepConvo) {
         setConvoId(opts.keepConvo);
         syncMatterQuery(matter.id, opts.keepConvo);
@@ -452,6 +480,110 @@ export function LegalAssistant({
         order: s.order ?? i,
       })),
     );
+  }
+
+  async function refreshPromoteProposals(mid: string) {
+    if (!mid) {
+      setPromoteProposals([]);
+      return;
+    }
+    try {
+      const res = await api<{ proposals: PromoteProposal[] }>(
+        `/libraries/proposals?matter_id=${encodeURIComponent(mid)}&status=proposed`,
+      );
+      setPromoteProposals(res.proposals || []);
+    } catch {
+      setPromoteProposals([]);
+    }
+  }
+
+  async function openPromoteForm() {
+    if (!matterId) {
+      setError("Choose a matter before proposing a promote to Libraries.");
+      return;
+    }
+    setError("");
+    setPromoteOpen(true);
+    if (!promoteTitle) {
+      setPromoteTitle(matterTitle ? `${matterTitle} — firm knowledge` : "Firm knowledge candidate");
+    }
+    if (!libraryCollections.length) {
+      try {
+        const res = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
+        setLibraryCollections(res.collections || []);
+      } catch {
+        setLibraryCollections([
+          { key: "legislation", name: "Legislation" },
+          { key: "forms", name: "Forms" },
+          { key: "precedents", name: "Precedents" },
+        ]);
+      }
+    }
+  }
+
+  async function submitPromotePropose() {
+    if (!matterId || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const res = await api<{ proposal: PromoteProposal }>(`/matters/${matterId}/promote`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: promoteTitle || "Promote candidate",
+          collection_key: promoteCollection || "precedents",
+          source_kind: "knowledge",
+          scrub_preview: promotePreview,
+          journal_run_id: journalRunId || null,
+        }),
+      });
+      setPromoteOpen(false);
+      setPromotePreview("");
+      if (res.proposal) {
+        setPromoteProposals((prev) => [res.proposal, ...prev.filter((p) => p.id !== res.proposal.id)]);
+      }
+      await refreshPromoteProposals(matterId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Propose promote failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function approvePromote(id: string) {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const res = await api<{ proposal: PromoteProposal }>(`/promote/${id}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ review_note: "Approved & published to Libraries" }),
+      });
+      setPromoteProposals((prev) => prev.filter((p) => p.id !== id));
+      if (res.proposal?.in_libraries) {
+        setUploadNote("Published to Libraries (not indexed into firm RAG).");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Promote approve failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function rejectPromote(id: string) {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await api(`/promote/${id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ review_note: "Sent back / rejected" }),
+      });
+      setPromoteProposals((prev) => prev.filter((p) => p.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Promote reject failed");
+    } finally {
+      setPending(false);
+    }
   }
 
   async function proposePlan() {
@@ -902,6 +1034,112 @@ export function LegalAssistant({
             ) : null}
           </div>
         ) : null}
+        {promoteOpen ? (
+          <div className="chat-plan promote-card" aria-live="polite">
+            <div className="chat-plan-head">
+              <strong>Propose promote to Libraries</strong>
+              <span className="muted chat-plan-status">human gate</span>
+            </div>
+            <p className="muted">
+              Request partner approval before anything lands in firm Libraries. Nothing is published
+              while pending.
+            </p>
+            <label className="field">
+              Title
+              <input
+                value={promoteTitle}
+                onChange={(e) => setPromoteTitle(e.target.value)}
+                placeholder="Short firm-knowledge title"
+              />
+            </label>
+            <label className="field">
+              Collection
+              <select
+                value={promoteCollection}
+                onChange={(e) => setPromoteCollection(e.target.value)}
+                aria-label="Library collection"
+              >
+                {(libraryCollections.length
+                  ? libraryCollections
+                  : [
+                      { key: "legislation", name: "Legislation" },
+                      { key: "forms", name: "Forms" },
+                      { key: "precedents", name: "Precedents" },
+                    ]
+                ).map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Scrub preview
+              <textarea
+                value={promotePreview}
+                onChange={(e) => setPromotePreview(e.target.value)}
+                rows={4}
+                placeholder="Paste the candidate text to review (secrets are redacted server-side)."
+              />
+            </label>
+            <div className="row chat-plan-actions">
+              <button
+                className="btn primary"
+                type="button"
+                disabled={pending || !promoteTitle.trim() || !promotePreview.trim()}
+                onClick={() => void submitPromotePropose()}
+              >
+                Request partner approval
+              </button>
+              <button className="btn" type="button" disabled={pending} onClick={() => setPromoteOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {promoteProposals.map((p) => (
+          <div key={p.id} className="chat-plan promote-card" aria-live="polite">
+            <div className="chat-plan-head">
+              <strong>{p.title || "Promote candidate"}</strong>
+              <span className="muted chat-plan-status">{p.status}</span>
+            </div>
+            <p className="muted">
+              {p.in_libraries
+                ? "Published to Libraries."
+                : "Pending — not in Libraries until approved."}
+              {p.collection_key ? ` Target: ${p.collection_key}.` : ""}
+            </p>
+            {p.scrub_preview ? (
+              <pre className="promote-scrub-preview">{p.scrub_preview.slice(0, 1200)}</pre>
+            ) : null}
+            {p.status === "proposed" ? (
+              <div className="row chat-plan-actions">
+                {p.can_approve ? (
+                  <>
+                    <button
+                      className="btn primary"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => void approvePromote(p.id)}
+                    >
+                      Approve &amp; publish
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => void rejectPromote(p.id)}
+                    >
+                      Reject
+                    </button>
+                  </>
+                ) : (
+                  <p className="muted">Waiting for partner / admin approval.</p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ))}
         {uploadNote ? <p className="muted chat-upload-note">{uploadNote}</p> : null}
         {error ? (
           <p className="danger" role="alert">
@@ -930,6 +1168,15 @@ export function LegalAssistant({
             onClick={() => void proposePlan()}
           >
             Propose plan
+          </button>
+          <button
+            className="chat-chip"
+            type="button"
+            disabled={!canCompose || !matterId || pending}
+            onClick={() => void openPromoteForm()}
+            title="Propose promoting matter knowledge into firm Libraries (human-gated)"
+          >
+            Propose promote
           </button>
           {playbooks.some((p) => p.key === "nda") ? (
             <button

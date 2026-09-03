@@ -63,6 +63,18 @@ Human install and product overview live in the root [README](../README.md). This
 - Model Providers, Storage, Knowledge — Test/Discover on existing fail-closed allowlisted `/v1/admin/*` endpoints.
 - Security egress Admin left fail-closed.
 
+
+## Libraries + promote (cw-5)
+
+- `GET /v1/libraries/collections` — org shelves (legislation / forms / precedents); seeded on first visit.
+- `GET /v1/libraries/items` — published firm-library entries (`rag_indexed` always false in this cut — no silent firm RAG).
+- `GET /v1/libraries/proposals?matter_id=` — promote proposal journal (ids/status + scrub preview; no secrets).
+- `POST /v1/matters/{id}/promote` — lawyer proposes (file / knowledge / output); creates `proposed` only.
+- `GET /v1/promote/{id}` — scrub preview for human review.
+- `POST /v1/promote/{id}/approve` — **app_admin or matter owner** only → lands `LibraryItem`; never auto-indexes RAG.
+- `POST /v1/promote/{id}/reject` | `/cancel` — fail-closed; no Library write.
+- No vault upload / cloud DMS / new egress in this surface.
+
 ## Quick health check
 
 ```bash

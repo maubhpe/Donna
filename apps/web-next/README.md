@@ -40,10 +40,10 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 - Rail **Search** (magnifying glass) submits to `/?pane=matters&q=…` — Matters-scoped title/metadata filter only; still loopback `/v1`.
 - Delete/archive is not exposed in the UI in this cut (API hard-delete exists; soft-delete can wait).
 
-## Libraries (rf-3)
+## Libraries (rf-3 + cw-5)
 
-- **Libraries** is the shared firm-knowledge shell (legislation, forms, precedents) — not a matter-vault file browser.
-- Honest empty state until a firm-library API exists; no invented backend or fake data in this cut.
+- **Libraries** is shared firm knowledge (legislation, forms, precedents) — not a matter-vault file browser.
+- **cw-5:** Propose promote from Legal Assistant → scrub preview → **app_admin / matter-owner** Approve & publish (or Reject). Pending is never shown as published. Published items are shelf-only (`rag_indexed=false`); no silent firm RAG, no vault upload, no new egress.
 - Hint + **Open Matters** points case files at a Matter's vault (vault browse lives under Matters / rf-2).
 - General vault upload remains held; local-only; no AGPL.
 
