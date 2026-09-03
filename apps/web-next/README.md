@@ -1,19 +1,20 @@
 # Donna web (Next.js)
 
-v0.1 App Router TypeScript shell. Product name in the UI is Donna.
+App Router UI for Donna. After Docker install, open **http://127.0.0.1:3000** (or your configured bind/web port) and sign in. The Compose `web` service builds and serves this app — no separate Node process for normal use.
 
-Python apps/web/donna_web is still the live production UI until cutover. This directory is source only.
-Do not start a dev server unless that gate is lifted.
-Node package install is still gated.
+Python `apps/web` (donna_web) remains in the tree for reference; Compose no longer builds it as the primary UI.
 
-## Later (gated)
+## Optional local Node (contributors)
 
-From this directory, after install is allowed: install Node packages, then run the package.json dev script.
+From this directory, after installing packages: package scripts bind **127.0.0.1:3001** for local `dev` / `start`.
 
-The dev script binds 127.0.0.1:3001. Python web stays on its own port.
-Browser calls same-origin /v1/ . next.config.mjs rewrites that prefix to the loopback API at 127.0.0.1 port 8080, or DONNA_API_ORIGIN when it is loopback. Public hosts are refused.
+Browser calls same-origin `/v1/`. `next.config.mjs` rewrites that prefix to `DONNA_API_ORIGIN` when allowed:
 
-Do not set a public DONNA_API_ORIGIN. Native bind stays 127.0.0.1.
+- **Host / unset:** defaults to `http://127.0.0.1:8080` (loopback).
+- **Compose:** `DONNA_API_ORIGIN=http://api:8080` (Docker DNS + private/RFC1918 allowlist).
+- Public cloud hosts are refused (fail closed). Empty or invalid values fail closed.
+
+Do not set a public `DONNA_API_ORIGIN`. Telemetry stays off (`NEXT_TELEMETRY_DISABLED=1` in Compose/image).
 
 ## Auth
 

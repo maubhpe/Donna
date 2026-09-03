@@ -24,7 +24,8 @@ Donna is a local-first Harvey.AI-like legal work platform. The model is replacea
 
 ## Processes
 
-- `apps/web` — production web process (P0 landing + health proxy; P1 Next.js App Router).
+- `apps/web-next` — Compose `web` service (Next.js App Router; served on host loopback:3000).
+- `apps/web` — legacy Python donna_web kept in tree (not the Compose primary UI).
 - `apps/api` — FastAPI. `/health` and `/ready` load `DONNA_CONFIG`.
 - `apps/worker` — ARQ on in-cluster Redis (DB poll fallback if `arq` is missing).
 - `packages/harness` — sandbox policy, SKILL.md, CoS planner.
