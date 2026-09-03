@@ -43,7 +43,7 @@ No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or publ
 ## Libraries (rf-3 + cw-5)
 
 - **Libraries** is shared firm knowledge (legislation, forms, precedents) — not a matter-vault file browser.
-- **cw-5:** Propose promote from Legal Assistant → scrub preview → **app_admin / matter-owner** Approve & publish (or Reject). Pending is never shown as published. Published items are shelf-only (`rag_indexed=false`); no silent firm RAG, no vault upload, no new egress.
+- **cw-5 / ul-1:** Promote from Legal Assistant → scrub → single human **Approve** / **Reject** for anyone with matter access (User/Group; lawyer+). No partner theatre. Pending is never shown as published. Published items are shelf-only (`rag_indexed=false`).
 - Hint + **Open Matters** points case files at a Matter's vault (vault browse lives under Matters / rf-2).
 - General vault upload remains held; local-only; no AGPL.
 

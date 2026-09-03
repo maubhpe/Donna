@@ -236,19 +236,15 @@ function MattersPane({
           </button>
           <p className="muted matters-count">
             {matters.length === 0
-              ? "No matters yet"
+              ? "No matters"
               : `${rows.length}${localQuery.trim() ? ` of ${matters.length}` : ""} matter${
                   matters.length === 1 ? "" : "s"
                 }`}
           </p>
         </div>
       ) : (
-        <p className="muted">Search results across your matters (title, client, status).</p>
       )}
       {!searchOnly ? (
-        <p className="muted matters-hint">
-          Matter cards only — conversation history lives under Assistant History.
-        </p>
       ) : null}
       <label className="field">
         Search matters
@@ -261,13 +257,13 @@ function MattersPane({
       </label>
       {matters.length === 0 ? (
         <div className="empty-state">
-          <p className="empty-title">No matters yet</p>
+          <p className="empty-title">No matters</p>
           <p className="muted">
-            Open a matter to keep documents, chats, and reviews for one case in one place.
+            Create one to keep work for a case together.
           </p>
           {!searchOnly ? (
             <button className="btn primary" type="button" onClick={() => setCreating(true)}>
-              Create your first matter
+              New matter
             </button>
           ) : null}
         </div>
@@ -311,9 +307,6 @@ function RecentMattersPane({
     return (
       <div className="empty-state">
         <p className="empty-title">No recent matters</p>
-        <p className="muted">
-          Open a matter from Matters and it will show up here (stored in this browser for now).
-        </p>
       </div>
     );
   }
@@ -429,7 +422,6 @@ function AssistantHistoryPane({
     return (
       <div className="empty-state">
         <p className="empty-title">No assistant history yet</p>
-        <p className="muted">Start a chat from Legal Assistant and threads will appear here.</p>
       </div>
     );
   }
@@ -545,10 +537,7 @@ function LibrariesPane({
 
   return (
     <div className="stack libraries-pane">
-      <p className="muted libraries-subtitle">
-        Firm knowledge you can reuse — legislation, forms, and precedents. Promotes are always
-        human-gated from a matter; nothing silent-bleeds into firm RAG.
-      </p>
+      <p className="muted libraries-subtitle">Firm library</p>
       {error ? <Err text={error} /> : null}
       {loading ? <Note>Loading Libraries…</Note> : null}
       {!loading && collections.length ? (
@@ -566,12 +555,8 @@ function LibrariesPane({
       ) : null}
       {empty ? (
         <div className="empty-state">
-          <p className="empty-title">Libraries are empty</p>
-          <p className="muted">
-            From Legal Assistant on a matter, use <strong>Propose promote</strong> → scrub preview →
-            partner Approve &amp; publish. Case files stay in the matter vault.
-          </p>
-          <p className="muted matters-hint">Pending proposals are not shown as published here.</p>
+          <p className="empty-title">Firm library is empty</p>
+          <p className="muted">Promote useful matter work here.</p>
           {onGo ? (
             <button className="btn" type="button" onClick={() => onGo("home")}>
               Open Legal Assistant
@@ -628,7 +613,6 @@ function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
   }
   return (
     <form className="stack" onSubmit={onSubmit}>
-      <p className="muted">Create a matter to hold client work and Legal Assistant context.</p>
       <label className="field">
         Title
         <input name="title" required placeholder="Matter title" />
@@ -804,7 +788,7 @@ function MatterPane({
           <div className="empty-state">
             <p className="empty-title">No documents in this matter yet</p>
             <p className="muted">
-              Open a matter to keep documents, chats, and reviews for one case in one place.
+              Create one to keep work for a case together.
             </p>
             <button className="btn primary" type="button" onClick={openInLA}>
               Open in Legal Assistant
@@ -1002,12 +986,8 @@ function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
   if (rows.length === 0) {
     return (
       <div className="empty-state">
-        <p className="empty-title">No workflows yet</p>
-        <p className="muted">
-          Workflows are ordered skill procedures (including tabular review) from{" "}
-          <code>/v1/workflows</code>. Seed them via the API or admin tooling — this pane lists,
-          opens, and runs what already exists.
-        </p>
+        <p className="empty-title">No playbooks yet</p>
+        <p className="muted">Admins publish firm processes here.</p>
       </div>
     );
   }
@@ -1018,10 +998,6 @@ function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
   return (
     <div className="history-layout workflows-layout">
       <div className="stack history-list">
-        <p className="muted">
-          Local workflows from <code>/v1/workflows</code>. Run stays on-box (matter-scoped); no new
-          egress.
-        </p>
         <label className="field">
           Filter
           <input

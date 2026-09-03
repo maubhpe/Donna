@@ -144,6 +144,7 @@ async function openCitationPin(pin: CitationPin, setPreview: (v: { label: string
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
 const WORKFORCE_KEY = "donna.workforceMode";
+const LIBRARY_KEY = "donna.libraryRetrievalOn";
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
@@ -155,19 +156,19 @@ const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
   },
   {
     id: "search_vault",
-    label: "Search libraries",
+    label: "Libraries",
     prompt:
       "Using the search_vault skill, search this matter's vault for material relevant to the question below and return locators for citation. Stay closed-tool; do not use web_search or fetch_url.\n\nQuestion: ",
   },
   {
     id: "read_matter_files",
-    label: "Read matter files",
+    label: "Matter files",
     prompt:
       "Using the read_matter_files skill, list and read the documents in this matter's data room, then summarize what is available for work. Stay closed-tool; do not use web_search or fetch_url.",
   },
   {
     id: "write_deliverable",
-    label: "Draft deliverable",
+    label: "Draft",
     prompt:
       "Using the write_deliverable skill, draft a matter deliverable into the local output folder from the vault and chat context. Stay closed-tool; do not use web_search, fetch_url, HTTP, Graph, or MCP.",
   },
@@ -214,6 +215,7 @@ export function LegalAssistant({
   const [playbookKey, setPlaybookKey] = useState("");
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
   const [workforceMode, setWorkforceMode] = useState(false);
+  const [libraryOn, setLibraryOn] = useState(false);
   const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteTitle, setPromoteTitle] = useState("");
@@ -233,12 +235,14 @@ export function LegalAssistant({
     try {
       setShowVaultHint(localStorage.getItem(VAULT_HINT_KEY) !== "1");
       setShowFirstPlaybook(localStorage.getItem(FIRST_PLAYBOOK_KEY) !== "1");
-      // Fail-closed: only explicit "1" enables Workforce (opt-in).
+      // Fail-closed: only explicit "1" enables Team / Library (opt-in).
       setWorkforceMode(localStorage.getItem(WORKFORCE_KEY) === "1");
+      setLibraryOn(localStorage.getItem(LIBRARY_KEY) === "1");
     } catch {
       setShowVaultHint(true);
       setShowFirstPlaybook(true);
       setWorkforceMode(false);
+      setLibraryOn(false);
     }
   }, []);
 
@@ -256,6 +260,29 @@ export function LegalAssistant({
     } catch {
       /* ignore */
     }
+  }
+
+  function newChat() {
+    // Clear thread; keep matter chip.
+    setMessages([]);
+    setConvoId("");
+    setDraft("");
+    setError("");
+    setPending(false);
+    setPlanSteps([]);
+    setPlanStatus("");
+    setRunId("");
+    setJournalRunId("");
+    setRunSource("");
+    setRunWorkforce(false);
+    setUploadNote("");
+    setPinPreview(null);
+    setPromoteOpen(false);
+    setPromotePreview("");
+    setWorkflowId("");
+    setPlaybookKey("");
+    if (matterId) syncMatterQuery(matterId, null);
+    else syncMatterQuery("", null);
   }
 
   function resizeDraft() {
@@ -573,7 +600,7 @@ export function LegalAssistant({
       });
       setPromoteProposals((prev) => prev.filter((p) => p.id !== id));
       if (res.proposal?.in_libraries) {
-        setUploadNote("Published to Libraries (not indexed into firm RAG).");
+        setUploadNote("In library");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Promote approve failed");
@@ -670,6 +697,19 @@ export function LegalAssistant({
       setPending(false);
     }
   }
+
+  function toggleLibrary() {
+    setLibraryOn((on) => {
+      const next = !on;
+      try {
+        localStorage.setItem(LIBRARY_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
 
   function markFirstPlaybookDone() {
     setShowFirstPlaybook(false);
@@ -863,19 +903,19 @@ export function LegalAssistant({
   const placeholder = !ready
     ? "Loading"
     : matterId
-      ? `Ask about ${matterTitle || "this matter"}…`
-      : "Choose a matter to start…";
+      ? `Ask about this matter…`
+      : "Ask Donna…";
 
   return (
     <div className="chat">
       <div className="chat-matter-bar">
         <div className="chat-matter-chip">
-          <label htmlFor="la-matter-vault">Matter Vault</label>
+          <label htmlFor="la-matter-vault">Matter</label>
           <select
             id="la-matter-vault"
             value={matterId}
             disabled={!ready}
-            aria-label="Matter vault target"
+            aria-label="Matter"
             onChange={(e) => void onMatterChange(e.target.value)}
           >
             {!matterId ? <option value="">Choose a matter</option> : null}
@@ -886,58 +926,51 @@ export function LegalAssistant({
             ))}
           </select>
         </div>
-        {showVaultHint ? (
-          <p className="muted chat-matter-hint">
-            Files you upload land in this matter’s vault.{" "}
-            <button className="text-btn" type="button" onClick={dismissVaultHint}>
-              Got it
-            </button>
-          </p>
-        ) : (
-          <p className="muted chat-matter-hint" aria-live="polite">
-            Uploads → {chipLabel}
-          </p>
-        )}
+        <button
+          className={libraryOn ? "chat-chip chat-chip-on" : "chat-chip"}
+          type="button"
+          aria-pressed={libraryOn}
+          title={libraryOn ? "Library on" : "Library off"}
+          onClick={toggleLibrary}
+        >
+          Library: {libraryOn ? "On" : "Off"}
+        </button>
+        <button
+          className={workforceMode ? "chat-chip chat-chip-on" : "chat-chip"}
+          type="button"
+          aria-pressed={workforceMode}
+          title="Show specialist steps"
+          onClick={() => toggleWorkforce()}
+        >
+          {workforceMode ? "Team" : "Single"}
+        </button>
+        <button className="btn" type="button" disabled={!ready} onClick={newChat}>
+          New chat
+        </button>
       </div>
 
       <div className="chat-thread" ref={threadRef}>
         {empty ? (
           <div className="chat-empty">
             <p className="chat-prompt">What&apos;s the Matter?</p>
-            <p className="chat-empty-hint muted">
-              Compose a question, attach files to this matter, or start a playbook (/nda · /playbook).
-            </p>
-            {showFirstPlaybook ? (
+            {showFirstPlaybook && matterId && playbooks.length ? (
               <div className="chat-plan" style={{ marginTop: "1rem", textAlign: "left" }}>
-                {!matterId ? (
-                  <p className="muted">Choose a matter first to run a playbook.</p>
-                ) : playbooks.length ? (
-                  <>
-                    <div className="chat-plan-head">
-                      <strong>Run your first playbook</strong>
-                      <button className="text-btn" type="button" onClick={markFirstPlaybookDone}>
-                        Dismiss
-                      </button>
-                    </div>
-                    <p className="muted chat-step-detail">
-                      Example: Run the NDA playbook on this matter
-                    </p>
-                    <div className="row chat-plan-actions">
-                      <button
-                        className="btn primary"
-                        type="button"
-                        disabled={pending}
-                        onClick={() => void startPlaybook(playbooks.find((p) => p.key === "nda")?.key || playbooks[0].key)}
-                      >
-                        Run {playbooks.find((p) => p.key === "nda")?.name || playbooks[0].name}
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <p className="muted">
-                    No playbooks are installed yet. Ask an admin to add YAML under config/playbooks.
-                  </p>
-                )}
+                <div className="chat-plan-head">
+                  <strong>Run a playbook</strong>
+                  <button className="text-btn" type="button" onClick={markFirstPlaybookDone}>
+                    Dismiss
+                  </button>
+                </div>
+                <div className="row chat-plan-actions">
+                  <button
+                    className="btn primary"
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void startPlaybook(playbooks.find((p) => p.key === "nda")?.key || playbooks[0].key)}
+                  >
+                    Run {playbooks.find((p) => p.key === "nda")?.name || playbooks[0].name}
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>
@@ -1071,19 +1104,14 @@ export function LegalAssistant({
         {promoteOpen ? (
           <div className="chat-plan promote-card" aria-live="polite">
             <div className="chat-plan-head">
-              <strong>Propose promote to Libraries</strong>
-              <span className="muted chat-plan-status">human gate</span>
+              <strong>Add to firm library?</strong>
             </div>
-            <p className="muted">
-              Request partner approval before anything lands in firm Libraries. Nothing is published
-              while pending.
-            </p>
             <label className="field">
               Title
               <input
                 value={promoteTitle}
                 onChange={(e) => setPromoteTitle(e.target.value)}
-                placeholder="Short firm-knowledge title"
+                placeholder="Short title"
               />
             </label>
             <label className="field">
@@ -1113,7 +1141,7 @@ export function LegalAssistant({
                 value={promotePreview}
                 onChange={(e) => setPromotePreview(e.target.value)}
                 rows={4}
-                placeholder="Paste the candidate text to review (secrets are redacted server-side)."
+                placeholder="Candidate text"
               />
             </label>
             <div className="row chat-plan-actions">
@@ -1123,7 +1151,7 @@ export function LegalAssistant({
                 disabled={pending || !promoteTitle.trim() || !promotePreview.trim()}
                 onClick={() => void submitPromotePropose()}
               >
-                Request partner approval
+                Promote
               </button>
               <button className="btn" type="button" disabled={pending} onClick={() => setPromoteOpen(false)}>
                 Cancel
@@ -1139,9 +1167,8 @@ export function LegalAssistant({
             </div>
             <p className="muted">
               {p.in_libraries
-                ? "Published to Libraries."
-                : "Pending — not in Libraries until approved."}
-              {p.collection_key ? ` Target: ${p.collection_key}.` : ""}
+                ? `In ${p.collection_key || "library"}`
+                : "Needs approval"}
             </p>
             {p.scrub_preview ? (
               <pre className="promote-scrub-preview">{p.scrub_preview.slice(0, 1200)}</pre>
@@ -1156,7 +1183,7 @@ export function LegalAssistant({
                       disabled={pending}
                       onClick={() => void approvePromote(p.id)}
                     >
-                      Approve &amp; publish
+                      Approve
                     </button>
                     <button
                       className="btn"
@@ -1168,7 +1195,7 @@ export function LegalAssistant({
                     </button>
                   </>
                 ) : (
-                  <p className="muted">Waiting for partner / admin approval.</p>
+                  <p className="muted">Needs approval</p>
                 )}
               </div>
             ) : null}
@@ -1189,25 +1216,16 @@ export function LegalAssistant({
               key={action.id}
               className="chat-chip"
               type="button"
-              disabled={!canCompose || !matterId}
+              disabled={
+                !canCompose ||
+                !matterId ||
+                (action.id === "search_vault" && !libraryOn)
+              }
               onClick={() => applyQuickAction(action, empty && action.id !== "search_vault")}
             >
               {action.label}
             </button>
           ))}
-          <button
-            className={workforceMode ? "chat-chip chat-chip-on" : "chat-chip"}
-            type="button"
-            aria-pressed={workforceMode}
-            title={
-              workforceMode
-                ? "Workforce on — Propose plan uses specialist roles (opt-in). Click to turn off."
-                : "Workforce off (default single-agent). Click to opt in to multi-specialist mode."
-            }
-            onClick={() => toggleWorkforce()}
-          >
-            Workforce{workforceMode ? ": On" : ""}
-          </button>
           <button
             className="chat-chip"
             type="button"
@@ -1221,9 +1239,9 @@ export function LegalAssistant({
             type="button"
             disabled={!canCompose || !matterId || pending}
             onClick={() => void openPromoteForm()}
-            title="Propose promoting matter knowledge into firm Libraries (human-gated)"
+            title="Add to firm library"
           >
-            Propose promote
+            Promote
           </button>
           {playbooks.some((p) => p.key === "nda") ? (
             <button
