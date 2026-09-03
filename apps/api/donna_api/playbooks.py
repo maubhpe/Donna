@@ -3,7 +3,7 @@
 Playbooks are YAML definitions with job-title steps. Starting one creates a
 journal run (plan → Approve & run). Execution is a sequential in-product graph
 (LangGraph-equivalent): nodes = steps, edges = ordinal order, with mid-run
-human gates for sensitive steps. Local-only; no cloud; no secrets; no promote.
+human gates for sensitive steps. Local-only; no cloud; no secrets. Promote is cw-5 (separate human gate).
 """
 
 from __future__ import annotations

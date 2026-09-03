@@ -465,3 +465,62 @@ class UsageEvent(Base):
     tokens_estimated: Mapped[bool] = mapped_column(Boolean, default=True)
     __table_args__ = (Index("ix_usage_events_org_created", "org_id", "created_at"),)
 
+
+
+class LibraryCollection(Base):
+    """Org-scoped firm knowledge shelf (legislation / forms / precedents). Not a matter vault."""
+
+    __tablename__ = "library_collections"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    key: Mapped[str] = mapped_column(String(64), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    __table_args__ = (UniqueConstraint("org_id", "key", name="uq_library_collections_org_key"),)
+
+
+class LibraryItem(Base):
+    """Published firm-library entry. Never auto-indexed to firm RAG in cw-5."""
+
+    __tablename__ = "library_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    collection_id: Mapped[str] = mapped_column(ForeignKey("library_collections.id"), index=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")  # scrubbed preview only
+    body_text: Mapped[str] = mapped_column(Text, default="")  # scrubbed land text; not vault bytes
+    source_matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    source_file_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source_kind: Mapped[str] = mapped_column(String(32), default="knowledge")  # file | knowledge | output
+    proposal_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(36), default="")
+    approved_by: Mapped[str] = mapped_column(String(36), default="")
+    rag_indexed: Mapped[bool] = mapped_column(Boolean, default=False)  # always False this cut
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    __table_args__ = (Index("ix_library_items_org_created", "org_id", "created_at"),)
+
+
+class PromoteProposal(Base):
+    """Human-gated promote-to-library proposal journal (cw-5). Ids/status; scrubbed preview only."""
+
+    __tablename__ = "promote_proposals"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id"), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="proposed")  # proposed|approved|rejected|cancelled
+    title: Mapped[str] = mapped_column(String(300), default="")
+    collection_key: Mapped[str] = mapped_column(String(64), default="precedents")
+    source_kind: Mapped[str] = mapped_column(String(32), default="knowledge")
+    source_file_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source_output_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    journal_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    scrub_preview: Mapped[str] = mapped_column(Text, default="")  # human review text; no secrets
+    proposed_by: Mapped[str] = mapped_column(String(36), default="", index=True)
+    reviewed_by: Mapped[str] = mapped_column(String(36), default="")
+    review_note: Mapped[str] = mapped_column(String(400), default="")
+    library_item_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index("ix_promote_proposals_matter_created", "matter_id", "created_at"),)

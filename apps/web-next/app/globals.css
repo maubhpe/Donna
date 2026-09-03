@@ -675,3 +675,38 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   overflow: auto;
 }
 .chat-upload-note { white-space: pre-wrap; }
+
+/* cw-5 promote-to-library */
+.promote-card { margin-top: 0.75rem; }
+.promote-scrub-preview {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.85rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  margin: 0.5rem 0 0;
+}
+.libraries-collections {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem;
+}
+.libraries-collection-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  background: var(--elevated);
+}
+.libraries-item-list { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.65rem; }
+.libraries-item {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  background: var(--elevated);
+}
+.libraries-item-head { display: flex; justify-content: space-between; gap: 0.75rem; align-items: baseline; }
+.libraries-item-meta { font-size: 0.8rem; margin: 0.35rem 0 0; }
