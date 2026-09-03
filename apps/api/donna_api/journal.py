@@ -360,25 +360,50 @@ def list_runs(db: Session, matter_id: str, *, limit: int = 50) -> list[JournalRu
     )
 
 
-def approve_run(db: Session, run: JournalRun, *, execute_stub: bool = True) -> JournalRun:
-    """Approve a planned run. Optionally advance stub steps to completed (demo execute)."""
+def approve_run(
+    db: Session,
+    run: JournalRun,
+    *,
+    execute_stub: bool = True,
+    config: dict | None = None,
+) -> JournalRun:
+    """Approve a planned / awaiting_human run. Optionally execute (stub or playbook runner)."""
     if run.status in _TERMINAL:
         raise JournalError(f"run is {run.status}", status_code=400)
     if run.status not in _APPROVABLE and run.status != STATUS_APPROVED:
         raise JournalError(f"cannot approve from status {run.status}", status_code=400)
+
+    gate_ordinals: set[int] = set()
+    if run.playbook_key:
+        # Lazy import avoids circular import at module load.
+        from donna_api.playbooks import gate_ordinals_for_run
+
+        gate_ordinals = gate_ordinals_for_run(run, config)
+
     run.status = STATUS_APPROVED
     run.updated_at = _now()
     for step in sorted(run.steps, key=lambda s: int(s.ordinal or 0)):
-        if step.status in {STATUS_PLANNED, STATUS_AWAITING_HUMAN}:
+        ordinal = int(step.ordinal or 0)
+        if step.status == STATUS_AWAITING_HUMAN:
+            # Mid-run gate cleared — approve this step so the runner may execute it.
+            step.status = STATUS_APPROVED
+        elif step.status == STATUS_PLANNED:
+            if ordinal in gate_ordinals:
+                # Leave gated steps planned until the runner pauses on them, then human approves.
+                continue
             step.status = STATUS_APPROVED
     db.flush()
     if execute_stub:
+        if run.playbook_key:
+            from donna_api.playbooks import execute_playbook_run
+
+            return execute_playbook_run(db, run, config=config)
         return execute_stub_run(db, run)
     return run
 
 
 def execute_stub_run(db: Session, run: JournalRun) -> JournalRun:
-    """Local demo execute: mark each step running then completed with outcome detail."""
+    """Local demo execute: mark each incomplete step running then completed with outcome detail."""
     if run.status in {STATUS_CANCELLED, STATUS_FAILED}:
         raise JournalError(f"run is {run.status}", status_code=400)
     run.status = STATUS_RUNNING
@@ -386,11 +411,11 @@ def execute_stub_run(db: Session, run: JournalRun) -> JournalRun:
     db.flush()
     steps = sorted(run.steps, key=lambda s: int(s.ordinal or 0))
     for step in steps:
-        if step.status == STATUS_CANCELLED:
+        if step.status in {STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED}:
             continue
         started = _now()
         step.status = STATUS_RUNNING
-        step.started_at = started
+        step.started_at = step.started_at or started
         db.flush()
         step.status = STATUS_COMPLETED
         step.finished_at = _now()
