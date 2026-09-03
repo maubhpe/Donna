@@ -6,8 +6,8 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 
 | Area | Role |
 |------|------|
-| **Legal Assistant** | Chat with propose-plan → approve & run (or cancel), optional **Single/Team** (Team = multi-specialist opt-in; Single default), playbooks (e.g. NDA), human-gated promote-to-library (single Approve), New chat with matter kept, Library toggle + Single/Team, a visible run journal, matter-file uploads, and citation pins |
-| **Matters** | Case workspaces — documents, chats, and reviews for one matter in one place |
+| **Legal Assistant** | Chat about a matter — **New chat**, Library on/off, **Single** or **Team**, propose a plan then approve or cancel, playbooks, and one-step **Approve** to publish into Libraries |
+| **Matters** | Case workspaces — search, edit, delete, and **Matter Home** (Overview · Docs · Assistant · Runs) |
 | **Libraries** | Shared firm knowledge (legislation, forms, precedents) via human-gated promote — not case files |
 | **Workflows** | Saved multi-step work you can run on a matter |
 | **Review Tables** | Compare documents side by side; pull answers from many files into one exportable grid |
@@ -15,7 +15,7 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 | **Word add-in** | Local Office.js task pane (no M365 cloud) |
 | **Deploy** | Docker Compose, native installers, Helm/PCAI recipes |
 
-Under the hood: API + worker + Next.js UI, local object storage, local vector store, LiteLLM-class task-class model routing (configured base URL only), fail-closed outbound allowlist, API on loopback by default (`127.0.0.1`).
+Under the hood: local API and worker, Next.js UI, local file and search stores, models only where you configure them, outbound calls fail closed, API on this machine by default.
 
 ## Install with Docker (default)
 
@@ -44,14 +44,14 @@ Provide Postgres, Redis, local object storage, and Qdrant yourself (or point at 
 
 ## Using Donna
 
-After install, open the Next.js UI (see `apps/web-next/README.md` for local Node startup). Sign in with the account created at install time.
+After install, open the web app and sign in with the account created at install time. (Local Node startup for developers: see `apps/web-next/README.md`.)
 
 **Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins also see Administration (Model Providers, Storage, Knowledge, Users/Groups, Command Center). Agents and Skills live under the profile / Settings menu.
 
 | Surface | What it’s for |
 |---------|----------------|
-| **Legal Assistant** | Compose and chat; optional **Library** toggle (off by default) and **Single/Team**; **Propose plan** or start a **playbook** (NDA chip · Playbooks… · `/nda` / `/playbook`); **Approve & run** or **Cancel**; mid-run gates for sensitive steps; **Promote** → scrub → human **Approve** / **Reject**; watch job-title progress in the run journal; upload into the active matter vault (files are indexed locally for search); answers can show **citation pins** you open to the source span; models are chosen by task through your **local gateway** (nothing phones home unless an admin allows it); pick a workflow; quick actions (Cite · Matter files · Libraries · Draft). |
-| **Matters** | Search, create, edit, delete. Primary open sets the matter chip and focuses Legal Assistant. **Matter Home** has Overview · Docs · Assistant · Runs. |
+| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team**. Propose a plan or start a playbook, then **Approve & run** or **Cancel**. **Promote** to Libraries is one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
+| **Matters** | Search, create, edit, or delete cases. Open a row to work it in Legal Assistant, or open **Matter Home** (Overview · Docs · Assistant · Runs). |
 | **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant as approve-gated plans. |
 | **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid you can export. |
