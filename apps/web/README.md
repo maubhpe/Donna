@@ -1,7 +1,10 @@
-# apps/web (legacy) — frozen
+# apps/web (legacy) -- FROZEN
 
-This Python `donna_web` UI is **legacy** and **not** the Compose primary UI.
+This Python donna_web UI is legacy and frozen.
 
-Docker Compose builds and serves **`apps/web-next`** (Next.js App Router) on port 3000. Do not add features here. Keep the tree only for reference and historical comparison.
+- Not the Compose primary UI.
+- Docker Compose builds and serves apps/web-next (Next.js) on port 3000.
+- Do not add features, nav, or styling here.
+- Keep the tree only for reference.
 
-For UI work, use `apps/web-next/`.
+For all product UI work, use apps/web-next/.
