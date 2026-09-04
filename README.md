@@ -1,18 +1,19 @@
 # Donna
 
-Donna is a **local-only** legal work application. It helps teams work matters with a vault, cited assistants, specialist workers, and optional Word insert/cite — on localhost, a private network, and/or Docker. Optional online providers stay **off** until an admin enables them. There is no silent cloud fallback.
+Donna is a **local-only** legal work application. It helps teams work matters with a vault, cited assistants, specialist workers, local Memory, firm Libraries, and a Word pane for insert and cite — on localhost, a private network, and/or Docker. Optional online providers stay **off** until an admin enables them. There is no silent cloud fallback.
 
 ## What you get
 
 | Area | Role |
 |------|------|
 | **Legal Assistant** | Chat about a matter — **New chat**, Library on/off, **Single** (default) or **Team**, propose a plan then approve or cancel (tools wait for your approve), multi-step closed runs with citations, playbooks for **NDA**, **MSA**, and **DPA** (issues list, counsel memo, and a Word redline with track-changes-style inserts and deletes — nothing auto-publishes to Libraries), and one-step **Approve** to publish into Libraries when you choose. With **Team** on: specialists can run in parallel waves, a challenger can push back on drafts before you accept, and you see live worker/job cards as work progresses — you still chat only with Legal Assistant / Chief of Staff |
-| **Matters** | Case workspaces — search, edit, delete, and **Matter Home** (Docs · Assistant · Review · Artifacts · Runs). Open a matter and browse files, chat, reviews, deliverables, and run history in one place |
-| **Libraries** | Shared firm knowledge (legislation, forms, precedents) via human-gated promote — not case files |
+| **Matters** | Case workspaces — search, edit, delete, and **Matter Home** (Docs · Assistant · Review · Artifacts · Runs · Memory). Open a matter and browse files, chat, reviews, deliverables, run history, and Memory in one place |
+| **Memory** | Donna remembers useful context for your work (local) — standing notes for you, a matter, or the firm that carry into the next Assistant run |
+| **Libraries** | Shared firm knowledge (legislation, forms, precedents). Turn **Library** on in Assistant to search that knowledge; promote into Libraries stays human-gated. Not case files |
 | **Workflows** | Saved multi-step work you can run on a matter |
 | **Review Tables** | Pull answers from many files into one grid; cells show real extracted answers or clear “not found”, with citations you can verify; export Excel |
 | **Command Center** | Admins only — see how the firm is using Donna (usage, active matters, who’s busy) |
-| **Word add-in** | Local Office.js task pane (no M365 cloud) |
+| **Word** | Local Word add-in / pane for insert and cite (no M365 cloud) — works with the open document on your machine |
 | **Deploy** | Docker Compose, native installers, Helm/PCAI recipes |
 
 Under the hood: local API and worker, Next.js UI, local file and search stores, models only where you configure them, outbound calls fail closed, API on this machine by default.
@@ -56,11 +57,13 @@ Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `a
 
 | Surface | What it’s for |
 |---------|----------------|
-| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team** (**Single** is the default). Propose a plan or start a playbook (**NDA**, **MSA**, or **DPA**), then **Approve & run** or **Cancel** — tools never run before you approve. After you approve, Donna can search and read matter files and draft in one run using only allowed tools, with citations. A playbook run walks the contract against the firm’s issues list and can deliver a counsel memo plus a Word redline (inserts and deletes in track-changes style). Playbook output stays on the matter — it does **not** automatically promote to Libraries. With **Team** on, Legal Assistant can run specialists in parallel waves; a challenger can push back on drafts before you accept; and you see live worker/job cards as work progresses. Chat stays through Legal Assistant / Chief of Staff only — not a second chat with specialists. **Promote** to Libraries is still one human **Approve** or **Reject** when you choose — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
-| **Matters** | Search, create, edit, or delete cases. Open a row to work it in Legal Assistant, or open **Matter Home** (Docs · Assistant · Review · Artifacts · Runs) — browse files, chat, reviews, deliverables, and run history in one place. |
-| **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
+| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team** (**Single** is the default). With **Library** on, Donna can also search firm knowledge from Libraries; with it off, search stays on the matter vault. Propose a plan or start a playbook (**NDA**, **MSA**, or **DPA**), then **Approve & run** or **Cancel** — tools never run before you approve. After you approve, Donna can search and read matter files and draft in one run using only allowed tools, with citations. A playbook run walks the contract against the firm’s issues list and can deliver a counsel memo plus a Word redline (inserts and deletes in track-changes style). Playbook output stays on the matter — it does **not** automatically promote to Libraries. With **Team** on, Legal Assistant can run specialists in parallel waves; a challenger can push back on drafts before you accept; and you see live worker/job cards as work progresses. Chat stays through Legal Assistant / Chief of Staff only — not a second chat with specialists. **Promote** to Libraries is still one human **Approve** or **Reject** when you choose — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
+| **Matters** | Search, create, edit, or delete cases. Open a row to work it in Legal Assistant, or open **Matter Home** (Docs · Assistant · Review · Artifacts · Runs · Memory) — browse files, chat, reviews, deliverables, run history, and Memory in one place. |
+| **Memory** | Donna remembers useful context for your work (local). Add standing notes for you or this matter (and firm-wide where allowed); they apply on the next Assistant run without re-pasting. |
+| **Libraries** | Shared **firm knowledge** you can reuse. Promote from a matter stays human-gated (**Approve** / **Reject**). When **Library** is on in Assistant or Word, Donna can search that firm knowledge; when off, it stays on the matter vault. Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. Playbooks (**NDA**, **MSA**, **DPA**) start from Legal Assistant as approve-gated plans — not from Workflows. |
 | **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid; each cell shows a real extracted answer or clear “not found”, with citations you can verify. Export Excel. |
+| **Word** | Local Word add-in / pane for insert and cite (no M365 cloud). Sign in on this machine, pick a matter, ask Donna with the open document as context, then insert the answer or citations into Word. |
 | **Recent Matters** | Matters you recently opened in this browser. |
 | **Assistant History** | Past chat threads — continue one in Legal Assistant. |
 | **Command Center** | Admins only. Usage, active matters, and who’s busy — download CSV on this host only. |
