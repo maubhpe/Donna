@@ -10,7 +10,7 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 | **Matters** | Case workspaces — search, edit, delete, and **Matter Home** (Overview · Docs · Assistant · Runs) |
 | **Libraries** | Shared firm knowledge (legislation, forms, precedents) via human-gated promote — not case files |
 | **Workflows** | Saved multi-step work you can run on a matter |
-| **Review Tables** | Compare documents side by side; pull answers from many files into one exportable grid |
+| **Review Tables** | Pull answers from many files into one grid; cells show real extracted answers or clear “not found”, with citations you can verify; export Excel |
 | **Command Center** | Admins only — see how the firm is using Donna (usage, active matters, who’s busy) |
 | **Word add-in** | Local Office.js task pane (no M365 cloud) |
 | **Deploy** | Docker Compose, native installers, Helm/PCAI recipes |
@@ -58,7 +58,7 @@ Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `a
 | **Matters** | Search, create, edit, or delete cases. Open a row to work it in Legal Assistant, or open **Matter Home** (Overview · Docs · Assistant · Runs). |
 | **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant as approve-gated plans. |
-| **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid you can export. |
+| **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid; each cell shows a real extracted answer or clear “not found”, with citations you can verify. Export Excel. |
 | **Recent Matters** | Matters you recently opened in this browser. |
 | **Assistant History** | Past chat threads — continue one in Legal Assistant. |
 | **Command Center** | Admins only. Usage, active matters, and who’s busy — download CSV on this host only. |
