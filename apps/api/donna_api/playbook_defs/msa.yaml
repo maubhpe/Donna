@@ -1,0 +1,47 @@
+# Donna MSA playbook (Phase 5). Template only — not legal advice / not AGPL.
+
+key: msa
+name: MSA review
+description: >
+  Master services agreement review against firm positions: issues extract,
+  redline, counsel memo. Local-only; never auto-promotes to Libraries.
+version: 1
+jurisdiction: AU+common-law
+aliases:
+  - msa
+  - master-services
+  - master-services-agreement
+issues:
+  - id: liability_cap
+    prompt: What is the liability cap and what is excluded from the cap?
+    severity: high
+    position: Prefer a cap at 12 months fees; carve-outs limited to IP infringement, confidentiality, and wilful misconduct.
+    fallback: Cap aggregate liability at fees paid in the prior 12 months.
+  - id: indemnities
+    prompt: What indemnities does each party give?
+    severity: high
+    position: Prefer mutual IP and confidentiality indemnities; avoid broad customer-only indemnity.
+    fallback: Narrow indemnity to third-party IP claims arising from deliverables.
+  - id: termination_for_convenience
+    prompt: Can either party terminate for convenience, and on what notice?
+    severity: medium
+    position: Prefer mutual termination for convenience on 30 days' notice after the initial term.
+    fallback: Either party may terminate for convenience on 30 days' written notice.
+  - id: ip_ownership
+    prompt: Who owns pre-existing IP and newly created deliverables?
+    severity: high
+    position: Supplier retains pre-existing IP; customer owns bespoke deliverables on payment.
+    fallback: Customer receives a licence to pre-existing IP embedded in deliverables.
+  - id: governing_law
+    prompt: What is the governing law and dispute resolution process?
+    severity: medium
+    position: Prefer Australian law with escalation then arbitration or courts in NSW.
+    fallback: Governing law of New South Wales, Australia.
+redline: true
+outputs:
+  - counsel_memo.docx
+  - redline.docx
+  - review_table
+gates:
+  - after: extract
+    type: lawyer_approve

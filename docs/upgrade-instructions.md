@@ -640,7 +640,7 @@ Do not “also quickly fix the UI” in the same PR.
 | 2 | Unstub Review Tables | done |
 | 3 | Challenger + parallel + stream | done |
 | 4 | Matter workspace UI | done |
-| 5 | Playbooks + OOXML redline | not started |
+| 5 | Playbooks + OOXML redline | done |
 | 6 | Memory + Libraries RAG + Word graphs | not started |
 | 7 | Admin-gated online skills | not started |
 | 8 | Evaluation harness | not started |

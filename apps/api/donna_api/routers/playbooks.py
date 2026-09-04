@@ -1,4 +1,4 @@
-"""Playbook catalog + start-run API (cw-4). Local-only; matter-scoped journal runs."""
+"""Playbook catalog + start-run API (Phase 5). Issues/redline/memo; local-only; no auto-promote."""
 
 from __future__ import annotations
 
@@ -85,7 +85,10 @@ def start_playbook_run(
     actor: Actor = Depends(get_actor),
     config: dict = Depends(settings_dep),
 ) -> dict:
-    """Create a planned journal run from a playbook (Approve & run in LA)."""
+    """Create a planned journal run from a playbook (Approve & run in LA).
+
+    Does not promote outputs to Libraries — human promote stays.
+    """
     matter = _get_matter(db, actor, matter_id)
     _require_edit(db, actor, matter)
     body = body or StartPlaybookIn()

@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-CLOSED_DEFAULTS = {"read_matter_files", "search_vault", "cite_sources", "write_deliverable"}
+CLOSED_DEFAULTS = {"read_matter_files", "search_vault", "cite_sources", "write_deliverable", "extract_clauses", "redline_docx", "draft_counsel_memo"}
 OFF_DEFAULTS = {"web_search", "fetch_url", "bash_sandbox"}
 
 

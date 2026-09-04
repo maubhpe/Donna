@@ -250,6 +250,9 @@ def execute_skill(
         "search_vault": "vault_search",
         "cite_sources": "cite",
         "write_deliverable": "write_output",
+        "extract_clauses": "extract_clauses",
+        "redline_docx": "redline_docx",
+        "draft_counsel_memo": "draft_counsel_memo",
     }
     tool_name = tools.get(s.slug)
     if tool_name is None:

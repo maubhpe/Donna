@@ -25,6 +25,9 @@ DEFAULT_SKILLS = [
     ("search_vault", "Search vault", True, True, "Closed tool: hybrid retrieval over the matter."),
     ("cite_sources", "Cite sources", True, True, "Closed tool: attach locators to answers."),
     ("write_deliverable", "Write deliverable", True, True, "Closed tool: write an output file."),
+    ("extract_clauses", "Extract clauses", True, True, "Closed tool: extract playbook issue answers with pins."),
+    ("redline_docx", "Redline DOCX", True, True, "Closed tool: OOXML tracked-change redline."),
+    ("draft_counsel_memo", "Draft counsel memo", True, True, "Closed tool: cited counsel memo docx."),
     ("web_search", "Web search", False, False, "Disabled. Web search stays off."),
     ("fetch_url", "Fetch URL", False, False, "Disabled generic HTTP connector."),
     ("bash_sandbox", "Bash sandbox", False, False, "Disabled host-shell tool."),
@@ -158,7 +161,7 @@ def seed_all(db: Session, config: dict) -> None:
                 if pack.get("body") and not row.body:
                     row.body = pack["body"]
                     row.tools_json = _json.dumps(pack.get("tools") or [])
-                if slug in {"read_matter_files", "search_vault", "cite_sources", "write_deliverable"}:
+                if slug in {"read_matter_files", "search_vault", "cite_sources", "write_deliverable", "extract_clauses", "redline_docx", "draft_counsel_memo"}:
                     row.enabled = True
                 if slug in {"web_search", "fetch_url", "bash_sandbox"}:
                     row.enabled = False

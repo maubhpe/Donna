@@ -5,7 +5,8 @@ Agent loop policy, LangGraph runtimes, SKILL.md parse/serialize, and Chief of St
 ## Closed sandbox
 
 Sandbox is network-off except closed tools: `vault_search`, `read_file`, `list_files`,
-`grep_files`, `glob_files`, `write_output`, `edit_output`, `cite`.
+`grep_files`, `glob_files`, `write_output`, `edit_output`, `cite`,
+`extract_clauses`, `redline_docx`, `draft_counsel_memo`.
 
 `web_search`, `fetch_url`, `bash`, Graph, MCP, and generic HTTP are denied.
 
@@ -13,6 +14,8 @@ Sandbox is network-off except closed tools: `vault_search`, `read_file`, `list_f
 
 - `donna_harness.graphs.assistant` — model ↔ closed-tools multi-turn loop with checkpointer
 - `donna_harness.graphs.workforce` — parallel specialist waves + explicit merge + challenger
+- `donna_harness.graphs.playbook` — Phase 5 playbook pipeline graph (retrieve→…→lawyer approve)
+- `donna_harness.graphs.redline` — Phase 5 OOXML tracked-change redline graph
 - `donna_harness.challenger` — strip/flag unverified sentences (deterministic, no GPU)
 - `donna_harness.checkpoint` — Postgres checkpointer when DSN is set; otherwise in-memory
 
