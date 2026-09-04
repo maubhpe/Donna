@@ -14,7 +14,6 @@ import {
 import { PlanCard } from "./assistant/plan-timeline";
 import {
   isPlanGate,
-  isRunning,
   stepLabel,
   type CitationPin,
   type PlanStep,
