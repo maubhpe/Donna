@@ -1,0 +1,40 @@
+id: dpa
+key: dpa
+name: DPA review
+description: Matter-scoped data processing agreement review.
+version: 1
+aliases:
+  - dpa
+  - data-processing
+issues:
+  - id: subprocessor
+    question: "May the processor appoint subprocessors?"
+    firm_position: "Prior written notice and a right to object"
+    fallback: "Prior written consent for new subprocessors"
+    severity: high
+    extract: { type: text }
+    redline: { action: replace_or_comment }
+  - id: breach_notice
+    question: "What is the personal-data-breach notice period?"
+    firm_position: "Notify without undue delay and within 48 hours"
+    fallback: "Notify within 48 hours of becoming aware"
+    severity: high
+    extract: { type: text }
+    redline: { action: replace_or_comment }
+outputs:
+  - memo_docx
+  - redline_docx
+steps:
+  - id: research
+    label: Research
+    detail: Gather DPA passages from the matter vault.
+    task_class: research
+  - id: review
+    label: Review
+    detail: Classify clauses against the issue list.
+    task_class: review
+  - id: redline
+    label: Redline
+    detail: Produce tracked-change DOCX and counsel memo. Human gate before publish.
+    task_class: draft
+    gate: true

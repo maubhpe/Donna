@@ -1,29 +1,43 @@
-# Donna starter playbook — NDA-style matter workflow (cw-4).
-# Template outline only: not legal advice, not AGPL content, not a firm form library paste.
-# Local-only; matter-scoped; never promotes to Libraries (that is cw-5).
-
+id: nda
 key: nda
 name: NDA review
 description: >
-  Matter-scoped NDA review: research vault context, review key issues,
-  then draft counsel notes. Invoke from Legal Assistant via Playbooks,
-  /nda, or /playbook nda.
-version: 1
+  Matter-scoped NDA review. Extract issues, compare to firm position,
+  then emit a counsel memo and a tracked-change redline.
+version: 2
 aliases:
   - nda
   - nda-review
   - nondisclosure
+issues:
+  - id: liability_cap
+    question: "What is the liability cap?"
+    firm_position: "Cap at 12 months fees"
+    fallback: "Cap at 12 months fees; exclude IP + confidentiality + data breach"
+    severity: high
+    extract: { type: money_or_text, find: "Liability is unlimited." }
+    redline: { action: replace_or_comment }
+  - id: governing_law
+    question: "What is the governing law?"
+    firm_position: "Laws of New South Wales"
+    fallback: "Laws of New South Wales, Australia"
+    severity: medium
+    extract: { type: text }
+    redline: { action: comment }
+outputs:
+  - memo_docx
+  - redline_docx
 steps:
   - id: research
     label: Research
-    detail: Gather NDA-related passages and parties from the matter vault.
+    detail: Gather NDA passages from the matter vault.
     task_class: research
   - id: review
     label: Review
-    detail: Flag key NDA issues, missing clauses, and negotiation points from vault context.
+    detail: Classify clauses against the issue list.
     task_class: review
-  - id: draft
-    label: Draft
-    detail: Prepare an NDA outline and counsel notes for this matter (local deliverable notes only).
+  - id: redline
+    label: Redline
+    detail: Produce tracked-change DOCX and counsel memo. Human gate before publish.
     task_class: draft
     gate: true
