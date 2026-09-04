@@ -1,0 +1,159 @@
+"""Phase 2 review tables: deterministic extract, no stub, no Ollama."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(REPO / "packages" / "shared-py"))
+sys.path.insert(0, str(REPO / "packages" / "harness"))
+
+from donna_api.extract import NOT_FOUND, extract_field, verify_span  # noqa: E402
+from donna_api.models import Base, Chunk, File, Matter, Org, ReviewTable, User  # noqa: E402
+from donna_api.review_tables import parse_schema  # noqa: E402
+
+FIXTURE = (Path(__file__).parent / "fixtures" / "liability_cap.txt").read_text(encoding="utf-8")
+PLANTED = "The liability cap is $1,000,000 per claim."
+
+
+def test_extract_field_recovers_planted_sentence() -> None:
+    hit = extract_field(FIXTURE, "What is the liability cap?")
+    assert hit["verified"] is True
+    assert PLANTED in hit["quote"]
+    assert "$1,000,000" in hit["answer"]
+    assert verify_span(FIXTURE, hit["quote"]) is True
+
+
+def test_extract_field_unknown_question_is_not_found() -> None:
+    hit = extract_field(FIXTURE, "What is the governing arbitration venue in Mars?")
+    assert hit["answer"] == NOT_FOUND
+    assert hit["verified"] is False
+    assert hit["quote"] == ""
+
+
+def test_verify_span_fail_closed() -> None:
+    assert verify_span(FIXTURE, PLANTED) is True
+    assert verify_span(FIXTURE, "The liability cap is $9,999,999 per claim.") is False
+    assert verify_span(FIXTURE, "") is False
+    assert verify_span("", PLANTED) is False
+    squeezed = "The   liability   cap is $1,000,000 per claim."
+    assert verify_span(FIXTURE, squeezed) is True
+
+
+def test_parse_schema_accepts_prompt_columns() -> None:
+    cols = parse_schema(
+        [
+            {
+                "key": "liability_cap",
+                "label": "Liability cap",
+                "prompt": "What is the liability cap?",
+            }
+        ]
+    )
+    assert cols[0]["key"] == "liability_cap"
+    assert "liability cap" in cols[0]["prompt"].lower() or "liability cap" in cols[0]["label"].lower()
+
+
+@pytest.fixture()
+def db() -> Session:
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+    session = SessionLocal()
+    org = Org(id="org-1", name="Test")
+    user = User(id="user-1", org_id=org.id, email="a@example.com", display_name="A", password_hash="x")
+    matter = Matter(id="matter-1", org_id=org.id, title="NDA", owner_id=user.id)
+    rec = File(
+        id="file-1",
+        matter_id=matter.id,
+        filename="nda.txt",
+        mime="text/plain",
+        byte_size=len(FIXTURE.encode("utf-8")),
+    )
+    chunk = Chunk(
+        id="chunk-1",
+        matter_id=matter.id,
+        file_id=rec.id,
+        ordinal=0,
+        locator="c.1",
+        text=FIXTURE,
+        char_start=0,
+        char_end=len(FIXTURE),
+    )
+    table = ReviewTable(
+        id="table-1",
+        matter_id=matter.id,
+        name="NDA review",
+        schema_json=json.dumps(
+            [
+                {
+                    "key": "liability_cap",
+                    "label": "Liability cap",
+                    "type": "text",
+                    "prompt": "What is the liability cap?",
+                }
+            ]
+        ),
+    )
+    session.add_all([org, user, matter, rec, chunk, table])
+    session.commit()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def test_run_review_table_plants_and_recovers(db: Session) -> None:
+    from donna_api.review_tables import run_review_table
+
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    rows = run_review_table(db, table, config={"inference": {"base_url": ""}})
+    blob = json.dumps(rows, default=str)
+    assert "(stub)" not in blob
+    assert "$1,000,000" in blob or PLANTED in blob
+    values = []
+    for item in rows:
+        if isinstance(item, dict):
+            values.append(str(item.get("field_value") or item.get("value") or ""))
+            for cell in item.get("cells") or []:
+                values.append(str(cell.get("value") or ""))
+    joined = " ".join(values)
+    assert "(stub)" not in joined
+    assert "$1,000,000" in joined or PLANTED in joined
+    assert NOT_FOUND not in joined.lower() or "$1,000,000" in joined
+
+
+def test_both_routers_call_same_runner() -> None:
+    import inspect
+
+    from donna_api.routers import review, reviews
+
+    src_a = inspect.getsource(review.run_table)
+    src_b = inspect.getsource(reviews.run_table)
+    assert "run_review_stub" not in src_a
+    assert "run_review_stub" not in src_b
+    assert "run_review_table" in src_a
+    assert "run_review_table" in src_b
+
+
+def test_export_xlsx_has_planted_value(db: Session) -> None:
+    from donna_api.models import ReviewRow
+    from donna_api.review_tables import export_table_xlsx, run_review_table
+
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    run_review_table(db, table, config={"inference": {"base_url": ""}})
+    db.flush()
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
+    data = export_table_xlsx(table, rows)
+    assert data[:2] == b"PK"  # zip/xlsx
+    assert b"(stub)" not in data

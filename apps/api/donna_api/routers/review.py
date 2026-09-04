@@ -7,10 +7,16 @@ from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
-from donna_api.deps import Actor, get_actor
+from donna_api.deps import Actor, get_actor, settings_dep
 from donna_api.models import ReviewRow, ReviewTable
-from donna_api.docx_export import CSV_MIME
-from donna_api.review_tables import ReviewSchemaError, export_table_csv, parse_schema, run_review_stub, table_out
+from donna_api.review_tables import (
+    ReviewSchemaError,
+    XLSX_MIME,
+    export_table_xlsx,
+    parse_schema,
+    run_review_table,
+    table_out,
+)
 from donna_api.routers.matters import _can_edit, _get_matter
 
 router = APIRouter(tags=["review"])
@@ -64,20 +70,25 @@ def get_table(table_id: str, db: Session = Depends(get_db), actor: Actor = Depen
 
 
 @router.post("/review-tables/{table_id}/run")
-def run_table(table_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+def run_table(
+    table_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
     t = db.get(ReviewTable, table_id)
     if t is None:
         raise HTTPException(status_code=404, detail="review table not found")
-    matter = _get_matter(db, actor, t.matter_id)
+    _get_matter(db, actor, t.matter_id)
     if not actor.has("reviewer"):
         raise HTTPException(status_code=403, detail="reviewers and above can run tables")
     try:
-        rows = run_review_stub(db, t)
+        rows = run_review_table(db, t, config=config)
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     audit(db, actor.id, actor.org_id, "review.run", "review_table", t.id)
     db.commit()
-    return {"table": table_out(t), "rows": rows, "mode": "stub"}
+    return {"table": table_out(t), "rows": rows, "mode": "extract"}
 
 
 @router.get("/review-tables/{table_id}/export")
@@ -88,16 +99,15 @@ def export_table(table_id: str, db: Session = Depends(get_db), actor: Actor = De
     _get_matter(db, actor, t.matter_id)
     rows = db.query(ReviewRow).filter(ReviewRow.table_id == t.id).order_by(ReviewRow.row_index).all()
     try:
-        data = export_table_csv(t, rows)
+        data = export_table_xlsx(t, rows)
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     name = "".join(c if c.isalnum() or c in "._- " else "_" for c in (t.name or "review")).strip() or "review"
     return Response(
         content=data,
-        media_type=CSV_MIME,
+        media_type=XLSX_MIME,
         headers={
-            "Content-Disposition": f'attachment; filename="{name}.csv"',
+            "Content-Disposition": f'attachment; filename="{name}.xlsx"',
             "X-Content-Type-Options": "nosniff",
         },
     )
-
