@@ -2,7 +2,7 @@
 
 App Router UI for Donna. After Docker install, open **http://127.0.0.1:3000** (or your configured bind/web port) and sign in. The Compose `web` service builds and serves this app — no separate Node process for normal use.
 
-Python `apps/web` (donna_web) remains in the tree for reference; Compose no longer builds it as the primary UI.
+Python `apps/web` (donna_web) is **frozen / legacy** and is not the Compose primary UI. See apps/web/README.md. Do not add features there.
 
 ## Optional local Node (contributors)
 
