@@ -4,7 +4,7 @@ Human-facing overview stays in the root [README](../README.md). Developer HTTP d
 
 ## Surfaces
 
-- **Legal Assistant:** New chat (keeps matter); Library Off/On (default Off); Single/Team (Team = specialist steps; Single default); propose-plan or playbook → Approve & run / Cancel; **Promote** → scrub → one human Approve/Reject (User/Group — no partner theatre); matter vault uploads; citation pins; local model gateway; closed-tool quick actions.
+- **Legal Assistant:** New chat (keeps matter); Library Off/On (default Off); Single/Team (Team = specialist steps; Single default); propose-plan or playbook → Approve & run / Cancel (no tools before you approve); after approve, a multi-step closed-tool loop can search matter files, read, and draft with citations in one durable local run; **Promote** → scrub → one human Approve/Reject (User/Group — no partner theatre); matter vault uploads; citation pins; local model gateway; closed-tool quick actions.
 - **Matters:** search, create, edit, delete; open into Legal Assistant or Matter Home (Overview · Docs · Assistant · Runs). Short empty copy only — not a how-to wall.
 - **Libraries:** shared firm knowledge (legislation / forms / precedents) populated only via human-gated promote from a matter. Not a matter-vault browser; published items stay shelf-only (not silent firm RAG).
 - **Workflows:** list and run published workflows on a matter. Playbooks are guided plans started from Legal Assistant (not a second chat).
