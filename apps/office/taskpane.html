@@ -30,13 +30,22 @@
       <label>Thread
         <select id="threads"></select>
       </label>
+      <label>Ask Donna
+        <textarea id="assist-query" rows="3" placeholder="e.g. Summarize indemnity and cite vault sources"></textarea>
+      </label>
+      <label class="row"><input id="library-on" type="checkbox" /> Library on (firm knowledge)</label>
       <div class="row">
-        <button class="primary" id="insert-output" type="button">Insert output</button>
+        <button class="primary" id="run-assist" type="button">Run with open doc</button>
+        <button id="request-redline" type="button">Request redline</button>
+      </div>
+      <div class="row">
+        <button id="insert-output" type="button">Insert output</button>
         <button id="insert-cite" type="button">Insert citations</button>
         <button id="insert-message" type="button">Insert last answer</button>
+        <button id="insert-assist" type="button">Insert answer</button>
       </div>
-      <div class="paper" id="preview">Select a matter. Insert uses Donna /v1 then the Word host.</div>
-      <p class="faint">Citation pins (file_id, ordinal, start/end) from /v1/office/cite and /v1/files/{id}/span</p>
+      <div class="paper" id="preview">Select a matter. Assist uses the open Word document as context (not chat alone).</div>
+      <p class="faint">Citation pins from Assistant (verified vault spans when available).</p>
       <div class="paper" id="pins">No citation pins.</div>
       <p class="faint" id="model-line"></p>
       <button id="signout" type="button">Sign out</button>

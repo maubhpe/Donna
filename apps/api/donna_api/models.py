@@ -484,7 +484,7 @@ class LibraryCollection(Base):
 
 
 class LibraryItem(Base):
-    """Published firm-library entry. Never auto-indexed to firm RAG in cw-5."""
+    """Published firm-library entry. Indexed to firm RAG on human Approve (Phase 6)."""
 
     __tablename__ = "library_items"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -499,7 +499,7 @@ class LibraryItem(Base):
     proposal_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     created_by: Mapped[str] = mapped_column(String(36), default="")
     approved_by: Mapped[str] = mapped_column(String(36), default="")
-    rag_indexed: Mapped[bool] = mapped_column(Boolean, default=False)  # always False this cut
+    rag_indexed: Mapped[bool] = mapped_column(Boolean, default=False)  # True after Approve index
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     __table_args__ = (Index("ix_library_items_org_created", "org_id", "created_at"),)
 
@@ -527,3 +527,42 @@ class PromoteProposal(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (Index("ix_promote_proposals_matter_created", "matter_id", "created_at"),)
+
+
+class MemoryItem(Base):
+    """Standing instructions (not training). Scopes: user | matter | org."""
+
+    __tablename__ = "memory_items"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    scope: Mapped[str] = mapped_column(String(16), default="user")  # user | matter | org
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(36), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    __table_args__ = (
+        Index("ix_memory_items_org_scope", "org_id", "scope"),
+        Index("ix_memory_items_matter", "matter_id"),
+        Index("ix_memory_items_user", "user_id"),
+    )
+
+
+class LibraryChunk(Base):
+    """Firm-library RAG chunk. Indexed only after human Approve (Phase 6)."""
+
+    __tablename__ = "library_chunks"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    library_item_id: Mapped[str] = mapped_column(ForeignKey("library_items.id"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, default=0)
+    locator: Mapped[str] = mapped_column(String(200), default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    tsv: Mapped[str] = mapped_column(Text, default="")
+    char_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    char_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    __table_args__ = (Index("ix_library_chunks_org_item", "org_id", "library_item_id"),)
+

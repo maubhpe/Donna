@@ -139,6 +139,8 @@ def run_assistant_for_plan(
     history: list[dict] | None = None,
     max_turns: int = 8,
     usage_out: dict | None = None,
+    library_on: bool = False,
+    document_context: str = "",
 ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
     """Execute the approved assistant graph. Returns (final_text, events, notes)."""
     if not approved:
@@ -173,13 +175,33 @@ def run_assistant_for_plan(
                 )
     start_events = [plan_event(run_id, step_payload)]
 
-    box = Sandbox(db, config, matter_id, actor_id)
+    box = Sandbox(
+        db, config, matter_id, actor_id, library_on=library_on, org_id=org_id
+    )
     slugs = enabled_slugs(db)
     tool_fn = make_sandbox_tool_fn(box)
     model_fn = make_model_fn(db, config, agent, usage_out=usage_out)
     dsn = postgres_url(config)
     checkpointer = get_checkpointer(dsn)
     allowed = allowed_tools_from_plan(plan)
+    system = ASSISTANT_SYSTEM
+    try:
+        from donna_api.memory import memory_system_suffix
+
+        mem = memory_system_suffix(
+            db, org_id=org_id, actor_id=actor_id, matter_id=matter_id
+        )
+        if mem:
+            system = system + "\n\n" + mem
+    except Exception:
+        pass
+    doc = (document_context or "").strip()
+    if doc:
+        system = (
+            system
+            + "\n\nOpen document context (Word pane; treat as extra matter context, not vault):\n"
+            + doc[:12000]
+        )
     final, events = run_assistant_loop(
         model_fn=model_fn,
         tool_fn=tool_fn,
@@ -190,7 +212,7 @@ def run_assistant_for_plan(
         allowed_tools=allowed,
         checkpointer=checkpointer,
         thread_id=run_id,
-        system_prompt=ASSISTANT_SYSTEM,
+        system_prompt=system,
         enabled_slugs=slugs,
         history=history,
     )
@@ -255,6 +277,8 @@ def run_workforce_for_plan(
     history: list[dict] | None = None,
     max_turns: int = 4,
     usage_out: dict | None = None,
+    library_on: bool = False,
+    document_context: str = "",
 ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
     """Execute parallel workforce graph after plan approve. Returns (final_text, events, notes)."""
     if not approved:
@@ -262,8 +286,17 @@ def run_workforce_for_plan(
 
     from donna_harness.graphs.workforce import run_workforce
 
-    box = Sandbox(db, config, matter_id, actor_id)
+    box = Sandbox(
+        db, config, matter_id, actor_id, library_on=library_on, org_id=org_id
+    )
     tool_fn = make_sandbox_tool_fn(box)
+    doc = (document_context or "").strip()
+    if doc:
+        query = (
+            (query or "")
+            + "\n\nOpen document context (Word pane):\n"
+            + doc[:12000]
+        )
     # Prefer deterministic closed-tool workers unless inference is configured.
     model_fn = None
     try:

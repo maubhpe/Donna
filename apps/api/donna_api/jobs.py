@@ -158,6 +158,7 @@ def process_assistant_run(run_id: str, config: dict | None = None) -> dict[str, 
             plan=plan,
             agent=cos,
             approved=True,
+            library_on=bool(payload.get("library_on")),
         )
         for task in tasks_for_run(db, run):
             if task.status in {"queued", "running", "approved"}:

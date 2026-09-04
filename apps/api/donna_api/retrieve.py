@@ -22,10 +22,13 @@ from donna_shared.egress import EgressDenied
 from donna_shared.inference import InferenceNotConfigured
 
 
-def resolve_vector_url(row: VectorStoreConfig | None, config: dict) -> str:
+def resolve_vector_url(row: VectorStoreConfig | None, config: dict | None) -> str:
     if row is not None and str(row.url or "").strip():
         return str(row.url).strip().rstrip("/")
-    return str(vector_url(config) or "").strip().rstrip("/")
+    try:
+        return str(vector_url(config if config else {"vector": {}}) or "").strip().rstrip("/")
+    except Exception:
+        return ""
 
 
 def _embed_cfg(config: dict) -> tuple[str, str, str]:
@@ -88,23 +91,72 @@ def maybe_index_vectors(
         return
 
 
-def hybrid_retrieve(db: Session, config: dict, matter_id: str, query: str, k: int = 8) -> list[dict]:
-    fts_hits = fts_search(db, matter_id, query, limit=k)
-    embed_url, embed_model, api_key = _embed_cfg(config)
-    row = _active_vector_row(db)
-    url = resolve_vector_url(row, config)
-    if not url or not embed_url or not embed_model:
-        return enrich_hits(db, fts_hits, matter_id)
-    vec_hits: list[dict] = []
-    try:
-        from donna_api.llm import embed_texts
+def hybrid_retrieve(
+    db: Session,
+    config: dict,
+    matter_id: str,
+    query: str,
+    k: int = 8,
+    *,
+    library_on: bool = False,
+    org_id: str | None = None,
+) -> list[dict]:
+    """Vault hybrid retrieve. When library_on, merge org firm-library FTS hits.
 
-        driver = get_vector_driver(row, config)
-        vectors = embed_texts(config, embed_url, api_key, embed_model, [query])
-        if vectors:
-            vec_hits = driver.search(vectors[0], k, matter_id)
-    except (InferenceNotConfigured, EgressDenied, Exception):
-        vec_hits = []
-    if vec_hits:
-        return enrich_hits(db, rrf_merge(fts_hits, vec_hits, k=k), matter_id)
-    return enrich_hits(db, fts_hits, matter_id)
+    Library off (default) restores vault-only retrieval.
+    """
+    cfg = config or {}
+    fts_hits = fts_search(db, matter_id, query, limit=k)
+    embed_url, embed_model, api_key = _embed_cfg(cfg)
+    vault: list[dict]
+    if not embed_url or not embed_model:
+        vault = enrich_hits(db, fts_hits, matter_id)
+    else:
+        row = _active_vector_row(db)
+        url = resolve_vector_url(row, cfg)
+        if not url:
+            vault = enrich_hits(db, fts_hits, matter_id)
+        else:
+            vec_hits: list[dict] = []
+            try:
+                from donna_api.llm import embed_texts
+
+                driver = get_vector_driver(row, cfg)
+                vectors = embed_texts(cfg, embed_url, api_key, embed_model, [query])
+                if vectors:
+                    vec_hits = driver.search(vectors[0], k, matter_id)
+            except (InferenceNotConfigured, EgressDenied, Exception):
+                vec_hits = []
+            if vec_hits:
+                vault = enrich_hits(db, rrf_merge(fts_hits, vec_hits, k=k), matter_id)
+            else:
+                vault = enrich_hits(db, fts_hits, matter_id)
+    if not library_on:
+        return vault
+    oid = (org_id or "").strip()
+    if not oid and matter_id:
+        from donna_api.models import Matter
+
+        m = db.get(Matter, matter_id)
+        oid = m.org_id if m is not None else ""
+    if not oid:
+        return vault
+    from donna_api.library_rag import library_fts_search
+
+    lib_hits = library_fts_search(db, oid, query, limit=k)
+    if not lib_hits:
+        return vault
+    merged = rrf_merge(vault, lib_hits, k=k)
+    # Preserve firm-library provenance (rrf_merge labels everything hybrid).
+    lib_ids = {h.get("chunk_id") for h in lib_hits if h.get("chunk_id")}
+    lib_item_ids = {h.get("library_item_id") for h in lib_hits if h.get("library_item_id")}
+    for h in merged:
+        if h.get("chunk_id") in lib_ids or h.get("library_item_id") in lib_item_ids:
+            h["source"] = "library"
+            if not h.get("library_item_id"):
+                for lh in lib_hits:
+                    if lh.get("chunk_id") == h.get("chunk_id"):
+                        h["library_item_id"] = lh.get("library_item_id")
+                        h["collection_key"] = lh.get("collection_key")
+                        break
+    return merged

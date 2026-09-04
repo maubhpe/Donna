@@ -480,10 +480,10 @@ Start set: **NDA, MSA, DPA** only.
 
 **DoD**
 
-- [ ] A user Memory item affects the next Assistant run without being re-pasted.
-- [ ] Promoting a precedent and enabling Library causes a hit in a later matter search.
-- [ ] Word insert uses a verified citation payload already produced by the graph.
-- [ ] Turning Library off restores vault-only retrieval.
+- [x] A user Memory item affects the next Assistant run without being re-pasted.
+- [x] Promoting a precedent and enabling Library causes a hit in a later matter search.
+- [x] Word insert uses a verified citation payload already produced by the graph.
+- [x] Turning Library off restores vault-only retrieval.
 
 **Stop if:** Library toggle does nothing, or Word pane wraps `/chat` with no document context.
 
@@ -641,7 +641,7 @@ Do not “also quickly fix the UI” in the same PR.
 | 3 | Challenger + parallel + stream | done |
 | 4 | Matter workspace UI | done |
 | 5 | Playbooks + OOXML redline | done |
-| 6 | Memory + Libraries RAG + Word graphs | not started |
+| 6 | Memory + Libraries RAG + Word graphs | done |
 | 7 | Admin-gated online skills | not started |
 | 8 | Evaluation harness | not started |
 

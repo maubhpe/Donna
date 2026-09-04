@@ -11,6 +11,7 @@ import { DocsTab } from "./docs-tab";
 import { ArtifactsTab } from "./artifacts-tab";
 import { RunsTab } from "./runs-tab";
 import { ReviewTab } from "./review-tab";
+import { MemoryTab } from "./memory-tab";
 import {
   type ConvoMini,
   type DocPinTarget,
@@ -186,6 +187,7 @@ export function MatterWorkspace({
           <TabsTrigger value="review">Review</TabsTrigger>
           <TabsTrigger value="artifacts">Artifacts</TabsTrigger>
           <TabsTrigger value="runs">Runs</TabsTrigger>
+          <TabsTrigger value="memory">Memory</TabsTrigger>
         </TabsList>
 
         <TabsContent value="docs">
@@ -233,6 +235,10 @@ export function MatterWorkspace({
 
         <TabsContent value="runs">
           <RunsTab runs={runs} onOpenAssistant={openInLA} />
+        </TabsContent>
+
+        <TabsContent value="memory">
+          <MemoryTab matterId={id} />
         </TabsContent>
       </Tabs>
     </div>

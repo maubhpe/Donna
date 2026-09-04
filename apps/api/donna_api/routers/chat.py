@@ -65,6 +65,7 @@ class ChatIn(BaseModel):
     run: bool = False
     step_ids: list[str] = []
     steps: list[PlanStepIn] = []
+    library_on: bool = False  # Phase 6: firm Libraries RAG when True; default vault-only
 
 
 class PlanIn(BaseModel):
@@ -73,11 +74,13 @@ class PlanIn(BaseModel):
     assign: list[str] = []
     steps: list[PlanStepIn] = []
     run: bool = False
+    library_on: bool = False
 
 
 class ApproveIn(BaseModel):
     step_ids: list[str] = []
     run: bool = False
+    library_on: bool = False
 
 
 class RejectIn(BaseModel):
@@ -87,11 +90,13 @@ class RejectIn(BaseModel):
 class RetrieveIn(BaseModel):
     query: str
     k: int = 8
+    library_on: bool = False
 
 
 class ToolIn(BaseModel):
     name: str
     matter_id: str | None = None
+    library_on: bool = False
     query: str = ""
     file_id: str | None = None
     pattern: str = ""
@@ -221,8 +226,16 @@ def invoke_closed_tool(
         raise HTTPException(status_code=400, detail="matter_id required")
     matter = _get_matter(db, actor, body.matter_id)
     if name == "vault_search":
-        hits = hybrid_retrieve(db, config, matter.id, body.query or "", 8)
-        return {"tool": name, "hits": hits, "mode": "hybrid" if hits and hits[0].get("source") == "hybrid" else "fts"}
+        hits = hybrid_retrieve(
+            db,
+            config,
+            matter.id,
+            body.query or "",
+            8,
+            library_on=bool(getattr(body, "library_on", False)),
+            org_id=actor.org_id,
+        )
+        return {"tool": name, "hits": hits, "mode": "hybrid" if hits and hits[0].get("source") == "hybrid" else "fts", "library_on": bool(getattr(body, "library_on", False))}
     if name == "list_files":
         files = db.query(File).filter(File.matter_id == matter.id, File.deleted_at.is_(None)).all()
         return {"tool": name, "files": [{"id": f.id, "filename": f.filename} for f in files]}
@@ -278,9 +291,17 @@ def retrieve(
     config: dict = Depends(settings_dep),
 ) -> dict:
     _get_matter(db, actor, matter_id)
-    hits = hybrid_retrieve(db, config, matter_id, body.query, body.k)
+    hits = hybrid_retrieve(
+        db,
+        config,
+        matter_id,
+        body.query,
+        body.k,
+        library_on=bool(body.library_on),
+        org_id=actor.org_id,
+    )
     mode = "hybrid" if any(h.get("source") == "hybrid" for h in hits) else "fts"
-    return {"hits": hits, "mode": mode}
+    return {"hits": hits, "mode": mode, "library_on": bool(body.library_on)}
 
 
 @router.get("/conversations")
@@ -466,6 +487,7 @@ def create_plan(
             agent_id=cos.id,
             query=body.text,
             plan=plan,
+            library_on=bool(getattr(body, "library_on", False)),
         )
         _journal_mirror_plan(
             db,
@@ -479,7 +501,7 @@ def create_plan(
         )
         view = plan_view(run, _tasks)
         if body.run:
-            view = approve_plan(db, config, run, actor, run_now=True)
+            view = approve_plan(db, config, run, actor, run_now=True, library_on=bool(getattr(body, 'library_on', False)))
             _journal_sync_status(db, run, approved=True, execute_stub=False)
     except (PlanDenied, ToolDenied) as exc:
         _raise_plan(exc)
@@ -526,6 +548,7 @@ def approve_plan_run(
             actor,
             step_ids=list(body.step_ids or []),
             run_now=bool(body.run),
+            library_on=bool(getattr(body, "library_on", False)),
         )
     except (PlanDenied, ToolDenied) as exc:
         _raise_plan(exc)
@@ -629,8 +652,8 @@ def chat_stream(
                 conversation_id=convo.id,
                 agent_id=cos.id,
                 query=body.text,
-                plan=plan_obj,
-            )
+                plan=plan_obj
+        )
             _journal_mirror_plan(
                 db,
                 actor=actor,
@@ -642,7 +665,7 @@ def chat_stream(
                 config=config,
             )
             if body.run:
-                view = approve_plan(db, config, plan_run, actor, run_now=True)
+                view = approve_plan(db, config, plan_run, actor, run_now=True, library_on=bool(body.library_on))
                 notes = view.get("notes") or []
                 events = view.get("events") or []
                 _journal_sync_status(db, plan_run, approved=True, execute_stub=False)
@@ -652,7 +675,10 @@ def chat_stream(
     except (PlanDenied, ToolDenied) as exc:
         _raise_plan(exc)
 
-    hits = hybrid_retrieve(db, config, matter.id, body.text, 6)
+    hits = hybrid_retrieve(
+        db, config, matter.id, body.text, 6,
+        library_on=bool(body.library_on), org_id=actor.org_id,
+    )
     prior = (
         db.query(Message)
         .filter(Message.conversation_id == convo.id)
@@ -674,6 +700,15 @@ def chat_stream(
     stored_hits = hits
     stored_history = history
     stored_cos_id = cos.id
+    stored_library_on = bool(body.library_on)
+    try:
+        from donna_api.memory import memory_system_suffix
+
+        stored_memory = memory_system_suffix(
+            db, org_id=actor.org_id, actor_id=actor.id, matter_id=matter.id
+        )
+    except Exception:
+        stored_memory = ""
 
     def gen():
         yield _sse(
@@ -719,6 +754,7 @@ def chat_stream(
                         notes=stored_notes,
                         history=stored_history,
                         usage_out=usage_out,
+                        memory_block=stored_memory,
                     ):
                         parts.append(token)
                         yield _sse({"type": "token", "text": token})
