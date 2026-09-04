@@ -30,7 +30,7 @@
       <label>Thread
         <select id="threads"></select>
       </label>
-      <label>Ask Donna (same Assistant graph)
+      <label>Ask Donna
         <textarea id="assist-query" rows="3" placeholder="e.g. Summarize indemnity and cite vault sources"></textarea>
       </label>
       <label class="row"><input id="library-on" type="checkbox" /> Library on (firm knowledge)</label>
@@ -42,10 +42,10 @@
         <button id="insert-output" type="button">Insert output</button>
         <button id="insert-cite" type="button">Insert citations</button>
         <button id="insert-message" type="button">Insert last answer</button>
-        <button id="insert-assist" type="button">Insert graph answer</button>
+        <button id="insert-assist" type="button">Insert answer</button>
       </div>
-      <div class="paper" id="preview">Select a matter. Assist uses the open Word document as graph context (not a bare /chat wrap).</div>
-      <p class="faint">Citation pins from the Assistant graph (verified vault spans when file_id present).</p>
+      <div class="paper" id="preview">Select a matter. Assist uses the open Word document as context (not chat alone).</div>
+      <p class="faint">Citation pins from Assistant (verified vault spans when available).</p>
       <div class="paper" id="pins">No citation pins.</div>
       <p class="faint" id="model-line"></p>
       <button id="signout" type="button">Sign out</button>

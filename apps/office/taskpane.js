@@ -312,7 +312,7 @@
     var libraryOn = $("library-on") && $("library-on").checked;
     readOpenDocument().then(function (docText) {
       if (!(docText || "").trim()) {
-        throw new Error("Open document is empty — Donna needs document context (not a bare /chat wrap)");
+        throw new Error("Open document is empty — Donna needs the document text as context");
       }
       return post("/v1/office/assist", {
         matter_id: matterId,
@@ -330,7 +330,7 @@
       state.pins = payload.pins || payload.citations || [];
       showPins(state.pins);
       $("preview").textContent = payload.text || "(empty)";
-      $("model-line").textContent = "Graph: " + (payload.graph || mode) +
+      $("model-line").textContent = "Mode: " + (payload.graph || mode) +
         " · doc chars " + (payload.document_chars || 0) +
         " · Library " + (payload.library_on ? "on" : "off");
     }).catch(function (err) {
