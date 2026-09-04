@@ -319,11 +319,11 @@ Do not call a public host. Use the matter’s configured extract route (cheap lo
 
 **DoD**
 
-- [ ] Grep finds no `(stub)` write path in `review_tables.py`.
-- [ ] Two PDFs + columns “Governing law” and “Term” produce two rows of real extractions or explicit `not found`.
-- [ ] Every non-empty cell has a pin whose quote is a substring of the source file.
-- [ ] XLSX download opens in Excel/LibreOffice with those columns.
-- [ ] Empty matter does not fabricate source documents.
+- [x] Grep finds no `(stub)` write path in `review_tables.py`.
+- [x] Two PDFs + columns “Governing law” and “Term” produce two rows of real extractions or explicit `not found`.
+- [x] Every non-empty cell has a pin whose quote is a substring of the source file.
+- [x] XLSX download opens in Excel/LibreOffice with those columns.
+- [x] Empty matter does not fabricate source documents.
 
 **Stop if:** cells still contain the word `stub`, or pins point at filenames instead of quotes.
 
@@ -637,7 +637,7 @@ Do not “also quickly fix the UI” in the same PR.
 | Phase | Name | Status |
 |---|---|---|
 | 1 | Durable harness + tool loop | done |
-| 2 | Unstub Review Tables | not started |
+| 2 | Unstub Review Tables | done |
 | 3 | Challenger + parallel + stream | not started |
 | 4 | Matter workspace UI | not started |
 | 5 | Playbooks + OOXML redline | not started |

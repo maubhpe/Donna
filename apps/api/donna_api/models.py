@@ -316,6 +316,8 @@ class ReviewRow(Base):
     field_key: Mapped[str] = mapped_column(String(200), default="")
     field_value: Mapped[str] = mapped_column(Text, default="")
     locator: Mapped[str] = mapped_column(String(200), default="")
+    # Verified citation pin JSON: {file_id, locator, quote, start, end}; empty when not found.
+    pin_json: Mapped[str] = mapped_column(Text, default="")
 
 
 class Connector(Base):

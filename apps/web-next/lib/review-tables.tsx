@@ -62,7 +62,7 @@ function tableColumns(t: ReviewTableRow | null | undefined): ReviewColumn[] {
   return Array.isArray(cols) ? cols : [];
 }
 
-/** Pivot flat field_key cells into grid rows by row_index (API shape from review stub). */
+/** Pivot flat field_key cells into grid rows by row_index. */
 function pivotReviewRows(
   cells: ReviewCellRow[] | undefined,
   columns: ReviewColumn[],
@@ -97,23 +97,30 @@ function pivotReviewRows(
     });
 }
 
-async function downloadReviewCsv(tableId: string, fallbackName: string) {
-  const res = await fetch(`/v1/review-tables/${tableId}/export`, { credentials: "include" });
-  const text = await res.text();
+async function downloadReviewExport(
+  tableId: string,
+  fallbackName: string,
+  format: "csv" | "xlsx",
+) {
+  const res = await fetch(`/v1/review-tables/${tableId}/export?format=${format}`, {
+    credentials: "include",
+  });
   if (!res.ok) {
+    const body = await res.text();
     let detail = res.statusText || "export failed";
     try {
-      const data = JSON.parse(text) as { detail?: unknown };
+      const data = JSON.parse(body) as { detail?: unknown };
       if (typeof data.detail === "string") detail = data.detail;
     } catch {
-      if (text.trim()) detail = text.slice(0, 200);
+      if (body.trim()) detail = body.slice(0, 200);
     }
     throw new Error(detail);
   }
   const cd = res.headers.get("Content-Disposition") || "";
   const m = /filename="([^"]+)"/i.exec(cd);
-  const filename = m?.[1] || `${fallbackName || "review"}.csv`;
-  const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+  const ext = format === "xlsx" ? "xlsx" : "csv";
+  const filename = m?.[1] || `${fallbackName || "review"}.${ext}`;
+  const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -123,6 +130,7 @@ async function downloadReviewCsv(tableId: string, fallbackName: string) {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
 
 export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [matterId, setMatterId] = useState("");
@@ -267,12 +275,12 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     }
   }
 
-  async function onExport() {
+  async function onExport(format: "csv" | "xlsx" = "csv") {
     if (!selected || !detail) return;
     setExportPending(true);
     setExportError("");
     try {
-      await downloadReviewCsv(selected, detail.name || "review");
+      await downloadReviewExport(selected, detail.name || "review", format);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "export failed");
     } finally {
@@ -442,9 +450,17 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   className="btn"
                   type="button"
                   disabled={exportPending}
-                  onClick={() => void onExport()}
+                  onClick={() => void onExport("csv")}
                 >
                   {exportPending ? "Exporting…" : "Export CSV"}
+                </button>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={exportPending}
+                  onClick={() => void onExport("xlsx")}
+                >
+                  {exportPending ? "Exporting…" : "Export Excel"}
                 </button>
                 <button
                   className="btn primary"
@@ -484,7 +500,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                 <p className="empty-title">No rows yet</p>
                 <p className="muted">
                   Run a review to pull answers from the matter&apos;s documents into this grid. You can
-                  still export the empty table as CSV.
+                  still export the empty table as CSV or Excel.
                 </p>
               </div>
             ) : (

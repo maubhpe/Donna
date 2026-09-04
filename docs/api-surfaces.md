@@ -45,9 +45,10 @@ Human install and product overview live in the root [README](../README.md). This
 - List: `GET /v1/matters/{id}/review-tables`
 - Detail: `GET /v1/review-tables/{id}`
 - Create: `POST /v1/matters/{id}/review-tables` (default Extract/Risk schema)
-- Run: `POST /v1/review-tables/{id}/run` (local stub)
-- Export: `GET /v1/review-tables/{id}/export`
-- Existing `/v1` only; no extraction rewrite in REFOCUS copy cuts.
+- Run: `POST /v1/review-tables/{id}/run` (per-cell extract + `verify_span`; `mode=extract`)
+- Cell override: `PATCH /v1/review-tables/{id}/rows/{row_id}` (audited; clears pin)
+- Export: `GET /v1/review-tables/{id}/export?format=csv|xlsx`
+- Empty matters yield zero rows (no fabricated documents / no stub cells).
 
 ## Command Center (app_admin)
 

@@ -132,7 +132,7 @@ def execute_specialist_turn(db: Session, config: dict, task: Any, actor: Any = N
         result["citations_required"] = True
     elif wtype == "reviewer":
         from donna_api.models import ReviewTable
-        from donna_api.review_tables import run_review_stub
+        from donna_api.review_tables import run_review
 
         payload: dict = {}
         try:
@@ -148,7 +148,7 @@ def execute_specialist_turn(db: Session, config: dict, task: Any, actor: Any = N
             result["rows"] = []
             result["note"] = "no review table; create one with a column schema"
         else:
-            result["rows"] = run_review_stub(db, table)
+            result["rows"] = run_review(db, table, config=config)
             result["table_id"] = table.id
         events.append(record_event(db, task.id, "tool", {"tool": "vault_search", "status": "end"}))
     elif wtype == "drafter":

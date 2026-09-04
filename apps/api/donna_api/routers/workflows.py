@@ -10,7 +10,7 @@ from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, require_role, settings_dep
 from donna_api.models import ReviewTable, Skill, Workflow, WorkflowRun
-from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_stub
+from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review
 from donna_api.routers.matters import _get_matter
 from donna_api.skills_exec import SkillDenied, assert_skill_runnable
 
@@ -109,7 +109,7 @@ def run_workflow(
             table = ReviewTable(matter_id=matter.id, name=str(step.get("name") or w.name), schema_json=json.dumps(cols))
             db.add(table)
             db.flush()
-            rows = run_review_stub(db, table)
+            rows = run_review(db, table, config=config)
             results.append({"kind": "tabular_review", "table_id": table.id, "rows": rows})
             continue
         slug = str(step.get("skill") or step.get("slug") or "")

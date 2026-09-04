@@ -1,16 +1,32 @@
+"""Compatibility review routes — same semantics as routers.review (live runner).
+
+Unmounted by main._mount_v1 (which loads `review`). Kept in sync so two
+semantics cannot diverge: run/export use review_tables.run_review.
+"""
+
 from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, settings_dep
-from donna_api.models import File, Output, ReviewCell, ReviewRow, ReviewTable
-from donna_api.orchestrate import run_specialist
+from donna_api.docx_export import CSV_MIME, XLSX_MIME
+from donna_api.models import File, Output, ReviewRow, ReviewTable
+from donna_api.review_tables import (
+    ReviewSchemaError,
+    export_table_csv,
+    export_table_xlsx,
+    override_cell,
+    parse_schema,
+    run_review,
+    table_out,
+)
 from donna_api.routers.matters import _can_edit, _get_matter
 from donna_api.sandbox import Sandbox
 
@@ -34,90 +50,48 @@ class OutputIn(BaseModel):
     mime: str = "text/markdown"
 
 
-def _cols(table: ReviewTable) -> list[dict]:
-    try:
-        data = json.loads(table.schema_json or "[]")
-    except json.JSONDecodeError:
-        data = []
-    if not isinstance(data, list):
-        return []
-    out = []
-    for i, col in enumerate(data):
-        if not isinstance(col, dict):
-            continue
-        key = str(col.get("key") or f"col_{i+1}")
-        out.append({"key": key, "name": str(col.get("name") or key), "prompt": str(col.get("prompt") or "")})
-    return out
+class CellOverrideIn(BaseModel):
+    value: str = ""
 
 
-def _table_out(db: Session, table: ReviewTable) -> dict:
-    cols = _cols(table)
-    rows = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
-    cells = db.query(ReviewCell).filter(ReviewCell.table_id == table.id).all()
-    cell_map = {(c.row_id, c.column_key): c for c in cells}
-    row_out = []
-    for r in rows:
-        row_cells = []
-        for col in cols:
-            c = cell_map.get((r.id, col["key"]))
-            cites = []
-            if c:
-                try:
-                    cites = json.loads(c.citations_json or "[]")
-                except json.JSONDecodeError:
-                    cites = []
-            row_cells.append(
-                {
-                    "id": c.id if c else "",
-                    "column_key": col["key"],
-                    "value": c.value if c else "",
-                    "status": c.status if c else "empty",
-                    "citations": cites,
-                }
-            )
-        row_out.append(
+def _schema_from_body(columns: list[ColumnIn]) -> list[dict]:
+    cols = []
+    for i, c in enumerate(columns or []):
+        key = (c.key or c.name or f"col_{i + 1}").strip().lower().replace(" ", "_")
+        cols.append(
             {
-                "id": r.id,
-                "label": r.label or r.field_key,
-                "file_id": r.file_id,
-                "locator": r.locator,
-                "cells": row_cells,
+                "key": key,
+                "label": c.name,
+                "name": c.name,
+                "type": "text",
+                "prompt": c.prompt,
             }
         )
-    return {
-        "id": table.id,
-        "matter_id": table.matter_id,
-        "name": table.name,
-        "columns": cols,
-        "rows": row_out,
-    }
-
-
-def _ensure_cells(db: Session, table: ReviewTable) -> None:
-    cols = _cols(table)
-    rows = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
-    existing = {(c.row_id, c.column_key) for c in db.query(ReviewCell).filter(ReviewCell.table_id == table.id)}
-    for r in rows:
-        for col in cols:
-            key = (r.id, col["key"])
-            if key in existing:
-                continue
-            db.add(
-                ReviewCell(
-                    table_id=table.id,
-                    row_id=r.id,
-                    column_key=col["key"],
-                    value="",
-                    status="empty",
-                )
-            )
+    if not cols:
+        cols = [
+            {
+                "key": "extract",
+                "label": "Extract",
+                "name": "Extract",
+                "type": "text",
+                "prompt": "Extract the key facts from this document.",
+            },
+            {
+                "key": "risk",
+                "label": "Risk",
+                "name": "Risk",
+                "type": "text",
+                "prompt": "Note legal or commercial risks.",
+            },
+        ]
+    return parse_schema(cols)
 
 
 @router.get("/matters/{matter_id}/reviews")
 def list_reviews(matter_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
     _get_matter(db, actor, matter_id)
     tables = db.query(ReviewTable).filter(ReviewTable.matter_id == matter_id).all()
-    return {"reviews": [_table_out(db, t) for t in tables]}
+    return {"reviews": [table_out(t) for t in tables]}
 
 
 @router.post("/matters/{matter_id}/reviews")
@@ -130,21 +104,16 @@ def create_review(
     matter = _get_matter(db, actor, matter_id)
     if not _can_edit(db, actor, matter):
         raise HTTPException(status_code=403, detail="cannot create review")
-    cols = []
-    for i, c in enumerate(body.columns or []):
-        key = (c.key or c.name or f"col_{i+1}").strip().lower().replace(" ", "_")
-        cols.append({"key": key, "name": c.name, "prompt": c.prompt})
-    if not cols:
-        cols = [
-            {"key": "extract", "name": "Extract", "prompt": "Extract the key facts from this document."},
-            {"key": "risk", "name": "Risk", "prompt": "Note legal or commercial risks."},
-        ]
+    try:
+        cols = _schema_from_body(body.columns)
+    except ReviewSchemaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     t = ReviewTable(matter_id=matter.id, name=body.name or "Review", schema_json=json.dumps(cols))
     db.add(t)
     audit(db, actor.id, actor.org_id, "review.create", "review_table")
     db.commit()
     db.refresh(t)
-    return {"review": _table_out(db, t)}
+    return {"review": table_out(t)}
 
 
 @router.get("/reviews/{table_id}")
@@ -153,7 +122,8 @@ def get_review(table_id: str, db: Session = Depends(get_db), actor: Actor = Depe
     if t is None:
         raise HTTPException(status_code=404, detail="review not found")
     _get_matter(db, actor, t.matter_id)
-    return {"review": _table_out(db, t)}
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == t.id).order_by(ReviewRow.row_index).all()
+    return {"review": table_out(t, rows)}
 
 
 @router.post("/reviews/{table_id}/rows/from-vault")
@@ -165,50 +135,7 @@ def rows_from_vault(table_id: str, db: Session = Depends(get_db), actor: Actor =
     if not _can_edit(db, actor, matter):
         raise HTTPException(status_code=403, detail="cannot edit review")
     files = db.query(File).filter(File.matter_id == matter.id, File.deleted_at.is_(None)).all()
-    have = {r.file_id for r in db.query(ReviewRow).filter(ReviewRow.table_id == t.id)}
-    added = 0
-    for f in files:
-        if f.id in have:
-            continue
-        db.add(ReviewRow(table_id=t.id, file_id=f.id, label=f.filename, field_key=f.filename, locator="doc"))
-        added += 1
-    _ensure_cells(db, t)
-    db.commit()
-    return {"review": _table_out(db, t), "added": added}
-
-
-def _run_cell(db: Session, config: dict, actor: Actor, table: ReviewTable, cell: ReviewCell) -> ReviewCell:
-    row = db.get(ReviewRow, cell.row_id)
-    cols = {c["key"]: c for c in _cols(table)}
-    col = cols.get(cell.column_key) or {"prompt": cell.column_key, "name": cell.column_key}
-    prompt = col.get("prompt") or col.get("name") or cell.column_key
-    query = f"{prompt}\nDocument: {row.label if row else ''}"
-    box = Sandbox(db, config, table.matter_id, actor.id)
-    search = box.invoke("vault_search", query=query, k=4)
-    hits = (search.data or {}).get("hits") or []
-    if row and row.file_id:
-        read = box.invoke("read_file", file_id=row.file_id)
-        excerpt = (read.data or {}).get("text") or ""
-    else:
-        excerpt = ""
-    note = run_specialist(
-        db,
-        config,
-        matter_id=table.matter_id,
-        org_id=actor.org_id,
-        actor_id=actor.id,
-        worker_type="reviewer",
-        query=query,
-    )
-    value = note.get("text") or ""
-    if not value:
-        quotes = " ".join(h.get("quote") or "" for h in hits[:2])
-        value = (quotes or excerpt[:800] or "No vault passage matched this column.").strip()
-    cell.value = value[:4000]
-    cell.status = "done" if note.get("status") == "completed" else "done"
-    cell.citations_json = json.dumps(hits[:6])
-    cell.model_name = note.get("model_name") or ""
-    return cell
+    return {"review": table_out(t), "added": len(files)}
 
 
 @router.post("/reviews/{table_id}/run")
@@ -221,37 +148,48 @@ def run_table(
     t = db.get(ReviewTable, table_id)
     if t is None:
         raise HTTPException(status_code=404, detail="review not found")
-    matter = _get_matter(db, actor, t.matter_id)
+    _get_matter(db, actor, t.matter_id)
     if not actor.has("reviewer"):
         raise HTTPException(status_code=403, detail="cannot run review")
-    _ensure_cells(db, t)
-    db.flush()
-    cells = db.query(ReviewCell).filter(ReviewCell.table_id == t.id).all()
-    for cell in cells:
-        _run_cell(db, config, actor, t, cell)
+    try:
+        rows = run_review(db, t, config=config)
+    except ReviewSchemaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     audit(db, actor.id, actor.org_id, "review.run", "review_table", t.id)
     db.commit()
-    return {"review": _table_out(db, t)}
+    return {"review": table_out(t), "rows": rows, "mode": "extract"}
 
 
-@router.post("/reviews/{table_id}/cells/{cell_id}/run")
-def run_cell(
+@router.patch("/reviews/{table_id}/rows/{row_id}")
+def patch_review_cell(
     table_id: str,
-    cell_id: str,
+    row_id: str,
+    body: CellOverrideIn,
     db: Session = Depends(get_db),
     actor: Actor = Depends(get_actor),
-    config: dict = Depends(settings_dep),
 ) -> dict:
     t = db.get(ReviewTable, table_id)
     if t is None:
         raise HTTPException(status_code=404, detail="review not found")
-    _get_matter(db, actor, t.matter_id)
-    cell = db.get(ReviewCell, cell_id)
-    if cell is None or cell.table_id != t.id:
+    matter = _get_matter(db, actor, t.matter_id)
+    if not _can_edit(db, actor, matter):
+        raise HTTPException(status_code=403, detail="cannot edit review")
+    row = db.get(ReviewRow, row_id)
+    if row is None or row.table_id != t.id:
         raise HTTPException(status_code=404, detail="cell not found")
-    _run_cell(db, config, actor, t, cell)
+    override_cell(db, row, value=body.value, actor_id=actor.id)
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "review.override",
+        "review_row",
+        row.id,
+        detail=f"field={row.field_key}",
+    )
     db.commit()
-    return {"review": _table_out(db, t)}
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == t.id).order_by(ReviewRow.row_index).all()
+    return {"review": table_out(t, rows)}
 
 
 @router.delete("/reviews/{table_id}")
@@ -262,7 +200,6 @@ def delete_review(table_id: str, db: Session = Depends(get_db), actor: Actor = D
     matter = _get_matter(db, actor, t.matter_id)
     if not _can_edit(db, actor, matter):
         raise HTTPException(status_code=403, detail="cannot delete")
-    db.query(ReviewCell).filter(ReviewCell.table_id == t.id).delete()
     db.query(ReviewRow).filter(ReviewRow.table_id == t.id).delete()
     db.delete(t)
     db.commit()
@@ -323,7 +260,9 @@ def list_review_tables(matter_id: str, db: Session = Depends(get_db), actor: Act
 
 
 @router.post("/matters/{matter_id}/review-tables")
-def create_review_table(matter_id: str, body: TableIn, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+def create_review_table(
+    matter_id: str, body: TableIn, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)
+) -> dict:
     data = create_review(matter_id, body, db, actor)
     return {"table": data["review"]}
 
@@ -339,7 +278,9 @@ class RowsIn(BaseModel):
 
 
 @router.post("/review-tables/{table_id}/rows")
-def review_table_rows(table_id: str, body: RowsIn | None = None, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+def review_table_rows(
+    table_id: str, body: RowsIn | None = None, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)
+) -> dict:
     data = rows_from_vault(table_id, db, actor)
     return {"table": data["review"], "added": data.get("added", 0)}
 
@@ -352,4 +293,38 @@ def review_table_run(
     config: dict = Depends(settings_dep),
 ) -> dict:
     data = run_table(table_id, db, actor, config)
-    return {"table": data["review"]}
+    return {"table": data["review"], "rows": data.get("rows"), "mode": data.get("mode", "extract")}
+
+
+@router.get("/review-tables/{table_id}/export")
+def review_table_export(
+    table_id: str,
+    format: str = Query(default="csv", pattern="^(csv|xlsx)$"),
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> Response:
+    t = db.get(ReviewTable, table_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="review not found")
+    _get_matter(db, actor, t.matter_id)
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == t.id).order_by(ReviewRow.row_index).all()
+    name = "".join(c if c.isalnum() or c in "._- " else "_" for c in (t.name or "review")).strip() or "review"
+    try:
+        if format == "xlsx":
+            data = export_table_xlsx(t, rows)
+            media = XLSX_MIME
+            filename = f"{name}.xlsx"
+        else:
+            data = export_table_csv(t, rows)
+            media = CSV_MIME
+            filename = f"{name}.csv"
+    except ReviewSchemaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(
+        content=data,
+        media_type=media,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
