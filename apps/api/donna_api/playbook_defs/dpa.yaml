@@ -1,0 +1,47 @@
+# Donna DPA playbook (Phase 5). Template only — not legal advice / not AGPL.
+
+key: dpa
+name: DPA review
+description: >
+  Data processing agreement review against firm privacy positions: issues extract,
+  redline, counsel memo. Local-only; never auto-promotes to Libraries.
+version: 1
+jurisdiction: AU+common-law
+aliases:
+  - dpa
+  - data-processing
+  - data-processing-agreement
+issues:
+  - id: processing_instructions
+    prompt: Does the processor only process personal data on documented instructions?
+    severity: high
+    position: Prefer clear documented-instructions clause with written change control.
+    fallback: Processor shall process personal data only on documented instructions of the controller.
+  - id: subprocessors
+    prompt: How are subprocessors appointed and what notice / objection rights exist?
+    severity: high
+    position: Prefer prior written notice and objection rights before new subprocessors.
+    fallback: Processor must give 14 days' prior notice of new subprocessors; controller may object on reasonable grounds.
+  - id: international_transfers
+    prompt: What safeguards apply to cross-border transfers of personal data?
+    severity: high
+    position: Prefer transfers only with APP 8 / GDPR-equivalent safeguards (SCCs or adequacy).
+    fallback: Cross-border transfers only with appropriate safeguards and controller notice.
+  - id: security_measures
+    prompt: What technical and organisational security measures are required?
+    severity: medium
+    position: Prefer explicit TOMs aligned to ISO 27001-class controls and encryption in transit/at rest.
+    fallback: Processor shall implement appropriate technical and organisational measures including encryption in transit and at rest.
+  - id: breach_notification
+    prompt: What is the personal-data breach notification timeline to the controller?
+    severity: high
+    position: Prefer notice without undue delay and within 48–72 hours of becoming aware.
+    fallback: Notify the controller without undue delay and within 72 hours of becoming aware of a personal-data breach.
+redline: true
+outputs:
+  - counsel_memo.docx
+  - redline.docx
+  - review_table
+gates:
+  - after: extract
+    type: lawyer_approve

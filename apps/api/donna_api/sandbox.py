@@ -183,3 +183,166 @@ class Sandbox:
         rec.text_body = content
         rec.byte_size = len((content or "").encode("utf-8"))
         return ToolResult(ok=True, data={"id": rec.id, "filename": rec.filename})
+
+
+
+    def extract_field(self, file_id: str = "", prompt: str = "", column_key: str = "", **_kwargs) -> ToolResult:
+        """Closed tool: extract one field from a vault file with verify_span."""
+        from donna_api.review_tables import extract_field as _extract_field, file_source_text
+
+        source, _ = file_source_text(self.db, file_id)
+        f = self.db.get(File, file_id)
+        filename = f.filename if f is not None else ""
+        column = {
+            "key": column_key or "extract",
+            "label": column_key or "extract",
+            "prompt": prompt or "",
+            "type": "text",
+        }
+        result = _extract_field(
+            self.db,
+            matter_id=self.matter_id,
+            file_id=file_id,
+            column=column,
+            source_text=source,
+            filename=filename,
+            config=self.config,
+        )
+        return ToolResult(ok=True, data=result if isinstance(result, dict) else {"value": result})
+
+    def verify_span(self, file_id: str = "", quote: str = "", **_kwargs) -> ToolResult:
+        """Closed tool: prove a quote exists in the file text."""
+        from donna_api.review_tables import file_source_text, verify_span as _verify_span
+
+        source, _ = file_source_text(self.db, file_id)
+        span = _verify_span(source, quote or "")
+        if span is None:
+            return ToolResult(ok=True, data={"ok": False, "start": None, "end": None})
+        start, end = span
+        return ToolResult(ok=True, data={"ok": True, "start": start, "end": end})
+
+    def extract_clauses(self, playbook_key: str = "nda", **_kwargs) -> ToolResult:
+        """Closed tool: extract playbook issues vs matter contract into a review grid."""
+        from donna_api.playbooks import get_playbook
+        from donna_api.playbook_runtime import run_playbook_pipeline
+
+        pb = get_playbook(playbook_key or "nda", self.config)
+        if pb is None:
+            return ToolResult(ok=False, error="playbook not found")
+        if not pb.issues:
+            return ToolResult(ok=False, error="playbook has no issues")
+        artifacts = run_playbook_pipeline(
+            self.db,
+            matter_id=self.matter_id,
+            playbook=pb,
+            source_docx=None,
+            actor_id=self.actor_id,
+        )
+        return ToolResult(
+            ok=True,
+            data={
+                "playbook_key": pb.key,
+                "issues": [i.to_dict() for i in artifacts.issues],
+                "review_rows": artifacts.review_rows,
+                "source_filename": artifacts.source_filename,
+            },
+        )
+
+    def redline_docx(
+        self,
+        playbook_key: str = "nda",
+        find: str = "",
+        replace: str = "",
+        **_kwargs,
+    ) -> ToolResult:
+        """Closed tool: build OOXML redline with tracked changes."""
+        import base64
+
+        from donna_api.playbooks import get_playbook
+        from donna_api.playbook_runtime import propose_redline_edits, run_playbook_pipeline
+        from donna_api.redline import RedlineEdit, build_redline_docx, has_tracked_changes
+
+        edits: list[RedlineEdit] = []
+        if find:
+            edits.append(RedlineEdit(find=find, replace=replace or "", author="Donna"))
+        else:
+            pb = get_playbook(playbook_key or "nda", self.config)
+            if pb is None:
+                return ToolResult(ok=False, error="playbook not found")
+            artifacts = run_playbook_pipeline(
+                self.db,
+                matter_id=self.matter_id,
+                playbook=pb,
+                source_docx=None,
+                actor_id=self.actor_id,
+            )
+            edits = propose_redline_edits(artifacts.issues)
+            if artifacts.redline_docx:
+                rec = self.write_output(
+                    filename="redline.docx",
+                    content=base64.b64encode(artifacts.redline_docx).decode("ascii"),
+                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+                return ToolResult(
+                    ok=True,
+                    data={
+                        "output_id": (rec.data or {}).get("id"),
+                        "has_tracked_changes": artifacts.redline_has_tracked_changes,
+                        "edit_count": len(edits),
+                    },
+                )
+        data = build_redline_docx(title="Redline", body=find or " ", edits=edits)
+        rec = self.write_output(
+            filename="redline.docx",
+            content=base64.b64encode(data).decode("ascii"),
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        return ToolResult(
+            ok=True,
+            data={
+                "output_id": (rec.data or {}).get("id"),
+                "has_tracked_changes": has_tracked_changes(data),
+                "edit_count": len(edits),
+            },
+        )
+
+    def draft_counsel_memo(self, playbook_key: str = "nda", **_kwargs) -> ToolResult:
+        """Closed tool: compile counsel_memo.docx with verified pins or counsel inference."""
+        import base64
+
+        from donna_api.docx_export import DOCX_MIME
+        from donna_api.playbooks import get_playbook
+        from donna_api.playbook_runtime import run_playbook_pipeline, store_playbook_outputs
+
+        pb = get_playbook(playbook_key or "nda", self.config)
+        if pb is None:
+            return ToolResult(ok=False, error="playbook not found")
+        artifacts = run_playbook_pipeline(
+            self.db,
+            matter_id=self.matter_id,
+            playbook=pb,
+            source_docx=None,
+            actor_id=self.actor_id,
+        )
+        outs = store_playbook_outputs(
+            self.db,
+            matter_id=self.matter_id,
+            actor_id=self.actor_id,
+            artifacts=artifacts,
+        )
+        memo = next((o for o in outs if o.filename == "counsel_memo.docx"), None)
+        return ToolResult(
+            ok=True,
+            data={
+                "output_id": memo.id if memo else None,
+                "filename": "counsel_memo.docx",
+                "byte_size": len(artifacts.counsel_memo_docx),
+                "verified_pins": sum(1 for i in artifacts.issues if i.assertion_kind == "verified_pin"),
+                "counsel_inferences": sum(
+                    1 for i in artifacts.issues if i.assertion_kind == "counsel_inference"
+                ),
+                "promoted": False,
+                "mime": DOCX_MIME,
+                "preview": (artifacts.counsel_memo_text or "")[:2000],
+            },
+        )

@@ -11,6 +11,11 @@ CLOSED_TOOLS = {
     "write_output",
     "edit_output",
     "cite",
+    "extract_field",
+    "verify_span",
+    "extract_clauses",
+    "redline_docx",
+    "draft_counsel_memo",
 }
 
 FORBIDDEN_TOOLS = {
@@ -33,6 +38,11 @@ SKILL_FOR_TOOL = {
     "cite": "cite_sources",
     "write_output": "write_deliverable",
     "edit_output": "write_deliverable",
+    "extract_field": "extract_clauses",
+    "verify_span": "cite_sources",
+    "extract_clauses": "extract_clauses",
+    "redline_docx": "redline_docx",
+    "draft_counsel_memo": "draft_counsel_memo",
 }
 
 # Skills treated as enabled when the caller omits an explicit slug set (unit tests).

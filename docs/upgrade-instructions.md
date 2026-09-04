@@ -454,10 +454,10 @@ Start set: **NDA, MSA, DPA** only.
 
 **DoD**
 
-- [ ] NDA playbook produces `counsel_memo.docx` and a review grid, not markdown-only.
-- [ ] When a source `.docx` exists, redline output contains tracked changes (w:del/w:ins or equivalent python-docx revisions).
-- [ ] Every memo assertion either cites a verified pin or is marked as counsel inference.
-- [ ] Playbook cannot promote to Libraries by itself (human promote stays).
+- [x] NDA playbook produces `counsel_memo.docx` and a review grid, not markdown-only.
+- [x] When a source `.docx` exists, redline output contains tracked changes (w:del/w:ins or equivalent python-docx revisions).
+- [x] Every memo assertion either cites a verified pin or is marked as counsel inference.
+- [x] Playbook cannot promote to Libraries by itself (human promote stays).
 
 **Stop if:** playbook is still three `task_class` labels.
 
@@ -640,7 +640,7 @@ Do not “also quickly fix the UI” in the same PR.
 | 2 | Unstub Review Tables | done |
 | 3 | Challenger + parallel + stream | done |
 | 4 | Matter workspace UI | done |
-| 5 | Playbooks + OOXML redline | not started |
+| 5 | Playbooks + OOXML redline | done |
 | 6 | Memory + Libraries RAG + Word graphs | not started |
 | 7 | Admin-gated online skills | not started |
 | 8 | Evaluation harness | not started |
