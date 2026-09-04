@@ -144,6 +144,35 @@ def run_assistant_for_plan(
     if not approved:
         return "Plan is awaiting approval. No tools ran.", [], []
 
+    from donna_harness.events import plan_event
+
+    step_payload: list[dict] = []
+    if plan is not None:
+        for i, s in enumerate(plan.steps or []):
+            step_payload.append(
+                {
+                    "id": getattr(s, "id", None) or f"step-{i}",
+                    "worker_type": s.worker_type,
+                    "label": s.worker_type.replace("_", " ").title(),
+                    "status": "running",
+                    "tools": list(s.tools or []),
+                    "order": s.order,
+                }
+            )
+        if not step_payload and plan.workers:
+            for i, w in enumerate(plan.workers):
+                step_payload.append(
+                    {
+                        "id": f"step-{i}",
+                        "worker_type": w,
+                        "label": str(w).replace("_", " ").title(),
+                        "status": "running",
+                        "tools": [],
+                        "order": i,
+                    }
+                )
+    start_events = [plan_event(run_id, step_payload)]
+
     box = Sandbox(db, config, matter_id, actor_id)
     slugs = enabled_slugs(db)
     tool_fn = make_sandbox_tool_fn(box)
@@ -165,6 +194,7 @@ def run_assistant_for_plan(
         enabled_slugs=slugs,
         history=history,
     )
+    events = start_events + list(events or [])
     text = str(final.get("final_text") or "")
     citations = list(box.citations)
     notes = [

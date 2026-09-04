@@ -443,20 +443,71 @@ def approve_plan(
     run.status = STATUS_APPROVED
     db.flush()
     enqueued: list[dict] = []
-    from donna_api.jobs import enqueue_assistant_run, enqueue_agent_task
+    from donna_api.jobs import enqueue_assistant_run
 
     ok = enqueue_assistant_run(run.id)
     enqueued.append({"run_id": run.id, "arq": bool(ok), "kind": "assistant"})
-    if not ok:
-        for task in approved:
-            ok_t = enqueue_agent_task(task.id)
-            enqueued.append({"task_id": task.id, "arq": bool(ok_t)})
+    if ok:
+        view = plan_view(run, tasks_for_run(db, run))
+        view["executed"] = False
+        view["enqueued"] = enqueued
+        view["events"] = events
+        view["results"] = results
+        view["notes"] = _notes_from_results(results)
+        return view
+
+    # Queue unavailable: run assistant in-process. Never fall back to one-shot specialists.
+    for task in approved:
+        task.status = STATUS_RUNNING
+    db.flush()
+    from donna_api.graph_runtime import run_assistant_for_plan
+    from donna_api.models import Agent
+
+    payload = _loads(run.payload_json)
+    query = str(payload.get("query") or "")
+    plan = plan_from_run(run, tasks)
+    cos = db.get(Agent, run.agent_id) if run.agent_id else None
+    if cos is None:
+        org_id = str(payload.get("org_id") or "")
+        cos = (
+            db.query(Agent)
+            .filter(Agent.org_id == org_id, Agent.kind == "chief_of_staff")
+            .first()
+        )
+    if cos is None:
+        raise PlanDenied(
+            "Chief of Staff is not configured; cannot run assistant without queue",
+            status_code=500,
+        )
+    actor_id = str(payload.get("actor_id") or (getattr(actor, "id", "") if actor else ""))
+    text, evs, notes = run_assistant_for_plan(
+        db,
+        config,
+        matter_id=run.matter_id,
+        org_id=str(payload.get("org_id") or ""),
+        actor_id=actor_id,
+        run_id=run.id,
+        query=query,
+        plan=plan,
+        agent=cos,
+        approved=True,
+    )
+    events.extend(evs)
+    results.append({"run_id": run.id, "worker_type": "assistant", "result": {"text": text}})
+    for task in approved:
+        task.status = STATUS_COMPLETED
+        task.result_json = json.dumps({"assistant": True, "text": (text or "")[:4000]}, default=str)
+    pending = [t for t in tasks_for_run(db, run) if t.status in _HOLD_STATUSES]
+    run.status = STATUS_COMPLETED if not pending else STATUS_RUNNING
+    run.result_json = (text or "")[:4000]
+    db.flush()
     view = plan_view(run, tasks_for_run(db, run))
-    view["executed"] = False
+    view["executed"] = True
     view["enqueued"] = enqueued
     view["events"] = events
     view["results"] = results
-    view["notes"] = _notes_from_results(results)
+    view["notes"] = notes or _notes_from_results(results)
+    view["queue_fallback"] = "in_process_assistant"
     return view
 
 
