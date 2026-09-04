@@ -1,0 +1,255 @@
+"""Closed-tool agent loop. Production planner lives here, not keyword heuristics."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
+
+WRITE_TOOLS = frozenset({"write_output", "edit_output"})
+MAX_STEPS = 8
+
+InvokeTool = Callable[..., Any]
+InvokeLlm = Callable[[list[dict], list[dict]], "LlmDecision"]
+
+
+@dataclass
+class LlmDecision:
+    content: str = ""
+    tool_calls: list[dict] = field(default_factory=list)
+
+
+@dataclass
+class LoopState:
+    messages: list[dict] = field(default_factory=list)
+    citations: list[dict] = field(default_factory=list)
+    artifacts: list[dict] = field(default_factory=list)
+    events: list[dict] = field(default_factory=list)
+    pending_writes: list[dict] = field(default_factory=list)
+    status: str = "running"
+    text: str = ""
+    thread_id: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "messages": list(self.messages),
+            "citations": list(self.citations),
+            "artifacts": list(self.artifacts),
+            "events": list(self.events),
+            "pending_writes": list(self.pending_writes),
+            "status": self.status,
+            "text": self.text,
+            "thread_id": self.thread_id,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict | None) -> "LoopState":
+        data = raw or {}
+        return cls(
+            messages=list(data.get("messages") or []),
+            citations=list(data.get("citations") or []),
+            artifacts=list(data.get("artifacts") or []),
+            events=list(data.get("events") or []),
+            pending_writes=list(data.get("pending_writes") or []),
+            status=str(data.get("status") or "running"),
+            text=str(data.get("text") or ""),
+            thread_id=str(data.get("thread_id") or ""),
+        )
+
+
+def closed_tool_schemas() -> list[dict]:
+    """OpenAI-style tool schemas. Forbidden tools are never listed."""
+    props = {
+        "vault_search": {"query": {"type": "string"}, "k": {"type": "integer"}},
+        "read_file": {"file_id": {"type": "string"}},
+        "list_files": {},
+        "grep_files": {"pattern": {"type": "string"}, "k": {"type": "integer"}},
+        "cite": {
+            "filename": {"type": "string"},
+            "locator": {"type": "string"},
+            "quote": {"type": "string"},
+            "file_id": {"type": "string"},
+            "chunk_id": {"type": "string"},
+        },
+        "write_output": {
+            "filename": {"type": "string"},
+            "content": {"type": "string"},
+            "mime": {"type": "string"},
+        },
+        "edit_output": {"output_id": {"type": "string"}, "content": {"type": "string"}},
+    }
+    required = {
+        "vault_search": ["query"],
+        "read_file": ["file_id"],
+        "grep_files": ["pattern"],
+        "cite": ["quote"],
+        "write_output": ["content"],
+        "edit_output": ["output_id", "content"],
+    }
+    out = []
+    for name in sorted(CLOSED_TOOLS):
+        fields = props.get(name) or {}
+        out.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": f"Closed sandbox tool {name}. Network is off.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": fields,
+                        "required": required.get(name) or [],
+                    },
+                },
+            }
+        )
+    return out
+
+
+def assert_tool_name(name: str, enabled_slugs: set[str] | None = None) -> str:
+    tool = (name or "").strip()
+    if tool in FORBIDDEN_TOOLS:
+        raise ToolDenied(
+            f"{tool} is off: sandbox network is off; Graph, MCP, generic HTTP, "
+            "web_search, fetch_url, and bash_sandbox stay disabled"
+        )
+    return assert_closed_tool(tool, enabled_slugs or set())
+
+
+def _normalize_calls(raw: list[dict] | None) -> list[dict]:
+    calls = []
+    for i, item in enumerate(raw or []):
+        if not isinstance(item, dict):
+            continue
+        fn = item.get("function") if isinstance(item.get("function"), dict) else item
+        name = str(fn.get("name") or item.get("name") or "").strip()
+        args = fn.get("arguments") if "arguments" in fn else item.get("arguments") or item.get("args") or {}
+        if isinstance(args, str):
+            import json
+
+            try:
+                args = json.loads(args or "{}")
+            except json.JSONDecodeError:
+                args = {"_raw": args}
+        if not isinstance(args, dict):
+            args = {}
+        calls.append({"id": str(item.get("id") or f"call_{i}"), "name": name, "arguments": args})
+    return calls
+
+
+def run_tool_loop(
+    *,
+    invoke_llm: InvokeLlm,
+    invoke_tool: InvokeTool,
+    state: LoopState | None = None,
+    enabled_slugs: set[str] | None = None,
+    require_approve_writes: bool = True,
+    approve_pending: bool = False,
+    max_steps: int = MAX_STEPS,
+) -> LoopState:
+    """ReAct loop over closed tools. write_output/edit_output interrupt until approved."""
+    box = state or LoopState()
+    slugs = enabled_slugs or set()
+    schemas = closed_tool_schemas()
+
+    if approve_pending and box.pending_writes:
+        for call in list(box.pending_writes):
+            result = _exec_tool(invoke_tool, call, slugs, box)
+            box.events.append({"type": "tool", "name": call["name"], "status": "approved"})
+            if call["name"] in WRITE_TOOLS and isinstance(result, dict):
+                box.artifacts.append(result)
+        box.pending_writes = []
+        box.status = "running"
+
+    if box.status == "interrupted" and box.pending_writes and not approve_pending:
+        return box
+
+    for _ in range(max(1, max_steps)):
+        decision = invoke_llm(box.messages, schemas)
+        if not isinstance(decision, LlmDecision):
+            decision = LlmDecision(content=str(decision or ""))
+        calls = _normalize_calls(decision.tool_calls)
+        if decision.content:
+            box.text = decision.content
+            box.messages.append({"role": "assistant", "content": decision.content})
+        if not calls:
+            box.status = "completed"
+            return box
+
+        held: list[dict] = []
+        for call in calls:
+            name = call.get("name") or ""
+            try:
+                assert_tool_name(name, slugs)
+            except ToolDenied as exc:
+                box.events.append({"type": "tool_denied", "name": name, "error": str(exc)})
+                box.messages.append(
+                    {
+                        "role": "tool",
+                        "name": name,
+                        "content": str(exc),
+                    }
+                )
+                continue
+            if require_approve_writes and name in WRITE_TOOLS:
+                held.append(call)
+                box.events.append({"type": "interrupt", "name": name, "status": "awaiting_approval"})
+                continue
+            result = _exec_tool(invoke_tool, call, slugs, box)
+            box.events.append({"type": "tool", "name": name, "status": "ok"})
+            if name in WRITE_TOOLS and isinstance(result, dict):
+                box.artifacts.append(result)
+        if held:
+            box.pending_writes = held
+            box.status = "interrupted"
+            return box
+    box.status = "completed"
+    return box
+
+
+def _exec_tool(invoke_tool: InvokeTool, call: dict, slugs: set[str], box: LoopState) -> dict:
+    name = call["name"]
+    args = call.get("arguments") or {}
+    raw = invoke_tool(name, **args)
+    data = _tool_payload(raw)
+    hits = data.get("hits") or data.get("citations") or []
+    if isinstance(hits, list):
+        box.citations.extend(h for h in hits if isinstance(h, dict))
+    if name == "cite" and data:
+        box.citations.append(data)
+    box.messages.append(
+        {
+            "role": "tool",
+            "name": name,
+            "tool_call_id": call.get("id") or "",
+            "content": _clip(data),
+        }
+    )
+    return data
+
+
+def _tool_payload(raw: Any) -> dict:
+    if raw is None:
+        return {}
+    data = getattr(raw, "data", None)
+    if isinstance(data, dict):
+        err = getattr(raw, "error", "") or ""
+        if err and not getattr(raw, "ok", True):
+            return {"error": err}
+        return data
+    if isinstance(raw, dict):
+        return raw
+    return {"result": str(raw)}
+
+
+def _clip(data: dict) -> str:
+    import json
+
+    text = json.dumps(data, default=str)
+    return text[:4000]
+
+
+def resume_loop(state: LoopState, **kwargs) -> LoopState:
+    """Resume after process restart or lawyer approve."""
+    return run_tool_loop(state=state, approve_pending=True, **kwargs)

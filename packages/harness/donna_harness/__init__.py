@@ -1,5 +1,14 @@
-"""Network-off sandbox policy and specialist planning."""
+"""Closed-tool harness. Production planner is the tool loop, not keyword heuristics."""
 
+from donna_harness.graphs import graph_available, run_assistant_graph
+from donna_harness.loop import (
+    LlmDecision,
+    LoopState,
+    assert_tool_name,
+    closed_tool_schemas,
+    resume_loop,
+    run_tool_loop,
+)
 from donna_harness.plan import (
     Plan,
     PlanStep,
@@ -9,7 +18,10 @@ from donna_harness.plan import (
 )
 from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
 
+PRODUCTION_PLANNER = "run_tool_loop"
+
 __all__ = [
+    "PRODUCTION_PLANNER",
     "Plan",
     "PlanStep",
     "plan_turn",
@@ -19,4 +31,12 @@ __all__ = [
     "FORBIDDEN_TOOLS",
     "ToolDenied",
     "assert_closed_tool",
+    "LlmDecision",
+    "LoopState",
+    "assert_tool_name",
+    "closed_tool_schemas",
+    "resume_loop",
+    "run_tool_loop",
+    "run_assistant_graph",
+    "graph_available",
 ]

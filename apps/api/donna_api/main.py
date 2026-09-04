@@ -65,7 +65,25 @@ async def lifespan(app: FastAPI):
 
 def _mount_v1(app: FastAPI) -> None:
     import importlib
-    names = ("auth","users","matters","files","chat","agents","skills","review","outputs","workflows","tasks","admin","connectors","runs","playbooks","libraries")
+    names = (
+        "auth",
+        "users",
+        "matters",
+        "files",
+        "chat",
+        "assistant",
+        "agents",
+        "skills",
+        "review",
+        "outputs",
+        "workflows",
+        "tasks",
+        "admin",
+        "connectors",
+        "runs",
+        "playbooks",
+        "libraries",
+    )
     failed = []
     for name in names:
         try:

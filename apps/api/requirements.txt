@@ -17,6 +17,7 @@ python-pptx>=1.0
 email-validator>=2.2
 alembic>=1.13
 arq>=0.26,<1
+langgraph>=1.0,<2
 
 # Optional local Docling ingest (cw-2). Large ML deps — not required.
 # pip install 'docling>=2.0,<3'

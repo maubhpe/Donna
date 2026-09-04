@@ -58,7 +58,6 @@ def stream_chat(
         _iter_endpoints(base_url, api_key, model, fallback_base_url, fallback_api_key, fallback_model)
     )
     if not endpoints:
-        # Task-class route may still resolve a configured base_url / model.
         try:
             route = resolve_route(config, task_class or "chat", require_configured=True)
         except InferenceNotConfigured:
@@ -151,6 +150,111 @@ def complete_chat(
             task_class=task_class,
         )
     )
+
+
+def _normalize_tool_calls(raw: object) -> list[dict]:
+    calls: list[dict] = []
+    if not raw:
+        return calls
+    for i, item in enumerate(raw if isinstance(raw, list) else []):
+        fn = getattr(item, "function", None)
+        if fn is None and isinstance(item, dict):
+            fn = item.get("function") if isinstance(item.get("function"), dict) else item
+            name = str((fn or {}).get("name") or item.get("name") or "")
+            args = (fn or {}).get("arguments") if fn else item.get("arguments")
+            cid = str(item.get("id") or f"call_{i}")
+        else:
+            name = str(getattr(fn, "name", None) or getattr(item, "name", "") or "")
+            args = getattr(fn, "arguments", None) if fn is not None else getattr(item, "arguments", None)
+            cid = str(getattr(item, "id", "") or f"call_{i}")
+        if isinstance(args, str):
+            import json
+
+            try:
+                args = json.loads(args or "{}")
+            except json.JSONDecodeError:
+                args = {"_raw": args}
+        if not isinstance(args, dict):
+            args = {}
+        calls.append({"id": cid, "name": name, "arguments": args})
+    return calls
+
+
+def complete_chat_tools(
+    *,
+    config: dict,
+    base_url: str,
+    api_key: str,
+    model: str,
+    messages: list[dict],
+    tools: list[dict] | None = None,
+    fallback_base_url: str = "",
+    fallback_api_key: str = "",
+    fallback_model: str = "",
+    usage_out: dict | None = None,
+    task_class: str = "chat",
+) -> dict:
+    """Non-streaming completion that may return tool_calls.
+
+    Aimed at local OpenAI-compatible servers (Ollama /v1, vLLM, MLIS).
+    Same fail-closed egress as complete_chat. Never defaults to a public host.
+    """
+    endpoints = list(
+        _iter_endpoints(base_url, api_key, model, fallback_base_url, fallback_api_key, fallback_model)
+    )
+    if not endpoints:
+        try:
+            route = resolve_route(config, task_class or "chat", require_configured=True)
+        except InferenceNotConfigured:
+            raise InferenceNotConfigured(
+                "no provider configured: inference.base_url is empty; Donna will not call a public model host"
+            ) from None
+        endpoints = [(route.base_url, route.api_key, route.model_id or model)]
+        if usage_out is not None:
+            usage_out.setdefault("route_id", route.route_id)
+            usage_out.setdefault("model_id", route.model_id)
+    last: Exception | None = None
+    for base, key, mdl in endpoints:
+        try:
+            client = client_at(config, base, key)
+            kwargs: dict = {"model": mdl or "default", "messages": messages}
+            if tools:
+                kwargs["tools"] = tools
+                kwargs["tool_choice"] = "auto"
+            try:
+                resp = client.chat.completions.create(**kwargs)
+            except Exception:
+                kwargs.pop("tool_choice", None)
+                if tools:
+                    try:
+                        resp = client.chat.completions.create(**kwargs)
+                    except Exception:
+                        kwargs.pop("tools", None)
+                        resp = client.chat.completions.create(**kwargs)
+                else:
+                    raise
+            msg = resp.choices[0].message
+            content = getattr(msg, "content", None) or ""
+            calls = _normalize_tool_calls(getattr(msg, "tool_calls", None))
+            usage = getattr(resp, "usage", None)
+            if usage is not None and usage_out is not None:
+                pt = getattr(usage, "prompt_tokens", None)
+                ct = getattr(usage, "completion_tokens", None)
+                if pt is not None or ct is not None:
+                    usage_out["prompt_tokens"] = int(pt or 0)
+                    usage_out["completion_tokens"] = int(ct or 0)
+                    usage_out["estimated"] = False
+            _fill_estimated_usage(usage_out, messages, len(content or ""))
+            return {"content": content or "", "tool_calls": calls}
+        except (InferenceNotConfigured, EgressDenied) as exc:
+            last = exc
+            continue
+        except Exception as exc:
+            last = RuntimeError(f"model call failed: {exc}")
+            continue
+    if last:
+        raise last
+    return {"content": "", "tool_calls": []}
 
 
 def provider_pair(db, config: dict, agent) -> tuple[str, str, str, str, str, str]:
