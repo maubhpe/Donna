@@ -6,7 +6,7 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 
 | Area | Role |
 |------|------|
-| **Legal Assistant** | Chat about a matter — **New chat**, Library on/off, **Single** or **Team**, propose a plan then approve or cancel (tools wait for your approve), multi-step closed runs with citations, playbooks, and one-step **Approve** to publish into Libraries |
+| **Legal Assistant** | Chat about a matter — **New chat**, Library on/off, **Single** (default) or **Team**, propose a plan then approve or cancel (tools wait for your approve), multi-step closed runs with citations, playbooks, and one-step **Approve** to publish into Libraries. With **Team** on: specialists can run in parallel waves, a challenger can push back on drafts before you accept, and you see live worker/job cards as work progresses — you still chat only with Legal Assistant / Chief of Staff |
 | **Matters** | Case workspaces — search, edit, delete, and **Matter Home** (Overview · Docs · Assistant · Runs) |
 | **Libraries** | Shared firm knowledge (legislation, forms, precedents) via human-gated promote — not case files |
 | **Workflows** | Saved multi-step work you can run on a matter |
@@ -54,7 +54,7 @@ Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `a
 
 | Surface | What it’s for |
 |---------|----------------|
-| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team**. Propose a plan or start a playbook, then **Approve & run** or **Cancel** — tools never run before you approve. After you approve, Donna can search and read matter files and draft in one run using only allowed tools, with citations. **Promote** to Libraries is one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
+| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team** (**Single** is the default). Propose a plan or start a playbook, then **Approve & run** or **Cancel** — tools never run before you approve. After you approve, Donna can search and read matter files and draft in one run using only allowed tools, with citations. With **Team** on, Legal Assistant can run specialists in parallel waves; a challenger can push back on drafts before you accept; and you see live worker/job cards as work progresses. Chat stays through Legal Assistant / Chief of Staff only — not a second chat with specialists. **Promote** to Libraries is one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
 | **Matters** | Search, create, edit, or delete cases. Open a row to work it in Legal Assistant, or open **Matter Home** (Overview · Docs · Assistant · Runs). |
 | **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant as approve-gated plans. |
