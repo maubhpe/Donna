@@ -319,11 +319,11 @@ Do not call a public host. Use the matter’s configured extract route (cheap lo
 
 **DoD**
 
-- [ ] Grep finds no `(stub)` write path in `review_tables.py`.
-- [ ] Two PDFs + columns “Governing law” and “Term” produce two rows of real extractions or explicit `not found`.
-- [ ] Every non-empty cell has a pin whose quote is a substring of the source file.
-- [ ] XLSX download opens in Excel/LibreOffice with those columns.
-- [ ] Empty matter does not fabricate source documents.
+- [x] Grep finds no `(stub)` write path in `review_tables.py`.
+- [x] Two PDFs + columns “Governing law” and “Term” produce two rows of real extractions or explicit `not found`.
+- [x] Every non-empty cell has a pin whose quote is a substring of the source file.
+- [x] XLSX download opens in Excel/LibreOffice with those columns.
+- [x] Empty matter does not fabricate source documents.
 
 **Stop if:** cells still contain the word `stub`, or pins point at filenames instead of quotes.
 
