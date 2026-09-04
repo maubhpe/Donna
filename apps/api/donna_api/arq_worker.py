@@ -90,6 +90,12 @@ async def process_agent_task(ctx: dict, task_id: str) -> dict:
     return await asyncio.to_thread(sync_task, task_id, ctx.get("config"))
 
 
+
+async def process_assistant_run(ctx: dict, run_id: str) -> dict:
+    from donna_api.jobs import process_assistant_run as sync_asst
+
+    return await asyncio.to_thread(sync_asst, run_id, ctx.get("config"))
+
 async def process_workflow_run(ctx: dict, run_id: str) -> dict:
     from donna_api.jobs import process_workflow_run as sync_wf
 
@@ -121,7 +127,7 @@ def _cron_jobs():
 
 
 class WorkerSettings:
-    functions = [process_agent_run, process_agent_task, process_workflow_run, drain_queued]
+    functions = [process_agent_run, process_agent_task, process_assistant_run, process_workflow_run, drain_queued]
     cron_jobs = _cron_jobs()
     redis_settings = None
     on_startup = startup

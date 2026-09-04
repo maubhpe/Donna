@@ -1,4 +1,8 @@
-"""Chief of Staff plans which specialists run. User never chats a worker."""
+"""Chief of Staff plans which specialists run. User never chats a worker.
+
+Live Assistant path uses plan_for_assistant (LLM JSON or deterministic default).
+plan_turn keyword heuristics are legacy and must not be wired on the live path.
+"""
 
 from __future__ import annotations
 
@@ -49,6 +53,9 @@ DEFAULT_TOOLS = {
     "drafter": ["vault_search", "write_output", "cite"],
     "researcher": ["vault_search", "cite"],
 }
+
+# Closed tools available to the Cos assistant loop after approve.
+ASSISTANT_CLOSED_TOOLS = sorted(CLOSED_TOOLS)
 
 
 def default_tools_for(worker_type: str) -> list[str]:
@@ -133,7 +140,48 @@ def _plan_from_llm(data: object, avail: set[str], text: str) -> Plan | None:
     return None
 
 
+def plan_cos_default(text: str, available: set[str]) -> Plan:
+    """Deterministic Cos plan for the live path. No keyword heuristics.
+
+    Prefers retriever then drafter so an approved assistant loop can search and write.
+    """
+    avail = {w for w in available if w in _KNOWN}
+    order: list[str] = []
+    for w in ("retriever", "drafter", "reviewer", "researcher"):
+        if w in avail and w not in order:
+            order.append(w)
+    if not order:
+        return Plan(
+            workers=[],
+            rationale="no enabled specialists; Cos assistant still loops closed tools after approve",
+            steps=[],
+        )
+    return Plan(
+        workers=order,
+        rationale="default closed-tool Cos plan (LangGraph assistant executes after approve)",
+        steps=_steps_from_workers(order, text),
+    )
+
+
+def plan_for_assistant(text: str, available: set[str], llm_json: str = "") -> Plan:
+    """Live Assistant planner: LLM JSON when provided, else deterministic default."""
+    avail = {w for w in available if w in _KNOWN}
+    if llm_json:
+        try:
+            data = json.loads(llm_json)
+            planned = _plan_from_llm(data, avail, text)
+            if planned is not None:
+                return planned
+        except json.JSONDecodeError:
+            pass
+    return plan_cos_default(text, available)
+
+
 def plan_turn(text: str, available: set[str], llm_json: str = "") -> Plan:
+    """LEGACY keyword planner. Do not wire on the live Assistant path.
+
+    Kept for offline fixtures / migration; prefer plan_for_assistant.
+    """
     avail = {w for w in available if w in _KNOWN}
     if llm_json:
         try:

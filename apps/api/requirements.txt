@@ -21,3 +21,9 @@ arq>=0.26,<1
 # Optional local Docling ingest (cw-2). Large ML deps — not required.
 # pip install 'docling>=2.0,<3'
 # docling>=2.0,<3
+
+# Phase 1: durable LangGraph harness (MIT)
+langgraph>=1.0,<2
+langgraph-checkpoint>=2,<5
+langgraph-checkpoint-postgres>=2,<4
+psycopg-pool>=3.2

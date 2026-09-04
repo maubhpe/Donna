@@ -7,6 +7,7 @@ CLOSED_TOOLS = {
     "read_file",
     "list_files",
     "grep_files",
+    "glob_files",
     "write_output",
     "edit_output",
     "cite",
@@ -26,12 +27,16 @@ FORBIDDEN_TOOLS = {
 SKILL_FOR_TOOL = {
     "read_file": "read_matter_files",
     "list_files": "read_matter_files",
+    "glob_files": "read_matter_files",
     "vault_search": "search_vault",
     "grep_files": "search_vault",
     "cite": "cite_sources",
     "write_output": "write_deliverable",
     "edit_output": "write_deliverable",
 }
+
+# Skills treated as enabled when the caller omits an explicit slug set (unit tests).
+DEFAULT_ENABLED_SKILL_SLUGS = set(SKILL_FOR_TOOL.values())
 
 
 class ToolDenied(RuntimeError):
