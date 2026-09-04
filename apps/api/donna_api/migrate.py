@@ -30,6 +30,7 @@ _COLUMNS: list[tuple[str, str, str]] = [
     ("journal_steps", "model_id", "VARCHAR(200) DEFAULT ''"),
     ("journal_steps", "route_id", "VARCHAR(64) DEFAULT ''"),
     ("journal_runs", "workforce_mode", "BOOLEAN DEFAULT 0"),
+    ("library_items", "rag_indexed", "BOOLEAN DEFAULT 0"),
 ]
 
 
