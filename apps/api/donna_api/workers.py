@@ -11,7 +11,7 @@ from donna_shared.egress import EgressDenied
 from donna_shared.gateway import assert_gateway_endpoint
 from donna_shared.inference import InferenceNotConfigured
 
-WORKER_TYPES = ("retriever", "reviewer", "drafter", "researcher")
+WORKER_TYPES = ("retriever", "reviewer", "challenger", "drafter", "tabular_extractor", "researcher")
 
 
 class WorkerDenied(RuntimeError):
@@ -159,6 +159,56 @@ def execute_specialist_turn(db: Session, config: dict, task: Any, actor: Any = N
         db.flush()
         events.append(record_event(db, task.id, "tool", {"tool": "write_output", "status": "end", "output_id": out.id}))
         result["output"] = {"id": out.id, "filename": out.filename}
+    elif wtype == "tabular_extractor":
+        from donna_api.models import ReviewTable
+        from donna_api.review_tables import run_review
+
+        payload = {}
+        try:
+            payload = json.loads(task.payload_json or "{}")
+        except json.JSONDecodeError:
+            payload = {}
+        table = None
+        if payload.get("review_table_id"):
+            table = db.get(ReviewTable, payload["review_table_id"])
+        if table is None:
+            table = db.query(ReviewTable).filter(ReviewTable.matter_id == task.matter_id).first()
+        events.append(record_event(db, task.id, "tool", {"tool": "vault_search", "status": "start"}))
+        if table is None:
+            result["rows"] = []
+            result["note"] = "no review table; create one with a column schema"
+        else:
+            result["rows"] = run_review(db, table, config=config)
+            result["table_id"] = table.id
+        events.append(record_event(db, task.id, "tool", {"tool": "vault_search", "status": "end"}))
+    elif wtype == "challenger":
+        from donna_harness.challenger import challenge_draft
+
+        payload = {}
+        try:
+            payload = json.loads(task.payload_json or "{}")
+        except json.JSONDecodeError:
+            payload = {}
+        draft = str(payload.get("draft_text") or instruction or "")
+        mode = str(payload.get("challenge_mode") or "flag")
+        challenged = challenge_draft(draft, mode=mode)
+        result["challenge"] = challenged.to_dict()
+        result["text"] = challenged.cleaned
+        result["flagged"] = challenged.flagged
+        result["stripped"] = challenged.stripped
+        events.append(
+            record_event(
+                db,
+                task.id,
+                "tool",
+                {
+                    "tool": "cite",
+                    "status": "end",
+                    "verified": challenged.verified_count,
+                    "unverified": challenged.unverified_count,
+                },
+            )
+        )
     elif wtype == "researcher":
         from donna_api.models import Skill
         from donna_api.retrieve import hybrid_retrieve

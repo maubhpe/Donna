@@ -104,8 +104,8 @@ def process_agent_task(task_id: str, config: dict | None = None) -> dict[str, An
 
 
 def process_assistant_run(run_id: str, config: dict | None = None) -> dict[str, Any]:
-    """Execute an approved plan via the Cos LangGraph assistant closed-tool loop."""
-    from donna_api.graph_runtime import run_assistant_for_plan
+    """Execute an approved plan via the Cos LangGraph workforce (parallel + challenger)."""
+    from donna_api.graph_runtime import run_workforce_for_plan
     from donna_api.models import Agent
     from donna_api.orchestrate import (
         STATUS_COMPLETED,
@@ -147,7 +147,7 @@ def process_assistant_run(run_id: str, config: dict | None = None) -> dict[str, 
             run.result_json = "Chief of Staff is not configured"
             db.commit()
             return {"ok": False, "run_id": run_id, "error": "no cos"}
-        text, events, _notes = run_assistant_for_plan(
+        text, events, _notes = run_workforce_for_plan(
             db,
             config,
             matter_id=run.matter_id,
@@ -162,7 +162,7 @@ def process_assistant_run(run_id: str, config: dict | None = None) -> dict[str, 
         for task in tasks_for_run(db, run):
             if task.status in {"queued", "running", "approved"}:
                 task.status = "completed"
-                task.result_json = json.dumps({"assistant": True, "text": (text or "")[:4000]})
+                task.result_json = json.dumps({"workforce": True, "text": (text or "")[:4000]})
         run.status = STATUS_COMPLETED
         run.result_json = (text or "")[:4000]
         db.commit()

@@ -84,7 +84,7 @@ def test_workforce_propose_role_titles(db: Session) -> None:
     labels = [s.label for s in sorted(run.steps, key=lambda x: x.ordinal)]
     expected = [r["label"] for r in WORKFORCE_ROLES]
     assert labels == expected
-    for name in ("Coordinate", "Ingest", "Research", "Draft", "Review", "Playbook"):
+    for name in ("Coordinate", "Ingest", "Research", "Draft", "Challenge", "Review", "Playbook"):
         assert name in labels
     # Job titles only — no bot DM vocabulary in labels
     blob = " ".join(labels).lower()
@@ -113,6 +113,7 @@ def test_workforce_approve_mid_run_gate(db: Session) -> None:
     assert by_label["Ingest"].status == STATUS_COMPLETED
     assert by_label["Research"].status == STATUS_COMPLETED
     assert by_label["Draft"].status == STATUS_COMPLETED
+    assert by_label["Challenge"].status == STATUS_COMPLETED
     assert by_label["Review"].status == STATUS_AWAITING_HUMAN
     assert by_label["Playbook"].status in {STATUS_PLANNED, "approved"}
 

@@ -238,3 +238,102 @@ def stream_assistant_for_plan(
     if text and not any(e.get("type") == "token" for e in events):
         yield {"type": "token", "text": text, "run_id": kwargs.get("run_id") or ""}
     yield {"type": "assistant_done", "text": text, "notes": notes}
+
+
+def run_workforce_for_plan(
+    db: Session,
+    config: dict,
+    *,
+    matter_id: str,
+    org_id: str,
+    actor_id: str,
+    run_id: str,
+    query: str,
+    plan: Plan | None,
+    agent,
+    approved: bool = True,
+    history: list[dict] | None = None,
+    max_turns: int = 4,
+    usage_out: dict | None = None,
+) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Execute parallel workforce graph after plan approve. Returns (final_text, events, notes)."""
+    if not approved:
+        return "Plan is awaiting approval. No workers ran.", [], []
+
+    from donna_harness.graphs.workforce import run_workforce
+
+    box = Sandbox(db, config, matter_id, actor_id)
+    tool_fn = make_sandbox_tool_fn(box)
+    # Prefer deterministic closed-tool workers unless inference is configured.
+    model_fn = None
+    try:
+        base, _key, _model, fb_base, _fk, _fm = provider_pair(db, config, agent)
+        if (base or "").strip() or (fb_base or "").strip():
+            model_fn = make_model_fn(db, config, agent, usage_out=usage_out)
+    except Exception:
+        model_fn = None
+
+    dsn = postgres_url(config)
+    checkpointer = get_checkpointer(dsn)
+    final, events = run_workforce(
+        query=query,
+        run_id=run_id,
+        plan=plan,
+        approved=True,
+        model_fn=model_fn,
+        tool_fn=tool_fn,
+        checkpointer=checkpointer,
+        thread_id=run_id,
+        max_worker_turns=max_turns,
+    )
+    text = str(final.get("final_text") or final.get("challenged_text") or "")
+    notes = list(final.get("notes") or [])
+    if not notes:
+        notes = [
+            {
+                "worker_type": "workforce",
+                "agent_name": getattr(agent, "name", None) or "Chief of Staff",
+                "text": text[:4000],
+                "summary": "workforce parallel specialists",
+                "citations": list(box.citations),
+            }
+        ]
+    # Attach sandbox citations onto notes that lack them
+    for n in notes:
+        if not n.get("citations") and box.citations:
+            n["citations"] = list(box.citations)
+    try:
+        from donna_api.models import AgentRun
+
+        run = db.get(AgentRun, run_id)
+        if run is not None:
+            try:
+                payload = json.loads(run.payload_json or "{}")
+            except json.JSONDecodeError:
+                payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            payload["checkpoint_thread_id"] = run_id
+            payload["workforce_final"] = text[:4000]
+            payload["challenge"] = final.get("challenge") or {}
+            payload["conflicts"] = final.get("conflicts") or []
+            run.payload_json = json.dumps(payload)
+            db.flush()
+    except Exception:
+        pass
+    _ = history  # reserved for CoS synthesis context
+    _ = org_id
+    return text, list(events or []), notes
+
+
+def stream_workforce_for_plan(
+    db: Session,
+    config: dict,
+    **kwargs: Any,
+) -> Iterator[dict[str, Any]]:
+    text, events, notes = run_workforce_for_plan(db, config, **kwargs)
+    for ev in events:
+        yield ev
+    if text and not any(e.get("type") == "token" for e in events):
+        yield {"type": "token", "text": text, "run_id": kwargs.get("run_id") or ""}
+    yield {"type": "assistant_done", "text": text, "notes": notes}

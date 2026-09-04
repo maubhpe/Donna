@@ -62,6 +62,13 @@ WORKFORCE_ROLES: tuple[dict[str, Any], ...] = (
         "gate": False,
     },
     {
+        "label": "Challenge",
+        "detail": "Challenge draft claims: demand citations; flag or strip unverified sentences before counsel sees them.",
+        "task_class": "challenge",
+        "worker_type": "challenger",
+        "gate": False,
+    },
+    {
         "label": "Review",
         "detail": "Review findings against matter documents before sensitive steps.",
         "task_class": "review",

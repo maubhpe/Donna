@@ -32,8 +32,10 @@ DEFAULT_SKILLS = [
 WORKERS = [
     ("Retriever", "retriever", "Retrieve cited passages from the vault."),
     ("Reviewer", "reviewer", "Review documents against a playbook."),
+    ("Challenger", "challenger", "Attack assumptions, demand citations, reject unverified claims."),
     ("Drafter", "drafter", "Draft deliverables from retrieved context."),
-    ("Researcher", "researcher", "Additional research. Web search stays off."),
+    ("Tabular Extractor", "tabular_extractor", "Extract structured answers per document with citations."),
+    ("Researcher", "researcher", "Additional research. Web search stays off. Vault only."),
 ]
 
 
