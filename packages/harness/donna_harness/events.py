@@ -1,4 +1,4 @@
-"""SSE / UI stream event helpers for LangGraph runs (phase 1 schema)."""
+"""SSE / UI stream event helpers for LangGraph runs (plan, tools, workers, citations)."""
 
 from __future__ import annotations
 
@@ -73,3 +73,47 @@ def error_event(message: str, *, run_id: str = "") -> dict[str, Any]:
     if run_id:
         out["run_id"] = run_id
     return out
+
+
+def worker_start_event(
+    run_id: str,
+    worker_type: str,
+    *,
+    step_id: str = "",
+    label: str = "",
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "type": "worker_start",
+        "run_id": run_id,
+        "worker_type": worker_type,
+        "label": label or worker_type.replace("_", " ").title(),
+    }
+    if step_id:
+        out["step_id"] = step_id
+    return out
+
+
+def worker_end_event(
+    run_id: str,
+    worker_type: str,
+    *,
+    ok: bool = True,
+    step_id: str = "",
+    summary: str = "",
+    **extra: Any,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "type": "worker_end",
+        "run_id": run_id,
+        "worker_type": worker_type,
+        "ok": ok,
+        "summary": summary,
+        **extra,
+    }
+    if step_id:
+        out["step_id"] = step_id
+    return out
+
+
+def conflict_event(run_id: str, conflict: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "conflict", "run_id": run_id, "conflict": conflict}

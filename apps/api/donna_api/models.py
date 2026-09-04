@@ -257,7 +257,7 @@ class Agent(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
     kind: Mapped[str] = mapped_column(String(64), default="worker")  # chief_of_staff | worker
-    worker_type: Mapped[str] = mapped_column(String(64), default="")  # retriever|reviewer|drafter|researcher|custom
+    worker_type: Mapped[str] = mapped_column(String(64), default="")  # retriever|reviewer|challenger|drafter|tabular_extractor|researcher|custom
     instructions: Mapped[str] = mapped_column(Text, default="")
     provider_id: Mapped[str | None] = mapped_column(ForeignKey("providers.id"), nullable=True)
     model_name: Mapped[str] = mapped_column(String(200), default="")

@@ -26,7 +26,9 @@ from donna_shared.inference import InferenceNotConfigured
 SPECIALIST_INSTRUCTIONS = {
     "retriever": "Retrieve cited vault passages. Use only closed vault tools.",
     "reviewer": "Review documents against the request. Use only closed read/search tools.",
+    "challenger": "Attack assumptions, demand citations, reject unverified claims before counsel sees the draft.",
     "drafter": "Draft a deliverable from retrieved context. Write outputs only, never original files.",
+    "tabular_extractor": "Extract structured answers per document with citations. Return not found when unsupported.",
     "researcher": "Additional matter research. Web search stays off. Vault only.",
 }
 
@@ -45,7 +47,9 @@ _CANCELABLE = {STATUS_AWAITING, STATUS_PLANNED, STATUS_QUEUED}
 _STEP_LABELS = {
     "retriever": "Retrieve sources",
     "reviewer": "Review",
+    "challenger": "Challenge",
     "drafter": "Draft",
+    "tabular_extractor": "Extract table",
     "researcher": "Research",
 }
 
@@ -364,8 +368,7 @@ def approve_plan(
 ) -> dict:
     """Flip approved steps to queued, or run the Cos assistant closed-tool loop.
 
-    Tools never run before approve. Live path uses LangGraph assistant (not one-shot
-    keyword specialists) when run_now is True.
+    Tools never run before approve. Live path uses LangGraph workforce (parallel specialists + challenger, not one-shot keyword specialists) when run_now is True.
     """
     if run.kind != "plan":
         raise PlanDenied("not a plan run", status_code=400)
@@ -394,7 +397,7 @@ def approve_plan(
         for task in approved:
             task.status = STATUS_RUNNING
         db.flush()
-        from donna_api.graph_runtime import run_assistant_for_plan
+        from donna_api.graph_runtime import run_workforce_for_plan
         from donna_api.models import Agent
 
         payload = _loads(run.payload_json)
@@ -411,7 +414,7 @@ def approve_plan(
         if cos is None:
             raise PlanDenied("Chief of Staff is not configured", status_code=500)
         actor_id = str(payload.get("actor_id") or (getattr(actor, "id", "") if actor else ""))
-        text, evs, notes = run_assistant_for_plan(
+        text, evs, notes = run_workforce_for_plan(
             db,
             config,
             matter_id=run.matter_id,
@@ -424,7 +427,7 @@ def approve_plan(
             approved=True,
         )
         events.extend(evs)
-        results.append({"run_id": run.id, "worker_type": "assistant", "result": {"text": text}})
+        results.append({"run_id": run.id, "worker_type": "workforce", "result": {"text": text}})
         for task in approved:
             task.status = STATUS_COMPLETED
             task.result_json = json.dumps({"assistant": True, "text": (text or "")[:4000]}, default=str)
@@ -456,11 +459,11 @@ def approve_plan(
         view["notes"] = _notes_from_results(results)
         return view
 
-    # Queue unavailable: run assistant in-process. Never fall back to one-shot specialists.
+    # Queue unavailable: run workforce in-process. Never fall back to one-shot specialists.
     for task in approved:
         task.status = STATUS_RUNNING
     db.flush()
-    from donna_api.graph_runtime import run_assistant_for_plan
+    from donna_api.graph_runtime import run_workforce_for_plan
     from donna_api.models import Agent
 
     payload = _loads(run.payload_json)
@@ -480,7 +483,7 @@ def approve_plan(
             status_code=500,
         )
     actor_id = str(payload.get("actor_id") or (getattr(actor, "id", "") if actor else ""))
-    text, evs, notes = run_assistant_for_plan(
+    text, evs, notes = run_workforce_for_plan(
         db,
         config,
         matter_id=run.matter_id,
@@ -493,7 +496,7 @@ def approve_plan(
         approved=True,
     )
     events.extend(evs)
-    results.append({"run_id": run.id, "worker_type": "assistant", "result": {"text": text}})
+    results.append({"run_id": run.id, "worker_type": "workforce", "result": {"text": text}})
     for task in approved:
         task.status = STATUS_COMPLETED
         task.result_json = json.dumps({"assistant": True, "text": (text or "")[:4000]}, default=str)
@@ -507,7 +510,7 @@ def approve_plan(
     view["events"] = events
     view["results"] = results
     view["notes"] = notes or _notes_from_results(results)
-    view["queue_fallback"] = "in_process_assistant"
+    view["queue_fallback"] = "in_process_workforce"
     return view
 
 
@@ -573,6 +576,23 @@ def run_specialist(
         hits = (search.data or {}).get("hits") or []
         citations = hits
         text = f"Researcher stayed in-vault ({extra}).\n" + (_format_hits(hits) or "No additional passages.")
+    elif worker_type == "tabular_extractor":
+        search = box.invoke("vault_search", query=query, k=8)
+        hits = (search.data or {}).get("hits") or []
+        citations = hits
+        text = "Tabular extract (vault-backed):\n" + (_format_hits(hits) or "No matching passages.")
+    elif worker_type == "challenger":
+        from donna_harness.challenger import challenge_draft
+
+        challenged = challenge_draft(query, mode="flag")
+        text = challenged.cleaned
+        extra = json.dumps(
+            {
+                "verified": challenged.verified_count,
+                "unverified": challenged.unverified_count,
+                "flagged": challenged.flagged,
+            }
+        )
     elif worker_type == "drafter":
         search = box.invoke("vault_search", query=query, k=6)
         hits = (search.data or {}).get("hits") or []

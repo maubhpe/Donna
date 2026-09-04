@@ -170,7 +170,30 @@ def test_forbidden_tool_never_invoked() -> None:
     assert any(e.get("type") == "tool_end" and e.get("ok") is False for e in events)
 
 
-def test_workforce_skeleton_compiles() -> None:
-    g = build_workforce_graph(checkpointer=memory_checkpointer())
-    out = g.invoke({"query": "x", "run_id": "r", "workers": ["retriever"]}, config={"configurable": {"thread_id": "wf-1"}})
-    assert out.get("status") == "skeleton"
+def test_workforce_graph_compiles() -> None:
+    from donna_harness.graphs.workforce import run_workforce
+
+    def worker_fn(worker_type, instruction, tools, context):
+        return {
+            "worker_type": worker_type,
+            "text": "hit [1]",
+            "summary": "ok",
+            "citations": [],
+            "artifacts": [],
+            "events": [],
+            "ok": True,
+        }
+
+    final, events = run_workforce(
+        query="x",
+        run_id="r",
+        plan_steps=[
+            {"id": "1", "worker_type": "retriever", "instruction": "x", "tools": ["vault_search"], "order": 0}
+        ],
+        approved=True,
+        worker_fn=worker_fn,
+        checkpointer=memory_checkpointer(),
+        thread_id="wf-1",
+    )
+    assert final.get("status") == "completed"
+    assert any(e.get("type") == "worker_start" for e in events)

@@ -14,21 +14,50 @@ export type CitationPin = {
   source?: string;
 };
 
+export type PlanStepEvent = {
+  id: string;
+  worker_type?: string;
+  label?: string;
+  instruction?: string;
+  status?: string;
+  order?: number;
+  tools?: string[];
+  detail?: string;
+};
+
 export type ChatEvent = {
   type: string;
   text?: string;
   error?: string;
+  message?: string;
   conversation_id?: string;
   model?: string;
   run_id?: string;
   status?: string;
+  tool?: string;
+  ok?: boolean;
+  hits?: number;
+  step_id?: string;
+  worker_type?: string;
+  label?: string;
+  summary?: string;
+  args?: Record<string, unknown>;
+  pin?: CitationPin;
+  filename?: string;
+  media_type?: string;
+  id?: string;
   citations?: CitationPin[];
   run?: { id?: string; status?: string };
-  steps?: { id: string; worker_type?: string; label?: string; instruction?: string; status?: string; order?: number }[];
+  steps?: PlanStepEvent[];
   plan?: {
     rationale?: string;
     workers?: string[];
-    steps?: { id: string; worker_type?: string; label?: string; instruction?: string; status?: string; order?: number }[];
+    steps?: PlanStepEvent[];
+  };
+  conflict?: {
+    worker_type?: string;
+    reason?: string;
+    candidates?: { step_id?: string; summary?: string; text?: string }[];
   };
 };
 

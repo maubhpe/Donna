@@ -233,9 +233,13 @@ export function AgentsPane() {
 
   return (
     <div className="provider-split">
-      {card("Legal Assistant", "Chief of Staff", cosDraft, setCosDraft, "cos", Boolean(cos))}
-      {card("Legal Worker", "Specialist worker", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
+      {card("Legal Assistant", "Chief of Staff — only chat surface", cosDraft, setCosDraft, "cos", Boolean(cos))}
+      {card("Legal Worker", "Specialist config only (no direct chat)", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
       <div className="provider-col" style={{ gridColumn: "1 / -1" }}>
+        <p className="muted">
+          Lawyers chat only with the Chief of Staff. Retriever, reviewer, challenger, drafter,
+          tabular extractor, and researcher run as planned workers — there is no specialist DM.
+        </p>
         <Err text={error} />
         {note ? <p className="muted">{note}</p> : null}
       </div>

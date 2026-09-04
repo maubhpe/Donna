@@ -360,10 +360,10 @@ Rules:
 
 **DoD**
 
-- [ ] A “review this NDA and draft counsel notes” plan can run retriever+reviewer in parallel.
-- [ ] Challenger can strip or flag an unverified sentence.
-- [ ] SSE/UI shows per-worker start/end and citations as they appear.
-- [ ] Lawyer still never chats a specialist directly.
+- [x] A “review this NDA and draft counsel notes” plan can run retriever+reviewer in parallel.
+- [x] Challenger can strip or flag an unverified sentence.
+- [x] SSE/UI shows per-worker start/end and citations as they appear.
+- [x] Lawyer still never chats a specialist directly.
 
 **Stop if:** workers remain one `complete_chat` over pre-fetched hits.
 
@@ -638,7 +638,7 @@ Do not “also quickly fix the UI” in the same PR.
 |---|---|---|
 | 1 | Durable harness + tool loop | done |
 | 2 | Unstub Review Tables | done |
-| 3 | Challenger + parallel + stream | not started |
+| 3 | Challenger + parallel + stream | done |
 | 4 | Matter workspace UI | not started |
 | 5 | Playbooks + OOXML redline | not started |
 | 6 | Memory + Libraries RAG + Word graphs | not started |

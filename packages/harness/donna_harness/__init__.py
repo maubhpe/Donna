@@ -1,5 +1,6 @@
 """Network-off sandbox policy, LangGraph harness, and Cos planning."""
 
+from donna_harness.challenger import challenge_draft
 from donna_harness.plan import (
     ASSISTANT_CLOSED_TOOLS,
     Plan,
@@ -8,6 +9,7 @@ from donna_harness.plan import (
     default_tools_for,
     plan_cos_default,
     plan_for_assistant,
+    plan_review_and_draft,
     plan_turn,
 )
 from donna_harness.policy import (
@@ -24,6 +26,8 @@ __all__ = [
     "plan_turn",
     "plan_for_assistant",
     "plan_cos_default",
+    "plan_review_and_draft",
+    "challenge_draft",
     "assert_plan_tools_allowed",
     "default_tools_for",
     "ASSISTANT_CLOSED_TOOLS",
