@@ -1,0 +1,57 @@
+/* Utilities only. Existing globals.css owns the design tokens. */
+@tailwind utilities;
+
+.matter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.15rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  width: fit-content;
+  max-width: 100%;
+}
+.matter-tabs button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.9rem;
+}
+.matter-tabs button.is-active {
+  background: var(--elevated);
+  color: var(--fg);
+  font-weight: 600;
+}
+.artifact-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.worker-timeline {
+  margin: 0.75rem 0;
+}
+.workflow-steps {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.workflow-step-order {
+  display: inline-block;
+  min-width: 5.5rem;
+  margin-right: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: lowercase;
+}
