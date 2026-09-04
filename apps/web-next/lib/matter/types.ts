@@ -1,6 +1,6 @@
 import type { Pane } from "../panes/types";
 
-export type MatterSurface = "docs" | "assistant" | "review" | "artifacts" | "runs";
+export type MatterSurface = "docs" | "assistant" | "review" | "artifacts" | "runs" | "memory";
 
 export type VaultFile = {
   id: string;

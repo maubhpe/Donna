@@ -26,11 +26,22 @@ class ToolResult:
 
 
 class Sandbox:
-    def __init__(self, db: Session, config: dict, matter_id: str, actor_id: str = ""):
+    def __init__(
+        self,
+        db: Session,
+        config: dict,
+        matter_id: str,
+        actor_id: str = "",
+        *,
+        library_on: bool = False,
+        org_id: str = "",
+    ):
         self.db = db
         self.config = config
         self.matter_id = matter_id
         self.actor_id = actor_id
+        self.library_on = bool(library_on)
+        self.org_id = org_id or ""
         self.citations: list[dict] = []
         self._slugs = enabled_slugs(db)
 
@@ -79,9 +90,17 @@ class Sandbox:
         )
 
     def vault_search(self, query: str = "", k: int = 8, **_kwargs) -> ToolResult:
-        hits = hybrid_retrieve(self.db, self.config, self.matter_id, query, k=k)
+        hits = hybrid_retrieve(
+            self.db,
+            self.config,
+            self.matter_id,
+            query,
+            k=k,
+            library_on=self.library_on,
+            org_id=self.org_id or None,
+        )
         self.citations.extend(hits)
-        return ToolResult(ok=True, data={"hits": hits})
+        return ToolResult(ok=True, data={"hits": hits, "library_on": self.library_on})
 
     def grep_files(self, pattern: str = "", k: int = 20, **_kwargs) -> ToolResult:
         try:

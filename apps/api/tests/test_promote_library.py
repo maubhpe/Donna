@@ -95,7 +95,7 @@ def test_propose_does_not_land_in_libraries(db: Session) -> None:
         assert "hunter" not in blob
 
 
-def test_approve_lands_without_rag_index(db: Session) -> None:
+def test_approve_lands_and_indexes_rag(db: Session) -> None:
     matter = db.get(Matter, "matter-1")
     assert matter is not None
     prop = propose_promote(
@@ -126,11 +126,14 @@ def test_approve_lands_without_rag_index(db: Session) -> None:
     assert len(rows) == 1
     item, coll = rows[0]
     assert coll.key == "forms"
-    assert item.rag_indexed is False
+    assert item.rag_indexed is True  # Phase 6: Approve → chunk + index
     assert item.title == "Firm form snippet"
     payload = item_out(item, coll)
-    assert payload["rag_indexed"] is False
-    assert db.query(LibraryItem).filter(LibraryItem.rag_indexed.is_(True)).count() == 0
+    assert payload["rag_indexed"] is True
+    from donna_api.models import LibraryChunk
+
+    assert db.query(LibraryChunk).filter(LibraryChunk.library_item_id == item.id).count() >= 1
+    assert db.query(LibraryItem).filter(LibraryItem.rag_indexed.is_(True)).count() == 1
 
 
 def test_app_admin_can_approve(db: Session) -> None:

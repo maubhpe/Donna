@@ -370,6 +370,7 @@ export function LegalAssistant({
           text,
           conversation_id: convoId || null,
           run: false,
+          library_on: libraryOn,
           ...extra,
         },
         (ev: ChatEvent) => {
@@ -1190,8 +1191,7 @@ export function LegalAssistant({
               type="button"
               disabled={
                 !canCompose ||
-                !matterId ||
-                (action.id === "search_vault" && !libraryOn)
+                !matterId
               }
               onClick={() => applyQuickAction(action, empty && action.id !== "search_vault")}
             >

@@ -198,8 +198,9 @@ def approve_promote(
     actor_id: str,
     actor_roles: list[str],
     review_note: str = "",
+    config: dict | None = None,
 ) -> PromoteProposal:
-    """Human Approve & publish → land LibraryItem. Never sets rag_indexed. Fail-closed."""
+    """Human Approve & publish → land LibraryItem, then chunk+index (Phase 6). Fail-closed."""
     if proposal.status not in _APPROVABLE:
         raise PromoteError(
             f"cannot approve proposal in status {proposal.status}", status_code=400
@@ -225,10 +226,14 @@ def approve_promote(
         proposal_id=proposal.id,
         created_by=proposal.proposed_by,
         approved_by=actor_id,
-        rag_indexed=False,  # T2: never silent bleed into firm RAG
+        rag_indexed=False,  # flipped True by index_library_item after chunk+embed
     )
     db.add(item)
     db.flush()
+    # Phase 6: human Approve → chunk + mark indexed (FTS always; vectors best-effort).
+    from donna_api.library_rag import index_library_item
+
+    index_library_item(db, item, config=config)
 
     now = datetime.now(timezone.utc)
     proposal.status = STATUS_APPROVED

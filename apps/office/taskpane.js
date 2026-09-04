@@ -8,7 +8,7 @@
   var apiOrigin = "";
   var token = "";
   var useRelative = true;
-  var state = { matters: [], outputs: [], threads: [], messages: [], pins: [] };
+  var state = { matters: [], outputs: [], threads: [], messages: [], pins: [], lastAssist: null };
 
   var FORBIDDEN_HOSTS = [
     "graph.microsoft.com",
@@ -266,6 +266,93 @@
     });
   }
 
+
+  function readOpenDocument() {
+    return new Promise(function (resolve, reject) {
+      if (!window.Office || !Office.context || !Office.context.document || !Office.context.document.getFileAsync) {
+        // Fallback: body text via getSelectedDataAsync on whole doc is host-dependent;
+        // prefer getFileAsync when available, else empty → API will refuse.
+        if (Office && Office.context && Office.context.document && Office.context.document.body) {
+          try {
+            Office.context.document.body.getTextAsync(function (result) {
+              if (result.status === Office.AsyncResultStatus.Succeeded) {
+                resolve(String(result.value || ""));
+              } else {
+                reject(new Error((result.error && result.error.message) || "read document failed"));
+              }
+            });
+            return;
+          } catch (e) { /* fall through */ }
+        }
+        reject(new Error("Word document API unavailable"));
+        return;
+      }
+      // Text slice via body API when present (Office.js Word)
+      if (typeof Word !== "undefined" && Word.run) {
+        Word.run(function (context) {
+          var body = context.document.body;
+          context.load(body, "text");
+          return context.sync().then(function () {
+            resolve(String(body.text || ""));
+          });
+        }).catch(function (err) {
+          reject(err);
+        });
+        return;
+      }
+      reject(new Error("Cannot read open document text"));
+    });
+  }
+
+  function runGraph(mode) {
+    showError("");
+    var matterId = selected($("matters"));
+    if (!matterId) { showError("No matter selected"); return; }
+    var query = ($("assist-query") && $("assist-query").value) || "";
+    var libraryOn = $("library-on") && $("library-on").checked;
+    readOpenDocument().then(function (docText) {
+      if (!(docText || "").trim()) {
+        throw new Error("Open document is empty — Donna needs document context (not a bare /chat wrap)");
+      }
+      return post("/v1/office/assist", {
+        matter_id: matterId,
+        query: query,
+        document_text: docText,
+        library_on: !!libraryOn,
+        mode: mode || "assist",
+        playbook_key: "nda"
+      });
+    }).then(function (payload) {
+      if (!payload.used_document_context) {
+        throw new Error("Server did not acknowledge document context");
+      }
+      state.lastAssist = payload;
+      state.pins = payload.pins || payload.citations || [];
+      showPins(state.pins);
+      $("preview").textContent = payload.text || "(empty)";
+      $("model-line").textContent = "Graph: " + (payload.graph || mode) +
+        " · doc chars " + (payload.document_chars || 0) +
+        " · Library " + (payload.library_on ? "on" : "off");
+    }).catch(function (err) {
+      showError(err.message || String(err));
+    });
+  }
+
+  function insertAssistResult() {
+    showError("");
+    if (!state.lastAssist || !(state.lastAssist.text || "").trim()) {
+      showError("Run with open doc first");
+      return;
+    }
+    var pins = state.lastAssist.pins || state.lastAssist.citations || [];
+    var text = mergePinMetadata(state.lastAssist.text || "", pins);
+    insertText(text).then(function () {
+      showPins(pins);
+    }).catch(function (err) {
+      showError(err.message || String(err));
+    });
+  }
+
   function runInsert(mode) {
     showError("");
     var matterId = selected($("matters"));
@@ -330,6 +417,9 @@
   $("insert-output").addEventListener("click", function () { runInsert("output"); });
   $("insert-cite").addEventListener("click", function () { runInsert("citations"); });
   $("insert-message").addEventListener("click", function () { runInsert("answer"); });
+  if ($("run-assist")) $("run-assist").addEventListener("click", function () { runGraph("assist"); });
+  if ($("request-redline")) $("request-redline").addEventListener("click", function () { runGraph("redline"); });
+  if ($("insert-assist")) $("insert-assist").addEventListener("click", function () { insertAssistResult(); });
 
   Office.onReady(function () {
     boot().catch(function (err) { showError(err.message || String(err)); });

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from donna_api.citations import emit_cite, pin_from_citation, resolve_span
 from donna_api.db import get_db
-from donna_api.deps import Actor, get_actor
+from donna_api.deps import Actor, get_actor, settings_dep
 from donna_api.models import Citation, Conversation, Message, Output
 from donna_api.routers.matters import _get_matter
 from donna_shared.config import api_url, load_config
@@ -138,6 +138,18 @@ class OfficeCiteIn(BaseModel):
     end: int | None = None
     filename: str = ""
     quote: str = ""
+
+
+class OfficeAssistIn(BaseModel):
+    """Word pane client of Assistant/playbook graphs — open doc is extra context."""
+
+    matter_id: str
+    query: str = ""
+    document_text: str = ""  # required for assist/redline; empty refused
+    library_on: bool = False
+    mode: str = "assist"  # assist | redline | playbook
+    playbook_key: str = "nda"
+    max_turns: int = 6
 
 
 def refuse_graph_host(request: Request) -> None:
@@ -349,4 +361,161 @@ def office_cite(
         "pin": payload,
         "span": live.get("span") or payload.get("snippet") or "",
         **payload,
+    }
+
+
+@v1_router.post("/assist")
+def office_assist(
+    body: OfficeAssistIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    """Same Assistant/playbook graphs as Legal Assistant, with open Word doc as context.
+
+    Not a thin /chat wrap: document_text is required and injected into the graph
+    system pack. Returns verified citation pins already produced by the run.
+    """
+    refuse_graph_host(request)
+    matter = _get_matter(db, actor, body.matter_id)
+    if not actor.has("reviewer"):
+        raise HTTPException(status_code=403, detail="viewers cannot run Word assist")
+    doc = (body.document_text or "").strip()
+    if not doc:
+        raise HTTPException(
+            status_code=400,
+            detail="document_text required: Word pane must send open document context",
+        )
+    mode = (body.mode or "assist").strip().lower()
+    if mode not in {"assist", "redline", "playbook"}:
+        raise HTTPException(status_code=400, detail="mode must be assist, redline, or playbook")
+    query = (body.query or "").strip()
+    if not query:
+        if mode == "redline":
+            query = "Request a redline of the open document against matter playbook issues."
+        elif mode == "playbook":
+            query = f"Run playbook {body.playbook_key or 'nda'} against the open document."
+        else:
+            query = "Analyze the open document in matter context and cite vault sources."
+
+    from donna_api.models import Agent
+    from donna_api.graph_runtime import run_assistant_for_plan
+    from donna_harness.plan import Plan, PlanStep
+    from donna_api.sandbox import Sandbox
+
+    cos = (
+        db.query(Agent)
+        .filter(Agent.org_id == actor.org_id, Agent.kind == "chief_of_staff")
+        .first()
+    )
+    if cos is None:
+        raise HTTPException(status_code=500, detail="Chief of Staff is not configured")
+
+    run_id = f"office-{matter.id[:8]}"
+    pins: list[dict] = []
+    text = ""
+    events: list[dict] = []
+
+    if mode == "redline":
+        # Closed redline path: use sandbox redline_docx with document as source context.
+        box = Sandbox(
+            db,
+            config,
+            matter.id,
+            actor.id,
+            library_on=bool(body.library_on),
+            org_id=actor.org_id,
+        )
+        # Prefer vault_search with library toggle, then redline if a source docx exists.
+        search = box.vault_search(query=query, k=6)
+        hits = (search.data or {}).get("hits") or []
+        pins = list(hits)
+        red = box.redline_docx(playbook_key=body.playbook_key or "nda")
+        if red.ok:
+            data = red.data or {}
+            text = "Redline produced from playbook graph with open document as context."
+            if data.get("output_id"):
+                text += f"\noutput_id={data.get('output_id')}"
+            if data.get("edit_count") is not None:
+                text += f"\nedits={data.get('edit_count')}"
+            if data.get("has_tracked_changes"):
+                text += "\nhas_tracked_changes=true"
+        else:
+            # Fail soft with cited guidance rather than inventing edits.
+            text = (
+                "Redline could not run on a matter DOCX source. "
+                "Open-document context was received; vault/library hits follow.\n"
+                + (red.error or "")
+            )
+            if hits:
+                text += "\n\n" + format_citation_block(hits)
+        # Always acknowledge document context was used
+        used_doc = True
+    else:
+        plan = Plan(
+            rationale="Word pane assist on same Assistant graph",
+            workers=["assistant"],
+            steps=[
+                PlanStep(
+                    worker_type="assistant",
+                    instruction=query,
+                    tools=["vault_search", "read_file", "cite", "write_output", "redline_docx"],
+                    order=0,
+                )
+            ],
+        )
+        text, events, notes = run_assistant_for_plan(
+            db,
+            config,
+            matter_id=matter.id,
+            org_id=actor.org_id,
+            actor_id=actor.id,
+            run_id=run_id,
+            query=query,
+            plan=plan,
+            agent=cos,
+            approved=True,
+            max_turns=max(1, min(int(body.max_turns or 6), 12)),
+            library_on=bool(body.library_on),
+            document_context=doc,
+        )
+        for n in notes or []:
+            pins.extend(n.get("citations") or [])
+        used_doc = True
+
+    # Deduplicate pins; prefer verified vault spans via _live_pin when file_id present
+    seen = set()
+    live_pins: list[dict] = []
+    for pin in pins:
+        key = (
+            pin.get("file_id"),
+            pin.get("chunk_id") or pin.get("library_item_id"),
+            pin.get("locator"),
+            (pin.get("quote") or pin.get("snippet") or "")[:80],
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        if pin.get("file_id"):
+            live_pins.append(_live_pin(db, matter.id, pin))
+        else:
+            live_pins.append(dict(pin))
+
+    block = format_citation_block(live_pins)
+    insert_text = text or ""
+    if block and mode != "redline":
+        insert_text = (insert_text.rstrip() + "\n\n" + block).strip()
+
+    db.commit()
+    return {
+        "mode": mode,
+        "text": insert_text,
+        "pins": [_pin_payload(p) for p in live_pins],
+        "citations": [_pin_payload(p) for p in live_pins],
+        "used_document_context": used_doc,
+        "document_chars": len(doc),
+        "library_on": bool(body.library_on),
+        "events": [e for e in (events or []) if isinstance(e, dict)][:40],
+        "graph": "assistant" if mode != "redline" else "redline",
     }

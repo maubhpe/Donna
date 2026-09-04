@@ -73,16 +73,29 @@ Human install and product overview live in the root [README](../README.md). This
 - Playbook start may tag `workforce_mode` but keeps the playbook step graph; promote/vault upload unchanged.
 - Responses expose `workforce_mode` on journal run JSON (ids + titles only; no prompts/secrets). No Electron, no cloud, no AGPL deps.
 
-## Libraries + promote (cw-5)
+## Libraries + promote (cw-5 / Phase 6 RAG)
 
 - `GET /v1/libraries/collections` — org shelves (legislation / forms / precedents); seeded on first visit.
-- `GET /v1/libraries/items` — published firm-library entries (`rag_indexed` always false in this cut — no silent firm RAG).
+- `GET /v1/libraries/items` — published firm-library entries (`rag_indexed` true after human Approve indexes chunks).
 - `GET /v1/libraries/proposals?matter_id=` — promote proposal journal (ids/status + scrub preview; no secrets).
 - `POST /v1/matters/{id}/promote` — lawyer proposes (file / knowledge / output); creates `proposed` only.
 - `GET /v1/promote/{id}` — scrub preview for human review.
-- `POST /v1/promote/{id}/approve` — **app_admin or matter owner** only → lands `LibraryItem`; never auto-indexes RAG.
+- `POST /v1/promote/{id}/approve` — human Approve → lands `LibraryItem`, chunks + FTS index (`rag_indexed=true`); vectors best-effort when embed configured.
 - `POST /v1/promote/{id}/reject` | `/cancel` — fail-closed; no Library write.
+- Chat/Assistant `library_on=true` merges firm-library hits into `vault_search` / hybrid retrieve; `library_on=false` (default) is vault-only.
 - No vault upload / cloud DMS / new egress in this surface.
+
+## Memory (Phase 6)
+
+- `GET /v1/memory?matter_id=` — standing instructions visible to actor (user + matter + org).
+- `POST /v1/memory` — create (`scope`: user | matter | org); org scope requires lawyer+.
+- `PATCH /v1/memory/{id}` | `DELETE /v1/memory/{id}` — manage own/matter/org (gated).
+- Injected into Assistant / synthesize system pack on every run (not training).
+
+## Word pane graphs (Phase 6)
+
+- `POST /v1/office/assist` — same Assistant/playbook/redline graphs with **required** `document_text` (open Word doc). Returns insertable text + verified citation pins. Not a bare `/chat` wrap.
+- Existing `POST /v1/office/insert` | `/cite` — insert prior outputs/answers/pins.
 
 ## Quick health check
 

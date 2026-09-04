@@ -1,6 +1,7 @@
 """Libraries + governed promote-to-library API (cw-5).
 
-Human-gated only. Local-only; no vault upload; no cloud DMS; no firm RAG auto-index.
+Human-gated only. Local-only; no vault upload; no cloud DMS.
+Phase 6: Approve chunks+indexes firm Libraries RAG (Library on retrieves it).
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
-from donna_api.deps import Actor, get_actor
+from donna_api.deps import Actor, get_actor, settings_dep
 from donna_api.promote import (
     PromoteError,
     approve_promote,
@@ -89,8 +90,8 @@ def list_items(
     db.commit()  # persist ensure_default_collections if first visit
     return {
         "items": [item_out(item, coll) for item, coll in rows],
-        # Honest: items are shelf entries only — rag_indexed stays false (no firm RAG bleed).
-        "firm_rag": "opt-in-later",
+        # Phase 6: rag_indexed True after Approve index; Assistant Library on retrieves.
+        "firm_rag": "indexed-on-approve",
     }
 
 
@@ -186,8 +187,9 @@ def approve_promote_proposal(
     body: ReviewIn | None = None,
     db: Session = Depends(get_db),
     actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    """T1/T3: Human Approve & publish — only then lands in Libraries (T2, rag_indexed=false)."""
+    """Human Approve & publish — lands in Libraries and indexes RAG (Phase 6)."""
     row, matter = _require_proposal(db, actor, proposal_id)
     body = body or ReviewIn()
     try:
@@ -198,6 +200,7 @@ def approve_promote_proposal(
             actor_id=actor.id,
             actor_roles=actor.roles,
             review_note=body.review_note,
+            config=config,
         )
     except PromoteError as exc:
         _raise(exc)

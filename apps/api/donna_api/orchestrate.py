@@ -207,6 +207,7 @@ def persist_plan(
     agent_id: str | None,
     query: str,
     plan: Plan,
+    library_on: bool = False,
 ) -> tuple[AgentRun, list[AgentTask]]:
     """Store a matter-scoped plan as awaiting_approval rows. Does not run tools."""
     known = set(_worker_types())
@@ -222,6 +223,7 @@ def persist_plan(
         "org_id": org_id,
         "actor_id": actor_id,
         "plan": plan.to_dict(),
+        "library_on": bool(library_on),
     }
     run = AgentRun(
         matter_id=matter_id,
@@ -365,6 +367,7 @@ def approve_plan(
     *,
     step_ids: list[str] | None = None,
     run_now: bool = False,
+    library_on: bool = False,
 ) -> dict:
     """Flip approved steps to queued, or run the Cos assistant closed-tool loop.
 
@@ -374,6 +377,8 @@ def approve_plan(
         raise PlanDenied("not a plan run", status_code=400)
     if run.status in {STATUS_REJECTED, STATUS_CANCELLED}:
         raise PlanDenied("plan is rejected", status_code=400)
+    if not library_on:
+        library_on = bool(_loads(run.payload_json).get("library_on"))
     tasks = tasks_for_run(db, run)
     wanted = {s for s in (step_ids or []) if s}
     approved: list[AgentTask] = []
@@ -425,6 +430,7 @@ def approve_plan(
             plan=plan,
             agent=cos,
             approved=True,
+            library_on=library_on,
         )
         events.extend(evs)
         results.append({"run_id": run.id, "worker_type": "workforce", "result": {"text": text}})
@@ -494,6 +500,7 @@ def approve_plan(
         plan=plan,
         agent=cos,
         approved=True,
+        library_on=library_on,
     )
     events.extend(evs)
     results.append({"run_id": run.id, "worker_type": "workforce", "result": {"text": text}})
@@ -713,6 +720,7 @@ def synthesize(
     notes: list[dict],
     history: list[dict],
     usage_out: dict | None = None,
+    memory_block: str = "",
 ) -> Iterator[str]:
     cites = []
     blocks = [f"Plan: {plan.rationale}", f"Specialists: {', '.join(plan.workers) or 'none'}"]
@@ -729,6 +737,8 @@ def synthesize(
         "Do not invent locators. Web search, Graph, MCP, and generic HTTP are off."
     )
     messages = [{"role": "system", "content": system}]
+    if memory_block:
+        messages.append({"role": "system", "content": memory_block})
     if vault_block:
         messages.append({"role": "system", "content": vault_block})
     messages.append({"role": "system", "content": "Specialist notes:\n" + "\n\n".join(blocks)})
