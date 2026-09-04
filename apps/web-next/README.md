@@ -2,7 +2,7 @@
 
 App Router UI for Donna. After Docker install, open **http://127.0.0.1:3000** (or your configured bind/web port) and sign in. The Compose `web` service builds and serves this app — no separate Node process for normal use.
 
-Python `apps/web` (donna_web) remains in the tree for reference; Compose no longer builds it as the primary UI.
+Python `apps/web` (donna_web) is **frozen / legacy** and is not the Compose primary UI. See apps/web/README.md. Do not add features there.
 
 ## Optional local Node (contributors)
 
@@ -30,15 +30,15 @@ Session cookie donna_session (HttpOnly). CSRF cookie donna_session_csrf is sent 
 
 Login is /login. After a successful login the shell goes to /. Nav is Home and Matters only.
 
-## Not in v0.1
+## UI kit (Phase 4)
 
-No Tailwind. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or public OAuth. No slogans. Python donna_web is not overwritten.
+Tailwind CSS + Radix/shadcn-style primitives, lucide icons, and TanStack Table for Review grids. No CDN fonts or analytics. No Graph, Better Auth, Google/X, or public OAuth. Python `apps/web` is frozen — see that folder's README.
 
 ## Matters and Matter Home (ul-2)
 
 - **Matters** list: search by title/client/metadata; create; row menu for Edit / Delete (confirm) / Matter home.
 - Primary row open sets the matter chip and focuses **Legal Assistant**.
-- **Matter Home** (`?pane=matter&matter=…`): Overview · Docs · Assistant · Runs — short empty copy, status chip in the header.
+- **Matter Home** (`?pane=matter&matter=…`): Docs · Assistant · Review · Artifacts · Runs — matter chrome (title, parties, status); citation pins open Docs at the locator.
 - **Recent Matters** shows up to 20 IDs from `donna.recentMatterIds` localStorage.
 - Rail **Search** submits to `/?pane=matters&q=…`. Local `/v1` only; vault upload still held.
 

@@ -400,11 +400,11 @@ Keep existing routes working. Do not add Command Center features. Do not clone O
 
 **DoD**
 
-- [ ] `package.json` includes Tailwind + a Radix/shadcn stack.
-- [ ] Citation click opens the source document at the pin (best-effort page/locator).
-- [ ] Plan + worker timeline is visible during a run.
-- [ ] `apps/web` is documented as frozen / not the Compose primary UI (already true for Compose; make it explicit in README).
-- [ ] No new top-level nav items.
+- [x] `package.json` includes Tailwind + a Radix/shadcn stack.
+- [x] Citation click opens the source document at the pin (best-effort page/locator).
+- [x] Plan + worker timeline is visible during a run.
+- [x] `apps/web` is documented as frozen / not the Compose primary UI (already true for Compose; make it explicit in README).
+- [x] No new top-level nav items.
 
 **Stop if:** you restyle chat and call it done without matter-centric layout.
 
@@ -639,7 +639,7 @@ Do not “also quickly fix the UI” in the same PR.
 | 1 | Durable harness + tool loop | done |
 | 2 | Unstub Review Tables | done |
 | 3 | Challenger + parallel + stream | done |
-| 4 | Matter workspace UI | not started |
+| 4 | Matter workspace UI | done |
 | 5 | Playbooks + OOXML redline | not started |
 | 6 | Memory + Libraries RAG + Word graphs | not started |
 | 7 | Admin-gated online skills | not started |

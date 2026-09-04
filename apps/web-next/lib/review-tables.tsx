@@ -1,6 +1,12 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+  type ColumnDef,
+} from "@tanstack/react-table";
 import { api } from "./api";
 import type { MatterRow } from "./recents";
 
@@ -227,6 +233,33 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
 
   const cols = tableColumns(detail);
   const gridRows = pivotReviewRows(detail?.rows, cols);
+
+  type GridRow = (typeof gridRows)[number];
+  const tanstackColumns = useMemo<ColumnDef<GridRow>[]>(() => {
+    const defs: ColumnDef<GridRow>[] = [
+      {
+        id: "source",
+        header: "Source",
+        accessorFn: (row) => row.locator?.trim() || `Row ${row.rowIndex + 1}`,
+        cell: (info) => <span className="review-grid-source">{String(info.getValue())}</span>,
+      },
+    ];
+    for (const col of cols) {
+      defs.push({
+        id: col.key,
+        header: columnLabel(col),
+        accessorFn: (row) => row.values[col.key] || "—",
+      });
+    }
+    return defs;
+  }, [cols]);
+
+  const reactTable = useReactTable({
+    data: gridRows,
+    columns: tanstackColumns,
+    getCoreRowModel: getCoreRowModel(),
+  });
+
 
   async function onCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -507,23 +540,25 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
               <div className="review-table-wrap">
                 <table className="review-grid">
                   <thead>
-                    <tr>
-                      <th scope="col">Source</th>
-                      {cols.map((col) => (
-                        <th key={col.key} scope="col">
-                          {columnLabel(col)}
-                        </th>
-                      ))}
-                    </tr>
+                    {reactTable.getHeaderGroups().map((hg) => (
+                      <tr key={hg.id}>
+                        {hg.headers.map((h) => (
+                          <th key={h.id} scope="col">
+                            {h.isPlaceholder
+                              ? null
+                              : flexRender(h.column.columnDef.header, h.getContext())}
+                          </th>
+                        ))}
+                      </tr>
+                    ))}
                   </thead>
                   <tbody>
-                    {gridRows.map((row) => (
-                      <tr key={row.rowIndex}>
-                        <td className="review-grid-source">
-                          {row.locator?.trim() || `Row ${row.rowIndex + 1}`}
-                        </td>
-                        {cols.map((col) => (
-                          <td key={col.key}>{row.values[col.key] || "—"}</td>
+                    {reactTable.getRowModel().rows.map((row) => (
+                      <tr key={row.id}>
+                        {row.getVisibleCells().map((cell) => (
+                          <td key={cell.id}>
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </td>
                         ))}
                       </tr>
                     ))}
