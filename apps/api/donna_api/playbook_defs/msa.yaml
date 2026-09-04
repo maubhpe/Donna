@@ -1,0 +1,40 @@
+id: msa
+key: msa
+name: MSA review
+description: Matter-scoped master services agreement review.
+version: 1
+aliases:
+  - msa
+  - master-services
+issues:
+  - id: liability_cap
+    question: "What is the liability cap?"
+    firm_position: "Cap at 12 months fees"
+    fallback: "Cap at 12 months fees; exclude IP + confidentiality + data breach"
+    severity: high
+    extract: { type: money_or_text }
+    redline: { action: replace_or_comment }
+  - id: termination
+    question: "What is the termination for convenience period?"
+    firm_position: "30 days written notice"
+    fallback: "30 days written notice; wind-down assistance"
+    severity: medium
+    extract: { type: text }
+    redline: { action: replace_or_comment }
+outputs:
+  - memo_docx
+  - redline_docx
+steps:
+  - id: research
+    label: Research
+    detail: Gather MSA passages from the matter vault.
+    task_class: research
+  - id: review
+    label: Review
+    detail: Classify clauses against the issue list.
+    task_class: review
+  - id: redline
+    label: Redline
+    detail: Produce tracked-change DOCX and counsel memo. Human gate before publish.
+    task_class: draft
+    gate: true
