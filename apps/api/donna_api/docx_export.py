@@ -1,6 +1,7 @@
-"""Local Word (.docx) and review CSV builders.
+"""Local Word (.docx), review CSV, and review XLSX builders.
 
-stdlib zip + OOXML only. No conversion SaaS, no Graph, no python-docx at runtime.
+docx uses stdlib zip + OOXML only. XLSX uses openpyxl (API deps).
+No conversion SaaS, no Graph.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from xml.sax.saxutils import escape
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 CSV_MIME = "text/csv; charset=utf-8"
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 _CT = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -162,3 +164,52 @@ def build_review_csv(schema: list[dict], rows: list[dict]) -> bytes:
                 + [bucket["fields"].get(k, "") for k in keys]
             )
     return buf.getvalue().encode("utf-8-sig")
+
+
+def build_review_xlsx(schema: list[dict], rows: list[dict]) -> bytes:
+    """XLSX bytes via openpyxl. One grid row per file (row_index) + schema columns."""
+    from openpyxl import Workbook
+
+    keys = [str(c.get("key") or "") for c in schema if str(c.get("key") or "")]
+    labels = {
+        str(c.get("key") or ""): str(c.get("label") or c.get("name") or c.get("key") or "")
+        for c in schema
+    }
+    grouped: dict[int, dict] = {}
+    sequential = 0
+    for row in rows or []:
+        if "row_index" in row and row.get("row_index") is not None:
+            idx = int(row.get("row_index") or 0)
+        else:
+            idx = sequential
+            sequential += 1
+        bucket = grouped.setdefault(idx, {"locator": "", "file_id": "", "fields": {}})
+        if row.get("locator"):
+            bucket["locator"] = str(row.get("locator") or "")
+        if row.get("file_id"):
+            bucket["file_id"] = str(row.get("file_id") or "")
+        field_key = str(row.get("field_key") or "")
+        if field_key:
+            bucket["fields"][field_key] = str(row.get("field_value") or "")
+        elif row.get("cells"):
+            for cell in row.get("cells") or []:
+                bucket["fields"][str(cell.get("column_key") or "")] = str(cell.get("value") or "")
+        elif keys:
+            for k in keys:
+                if k in row:
+                    bucket["fields"][k] = str(row.get(k) or "")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Review"
+    header = ["row_index", "locator", "file_id"] + [labels.get(k, k) for k in keys]
+    ws.append(header)
+    for idx in sorted(grouped):
+        bucket = grouped[idx]
+        ws.append(
+            [idx, bucket["locator"], bucket["file_id"]]
+            + [bucket["fields"].get(k, "") for k in keys]
+        )
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

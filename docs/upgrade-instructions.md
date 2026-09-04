@@ -637,7 +637,7 @@ Do not “also quickly fix the UI” in the same PR.
 | Phase | Name | Status |
 |---|---|---|
 | 1 | Durable harness + tool loop | done |
-| 2 | Unstub Review Tables | not started |
+| 2 | Unstub Review Tables | done |
 | 3 | Challenger + parallel + stream | not started |
 | 4 | Matter workspace UI | not started |
 | 5 | Playbooks + OOXML redline | not started |
