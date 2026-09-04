@@ -5,6 +5,21 @@ import { api } from "./api";
 import * as Icon from "./icons";
 import { type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ChatEvent } from "./stream";
+import {
+  CitationDrawer,
+  CitationPins,
+  openCitationPin,
+  type PinPreview,
+} from "./assistant/citations";
+import { PlanCard } from "./assistant/plan-timeline";
+import {
+  isPlanGate,
+  isRunning,
+  stepLabel,
+  type CitationPin,
+  type PlanStep,
+  type WorkerLive,
+} from "./assistant/types";
 
 type AgentRow = {
   id: string;
@@ -14,32 +29,7 @@ type AgentRow = {
   enabled?: boolean;
 };
 
-type CitationPin = {
-  file_id?: string | null;
-  chunk_id?: string | null;
-  filename?: string;
-  locator?: string;
-  ordinal?: number;
-  start?: number | null;
-  end?: number | null;
-  snippet?: string;
-  quote?: string;
-  score?: number;
-  source?: string;
-};
-
 type Msg = { id: string; role: string; content: string; citations?: CitationPin[] };
-
-type PlanStep = {
-  id: string;
-  worker_type?: string;
-  label?: string;
-  instruction?: string;
-  detail?: string;
-  status?: string;
-  order?: number;
-  tools?: string[];
-};
 
 type JournalRun = {
   id: string;
@@ -73,86 +63,6 @@ type PromoteProposal = {
 };
 
 type LibraryCollection = { key: string; name: string; description?: string };
-
-const WORKER_LABELS: Record<string, string> = {
-  retriever: "Retrieve sources",
-  reviewer: "Review",
-  challenger: "Challenge",
-  drafter: "Draft",
-  tabular_extractor: "Extract table",
-  researcher: "Research",
-  ingest: "Ingest",
-  playbook: "Playbook",
-  chief_of_staff: "Coordinate",
-};
-
-type WorkerLive = {
-  step_id: string;
-  worker_type: string;
-  label: string;
-  status: "running" | "done" | "error";
-  summary?: string;
-  tools: { tool: string; status: "start" | "end"; ok?: boolean; hits?: number }[];
-  citations: CitationPin[];
-};
-
-function stepLabel(s: PlanStep): string {
-  if (s.label?.trim()) return s.label.trim();
-  const w = (s.worker_type || "").toLowerCase();
-  if (w && WORKER_LABELS[w]) return WORKER_LABELS[w];
-  if (s.worker_type) return s.worker_type.replace(/_/g, " ");
-  return "Step";
-}
-
-function isPlanGate(status: string): boolean {
-  return status === "planned" || status === "awaiting_approval" || status === "awaiting_human";
-}
-
-function isRunning(status: string): boolean {
-  return status === "running" || status === "approved" || status === "queued";
-}
-
-
-function pinLabel(c: CitationPin): string {
-  const name = (c.filename || "vault").trim();
-  const loc = (c.locator || "").trim();
-  const span =
-    c.start != null && c.end != null ? ` [${c.start}:${c.end}]` : c.ordinal != null ? ` · chunk ${c.ordinal}` : "";
-  return `${name}${loc ? ` ${loc}` : ""}${span}`.trim();
-}
-
-async function openCitationPin(pin: CitationPin, setPreview: (v: { label: string; text: string } | null) => void) {
-  if (!pin.file_id) {
-    setPreview({ label: pinLabel(pin), text: pin.snippet || pin.quote || "No vault file on this pin." });
-    return;
-  }
-  const qs = new URLSearchParams();
-  if (pin.chunk_id) qs.set("chunk_id", pin.chunk_id);
-  if (pin.ordinal != null) qs.set("ordinal", String(pin.ordinal));
-  if (pin.locator) qs.set("locator", pin.locator);
-  if (pin.start != null) qs.set("start", String(pin.start));
-  if (pin.end != null) qs.set("end", String(pin.end));
-  try {
-    const r = await api<{
-      filename?: string;
-      locator?: string;
-      span?: string;
-      text?: string;
-      start?: number | null;
-      end?: number | null;
-    }>(`/files/${pin.file_id}/span?${qs.toString()}`);
-    const body = (r.span || r.text || pin.snippet || pin.quote || "").trim();
-    setPreview({
-      label: `${r.filename || pin.filename || "vault"}${r.locator ? ` · ${r.locator}` : ""}`,
-      text: body || "No Postgres chunk text for this pin.",
-    });
-  } catch (err) {
-    setPreview({
-      label: pinLabel(pin),
-      text: err instanceof Error ? err.message : "Could not load citation span",
-    });
-  }
-}
 
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
@@ -202,9 +112,14 @@ function syncMatterQuery(matterId: string, convoId?: string | null) {
 export function LegalAssistant({
   resumeConvoId = "",
   resumeMatterId = "",
+  embedded = false,
+  onCitationOpenInDocs,
 }: {
   resumeConvoId?: string;
   resumeMatterId?: string;
+  /** When true, matter chip is fixed to resumeMatterId (Matter Home Assistant tab). */
+  embedded?: boolean;
+  onCitationOpenInDocs?: (preview: PinPreview) => void;
 } = {}) {
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -240,7 +155,7 @@ export function LegalAssistant({
   const [promoteProposals, setPromoteProposals] = useState<PromoteProposal[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
-  const [pinPreview, setPinPreview] = useState<{ label: string; text: string } | null>(null);
+  const [pinPreview, setPinPreview] = useState<PinPreview | null>(null);
   const [showVaultHint, setShowVaultHint] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1050,7 +965,7 @@ export function LegalAssistant({
       : "Ask Donna…";
 
   return (
-    <div className="chat">
+    <div className={embedded ? "chat chat-embedded" : "chat"}>
       <div className="chat-matter-bar">
         <div className="chat-matter-chip">
           <label htmlFor="la-matter-vault">Matter</label>
@@ -1121,164 +1036,44 @@ export function LegalAssistant({
         {messages.map((m) => (
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
             <p>{m.content}</p>
-            {m.role !== "user" && m.citations && m.citations.some((c) => c.file_id || c.snippet || c.quote) ? (
-              <div className="chat-cites" aria-label="Citations">
-                {m.citations
-                  .filter((c) => c.file_id || c.snippet || c.quote)
-                  .map((c, i) => (
-                    <button
-                      key={`${m.id}-cite-${c.chunk_id || c.file_id || i}`}
-                      type="button"
-                      className="chat-cite-pin"
-                      title={c.snippet || c.quote || pinLabel(c)}
-                      onClick={() => void openCitationPin(c, setPinPreview)}
-                    >
-                      <span className="chat-cite-label">{pinLabel(c)}</span>
-                      {c.snippet || c.quote ? (
-                        <span className="chat-cite-snippet muted">{(c.snippet || c.quote || "").slice(0, 160)}</span>
-                      ) : null}
-                    </button>
-                  ))}
-              </div>
+            {m.role !== "user" && m.citations ? (
+              <CitationPins
+                citations={m.citations}
+                messageId={m.id}
+                onOpen={(c) =>
+                  void openCitationPin(c, setPinPreview).then((preview) => {
+                    if (onCitationOpenInDocs && preview.fileId) onCitationOpenInDocs(preview);
+                  })
+                }
+              />
             ) : null}
           </div>
         ))}
-        {pinPreview ? (
-          <div className="chat-pin-preview" role="region" aria-label="Citation preview">
-            <div className="chat-pin-preview-head">
-              <strong>{pinPreview.label}</strong>
-              <button type="button" className="text-btn" onClick={() => setPinPreview(null)}>
-                Close
-              </button>
-            </div>
-            <pre className="chat-pin-preview-body">{pinPreview.text}</pre>
-          </div>
-        ) : null}
-        {planSteps.length ? (
-          <div className="chat-plan" aria-live="polite">
-            <div className="chat-plan-head">
-              <strong>
-                {isPlanGate(planStatus)
-                  ? planStatus === "awaiting_human"
-                    ? "Approval needed"
-                    : runWorkforce
-                      ? "Team plan"
-                      : "Plan"
-                  : runWorkforce
-                    ? "Team run"
-                    : "Run"}
-              </strong>
-              <span className="muted chat-plan-status">
-                {runWorkforce ? "team · " : ""}
-                {planStatus || "planned"}
-              </span>
-            </div>
-            {isRunning(planStatus) ? (
-              <p className="chat-progress">
-                Step{" "}
-                {Math.min(
-                  planSteps.filter((s) => s.status === "completed" || s.status === "failed").length + 1,
-                  planSteps.length,
-                )}{" "}
-                of {planSteps.length}
-                {": "}
-                {stepLabel(
-                  planSteps.find((s) => s.status === "running") ||
-                    planSteps.find((s) => s.status !== "completed" && s.status !== "failed" && s.status !== "cancelled") ||
-                    planSteps[planSteps.length - 1],
-                )}
-              </p>
-            ) : null}
-            {isPlanGate(planStatus) ? (
-              <ol className="chat-plan-steps">
-                {planSteps.map((s) => (
-                  <li key={s.id}>
-                    <span className="chat-step-label">{stepLabel(s)}</span>
-                    {s.instruction || s.detail ? (
-                      <span className="muted chat-step-detail">{s.instruction || s.detail}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            ) : null}
-            {!isPlanGate(planStatus)
-              ? (liveWorkers.length ? liveWorkers : planSteps.map((s) => ({
-                  step_id: s.id,
-                  worker_type: s.worker_type || "",
-                  label: stepLabel(s),
-                  status: (s.status === "completed" ? "done" : s.status === "failed" ? "error" : "running") as WorkerLive["status"],
-                  summary: s.detail || s.instruction,
-                  tools: [] as WorkerLive["tools"],
-                  citations: [] as CitationPin[],
-                }))).map((w) => (
-                  <div key={w.step_id} className="chat-step-card" data-worker={w.worker_type}>
-                    <div className="chat-step-card-head">
-                      <strong>{w.label}</strong>
-                      <span className="muted">{w.status}</span>
-                    </div>
-                    {w.summary ? <p className="chat-step-card-body">{w.summary}</p> : null}
-                    {w.tools.length ? (
-                      <ul className="chat-worker-tools">
-                        {w.tools.map((t, i) => (
-                          <li key={`${t.tool}-${i}`}>
-                            <span className="muted">{t.status === "start" ? "tool_start" : "tool_end"}</span>{" "}
-                            {t.tool}
-                            {typeof t.hits === "number" ? ` · ${t.hits} hits` : ""}
-                            {t.status === "end" && t.ok === false ? " · failed" : ""}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    {w.citations.length ? (
-                      <p className="muted chat-step-detail">
-                        {w.citations.length} citation{w.citations.length === 1 ? "" : "s"}
-                      </p>
-                    ) : null}
-                  </div>
-                ))
-              : null}
-            {liveArtifacts.length ? (
-              <div className="chat-step-card">
-                <div className="chat-step-card-head">
-                  <strong>Artifacts</strong>
-                </div>
-                <ul className="chat-worker-tools">
-                  {liveArtifacts.map((a, i) => (
-                    <li key={`${a.filename}-${i}`}>{a.filename}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {runId && isPlanGate(planStatus) ? (
-              <div className="row chat-plan-actions">
-                <button
-                  className="btn primary"
-                  type="button"
-                  disabled={pending}
-                  onClick={() =>
-                    runSource === "journal"
-                      ? void approveJournal()
-                      : void send({ action: "approve", run_id: runId, text: "approve", run: true })
-                  }
-                >
-                  Approve &amp; run
-                </button>
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={pending}
-                  onClick={() =>
-                    runSource === "journal"
-                      ? void cancelJournal()
-                      : void send({ action: "reject", run_id: runId, text: "reject" })
-                  }
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        <CitationDrawer
+          preview={pinPreview}
+          onClose={() => setPinPreview(null)}
+          onOpenInDocs={onCitationOpenInDocs}
+        />
+        <PlanCard
+          planSteps={planSteps}
+          planStatus={planStatus}
+          runWorkforce={runWorkforce}
+          liveWorkers={liveWorkers}
+          liveArtifacts={liveArtifacts}
+          runId={runId}
+          runSource={runSource}
+          pending={pending}
+          onApprove={() =>
+            runSource === "journal"
+              ? void approveJournal()
+              : void send({ action: "approve", run_id: runId, text: "approve", run: true })
+          }
+          onCancel={() =>
+            runSource === "journal"
+              ? void cancelJournal()
+              : void send({ action: "reject", run_id: runId, text: "reject" })
+          }
+        />
         {promoteOpen ? (
           <div className="chat-plan promote-card" aria-live="polite">
             <div className="chat-plan-head">
