@@ -1,14 +1,12 @@
-"""Workforce mode (cw-6): opt-in multi-specialist cowork for Legal Assistant.
+"""Workforce mode: opt-in multi-specialist cowork for Legal Assistant.
 
 Default remains **single-agent**. Workforce must be explicitly requested
 (``workforce=true`` / UI toggle) — fail-closed, never silent enable.
 
-Pattern (Eigent-inspired, Apache-friendly reimplementation — no AGPL, no
-hard LangGraph/Eigent/CAMEL dependency): planner coordinates sequential
-specialist **role stubs** (Ingest → Research → Draft → Review → Playbook).
-Each role lands as a job-title journal step. Closed-tool sandbox only;
-local-only; no cloud; no new egress; no silent library RAG; promote/export
-remain human-gated mid-run (or via cw-5 promote).
+Phase 3: journal still records one human job-title step per role and still
+pauses on the Review gate. Retrieve+review run through the harness graph
+(parallel) and the challenger drops unverified claims. Events are
+worker_id / tool / status only — no prompts, no vault bytes.
 """
 
 from __future__ import annotations
@@ -30,8 +28,6 @@ from donna_api.journal import (
 )
 from donna_api.models import JournalRun
 
-# Human job titles (Creative UX) — not bot / agent names.
-# Order: planner first, then specialist workers.
 WORKFORCE_ROLES: tuple[dict[str, Any], ...] = (
     {
         "label": "Coordinate",
@@ -53,6 +49,7 @@ WORKFORCE_ROLES: tuple[dict[str, Any], ...] = (
         "task_class": "research",
         "worker_type": "researcher",
         "gate": False,
+        "parallel_group": "retrieve_review",
     },
     {
         "label": "Draft",
@@ -66,7 +63,8 @@ WORKFORCE_ROLES: tuple[dict[str, Any], ...] = (
         "detail": "Review findings against matter documents before sensitive steps.",
         "task_class": "review",
         "worker_type": "reviewer",
-        "gate": True,  # mid-run gate (promote/export-class sensitivity)
+        "gate": True,
+        "parallel_group": "retrieve_review",
     },
     {
         "label": "Playbook",
@@ -92,7 +90,6 @@ def is_workforce_run(run: JournalRun) -> bool:
 
 
 def workforce_steps_for_journal() -> list[dict]:
-    """Map specialist roles to journal create_run step dicts (job titles + task_class)."""
     steps: list[dict] = []
     for i, role in enumerate(WORKFORCE_ROLES):
         detail = str(role.get("detail") or "")
@@ -115,6 +112,50 @@ def workforce_steps_for_journal() -> list[dict]:
 
 def gate_ordinals_for_workforce() -> set[int]:
     return {i for i, role in enumerate(WORKFORCE_ROLES) if role.get("gate")}
+
+
+def _safe_events(events: list[dict[str, Any]]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for raw in events or []:
+        out.append(
+            {
+                "worker_id": str(raw.get("worker_id") or "")[:80],
+                "worker_type": str(raw.get("worker_type") or "")[:80],
+                "tool": str(raw.get("tool") or "")[:80],
+                "status": str(raw.get("status") or "")[:40],
+            }
+        )
+    return out
+
+
+def _format_events(events: list[dict[str, str]]) -> str:
+    lines = []
+    for ev in events:
+        wid = ev.get("worker_id") or ev.get("worker_type") or "worker"
+        tool = ev.get("tool") or "tool"
+        status = ev.get("status") or ""
+        lines.append(f"{wid} · {tool} · {status}")
+    return "\n".join(lines)
+
+
+def run_workforce_pass(config: dict | None) -> dict[str, Any]:
+    """Harness pass: parallel retrieve+review, challenger, merge. No vault bytes in events."""
+    cfg = config or {}
+    source = str(cfg.get("source_text") or "")
+    query = str(cfg.get("query") or cfg.get("title") or "workforce")
+    claims = list(cfg.get("claims") or [])
+    try:
+        from donna_harness.workforce_graph import run_workforce
+    except Exception:
+        return {"events": [], "survivors": [], "dropped": [], "merge": {}}
+    result = run_workforce(
+        query=query,
+        source_text=source,
+        extra_claims=claims,
+        parallel=True,
+    )
+    result["events"] = _safe_events(list(result.get("events") or []))
+    return result
 
 
 def propose_workforce_run(
@@ -152,16 +193,19 @@ def execute_workforce_run(
     *,
     config: dict | None = None,
 ) -> JournalRun:
-    """Sequential specialist stubs (planner → roles). Pause on mid-run gates.
+    """Execute journal roles. Pause on mid-run gates. Attach harness events.
 
-    True concurrent fan-out is deferred — journal still records one step per
-    specialist role. Closed-tool / local stub outcomes only (no LLM egress).
+    Live Ollama quality is Test Pending / Not Performed. This path does not
+    need an exact gpt-oss:20b string.
     """
-    _ = config  # reserved for future route tags / sandbox wiring
     if not is_workforce_run(run):
         raise JournalError("not a workforce run", status_code=400)
     if run.status in {STATUS_CANCELLED, STATUS_FAILED}:
         raise JournalError(f"run is {run.status}", status_code=400)
+    harness = run_workforce_pass(config)
+    events = list(harness.get("events") or [])
+    dropped_n = len(harness.get("dropped") or [])
+    event_blob = _format_events(events)
     gates = gate_ordinals_for_workforce()
     run.status = STATUS_RUNNING
     run.updated_at = _now()
@@ -186,11 +230,19 @@ def execute_workforce_run(
         step.status = STATUS_RUNNING
         step.started_at = step.started_at or started
         db.flush()
-        # Local stub outcome — role title only; no prompts/secrets.
+        extra = ""
+        if step.label in {"Research", "Review"}:
+            extra = "Parallel group: retrieve+review."
+        if step.label == "Review" and dropped_n:
+            extra = f"{extra} Challenger dropped {dropped_n} unsupported claim(s).".strip()
+        if step.label == "Playbook" and event_blob:
+            extra = f"Merge\n{event_blob}"
         if not (step.detail or "").strip():
             step.detail = f"Workforce · Completed: {step.label}"
         elif "Outcome:" not in (step.detail or ""):
             step.detail = f"{step.detail.rstrip()}\n\nOutcome: {step.label} finished."
+        if extra and extra not in (step.detail or ""):
+            step.detail = f"{step.detail.rstrip()}\n\n{extra}"[:8000]
         step.status = STATUS_COMPLETED
         step.finished_at = _now()
         db.flush()

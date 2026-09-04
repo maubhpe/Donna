@@ -1,5 +1,6 @@
 """Closed-tool harness. Production planner is the tool loop, not keyword heuristics."""
 
+from donna_harness.challenger import challenge_claims
 from donna_harness.graphs import graph_available, run_assistant_graph
 from donna_harness.loop import (
     LlmDecision,
@@ -17,6 +18,7 @@ from donna_harness.plan import (
     plan_turn,
 )
 from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
+from donna_harness.workforce_graph import run_workforce
 
 PRODUCTION_PLANNER = "run_tool_loop"
 
@@ -39,4 +41,6 @@ __all__ = [
     "run_tool_loop",
     "run_assistant_graph",
     "graph_available",
+    "challenge_claims",
+    "run_workforce",
 ]
