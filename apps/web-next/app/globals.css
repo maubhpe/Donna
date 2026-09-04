@@ -844,3 +844,11 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 }
 .libraries-item-head { display: flex; justify-content: space-between; gap: 0.75rem; align-items: baseline; }
 .libraries-item-meta { font-size: 0.8rem; margin: 0.35rem 0 0; }
+
+.chat-worker-tools {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  color: var(--muted, #6b7280);
+}
+.chat-worker-tools li { margin: 0.15rem 0; }

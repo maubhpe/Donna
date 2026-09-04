@@ -38,6 +38,7 @@ type PlanStep = {
   detail?: string;
   status?: string;
   order?: number;
+  tools?: string[];
 };
 
 type JournalRun = {
@@ -76,11 +77,23 @@ type LibraryCollection = { key: string; name: string; description?: string };
 const WORKER_LABELS: Record<string, string> = {
   retriever: "Retrieve sources",
   reviewer: "Review",
+  challenger: "Challenge",
   drafter: "Draft",
+  tabular_extractor: "Extract table",
   researcher: "Research",
   ingest: "Ingest",
   playbook: "Playbook",
   chief_of_staff: "Coordinate",
+};
+
+type WorkerLive = {
+  step_id: string;
+  worker_type: string;
+  label: string;
+  status: "running" | "done" | "error";
+  summary?: string;
+  tools: { tool: string; status: "start" | "end"; ok?: boolean; hits?: number }[];
+  citations: CitationPin[];
 };
 
 function stepLabel(s: PlanStep): string {
@@ -207,6 +220,8 @@ export function LegalAssistant({
   const [runId, setRunId] = useState("");
   const [planSteps, setPlanSteps] = useState<PlanStep[]>([]);
   const [planStatus, setPlanStatus] = useState("");
+  const [liveWorkers, setLiveWorkers] = useState<WorkerLive[]>([]);
+  const [liveArtifacts, setLiveArtifacts] = useState<{ filename: string; id?: string }[]>([]);
   const [journalRunId, setJournalRunId] = useState("");
   const [runSource, setRunSource] = useState<"journal" | "orchestrate" | "">("");
   const [workflows, setWorkflows] = useState<WorkflowRow[]>([]);
@@ -251,7 +266,7 @@ export function LegalAssistant({
     const el = threadRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, pending, planSteps, planStatus, uploadNote, error, pinPreview, promoteProposals, promoteOpen]);
+  }, [messages, pending, planSteps, planStatus, liveWorkers, liveArtifacts, uploadNote, error, pinPreview, promoteProposals, promoteOpen]);
 
   function dismissVaultHint() {
     setShowVaultHint(false);
@@ -453,11 +468,138 @@ export function LegalAssistant({
             const nested = (ev as ChatEvent & { plan?: { steps?: PlanStep[] } }).plan?.steps;
             const steps = (ev.steps && ev.steps.length ? ev.steps : nested) || [];
             setPlanSteps(steps);
-            setPlanStatus(ev.run?.status || ev.status || "");
+            setPlanStatus(ev.run?.status || ev.status || "running");
             if (ev.run?.id) setRunId(ev.run.id);
             setRunSource("orchestrate");
             setJournalRunId("");
             setRunWorkforce(false);
+            // Seed live worker cards from plan steps (parallel-aware)
+            setLiveWorkers(
+              steps.map((s) => ({
+                step_id: s.id,
+                worker_type: s.worker_type || "",
+                label: stepLabel(s),
+                status: "running" as const,
+                tools: [],
+                citations: [],
+              })),
+            );
+            setLiveArtifacts([]);
+          }
+          if (ev.type === "worker_start" && (ev.worker_type || ev.step_id)) {
+            const stepId = ev.step_id || ev.worker_type || "";
+            const wtype = ev.worker_type || "";
+            setLiveWorkers((rows) => {
+              const idx = rows.findIndex((r) => r.step_id === stepId || (r.worker_type === wtype && r.status === "running"));
+              const label =
+                ev.label ||
+                WORKER_LABELS[wtype] ||
+                wtype.replace(/_/g, " ") ||
+                "Worker";
+              const next = [...rows];
+              const row: WorkerLive = {
+                step_id: stepId,
+                worker_type: wtype,
+                label,
+                status: "running",
+                tools: idx >= 0 ? next[idx].tools : [],
+                citations: idx >= 0 ? next[idx].citations : [],
+              };
+              if (idx >= 0) next[idx] = row;
+              else next.push(row);
+              return next;
+            });
+            setPlanSteps((steps) =>
+              steps.map((s) =>
+                s.id === stepId || s.worker_type === wtype ? { ...s, status: "running" } : s,
+              ),
+            );
+            setPlanStatus((s) => (s && !isPlanGate(s) ? "running" : s || "running"));
+          }
+          if (ev.type === "worker_end" && (ev.worker_type || ev.step_id)) {
+            const stepId = ev.step_id || ev.worker_type || "";
+            const wtype = ev.worker_type || "";
+            setLiveWorkers((rows) =>
+              rows.map((r) =>
+                r.step_id === stepId || r.worker_type === wtype
+                  ? {
+                      ...r,
+                      status: ev.ok === false ? "error" : "done",
+                      summary: ev.summary || r.summary,
+                    }
+                  : r,
+              ),
+            );
+            setPlanSteps((steps) =>
+              steps.map((s) =>
+                s.id === stepId || s.worker_type === wtype
+                  ? { ...s, status: ev.ok === false ? "failed" : "completed", detail: ev.summary || s.detail }
+                  : s,
+              ),
+            );
+          }
+          if (ev.type === "tool_start" && ev.tool) {
+            const stepId = ev.step_id || "";
+            setLiveWorkers((rows) =>
+              rows.map((r) =>
+                !stepId || r.step_id === stepId
+                  ? {
+                      ...r,
+                      status: "running",
+                      tools: [...r.tools, { tool: ev.tool || "", status: "start" as const }],
+                    }
+                  : r,
+              ),
+            );
+          }
+          if (ev.type === "tool_end" && ev.tool) {
+            const stepId = ev.step_id || "";
+            setLiveWorkers((rows) =>
+              rows.map((r) => {
+                if (stepId && r.step_id !== stepId) return r;
+                const tools = [...r.tools];
+                const last = [...tools].reverse().find((t) => t.tool === ev.tool && t.status === "start");
+                if (last) {
+                  last.status = "end";
+                  last.ok = ev.ok !== false;
+                  if (typeof ev.hits === "number") last.hits = ev.hits;
+                } else {
+                  tools.push({
+                    tool: ev.tool || "",
+                    status: "end",
+                    ok: ev.ok !== false,
+                    hits: ev.hits,
+                  });
+                }
+                return { ...r, tools };
+              }),
+            );
+          }
+          if (ev.type === "citation" && ev.pin) {
+            const pin = ev.pin as CitationPin;
+            const stepId = ev.step_id || "";
+            setLiveWorkers((rows) =>
+              rows.map((r) =>
+                !stepId || r.step_id === stepId
+                  ? { ...r, citations: [...r.citations, pin] }
+                  : r,
+              ),
+            );
+            setMessages((m) => {
+              const next = [...m];
+              const last = next[next.length - 1];
+              if (last && (last.id === "stream" || last.role === "assistant")) {
+                const cites = [...(last.citations || []), pin];
+                next[next.length - 1] = { ...last, citations: cites };
+              }
+              return next;
+            });
+          }
+          if (ev.type === "artifact" && ev.filename) {
+            setLiveArtifacts((a) => [...a, { filename: ev.filename || "", id: ev.id }]);
+          }
+          if (ev.type === "conflict" && ev.conflict) {
+            setPlanStatus("running");
           }
           if (ev.type === "citations" && Array.isArray(ev.citations)) {
             const pins = (ev.citations as CitationPin[]).filter((c) => c && (c.file_id || c.snippet || c.quote));
@@ -485,9 +627,10 @@ export function LegalAssistant({
               return next;
             });
           }
-          if (ev.type === "error" && ev.error) {
-            assistant = assistant || ev.error;
-            setError(ev.error);
+          if (ev.type === "error" && (ev.error || (ev as ChatEvent).message)) {
+            const msg = ev.error || (ev as ChatEvent).message || "";
+            assistant = assistant || msg;
+            setError(msg);
           }
           if (ev.type === "done") {
             if (ev.conversation_id) setConvoId(ev.conversation_id);
@@ -1059,18 +1202,53 @@ export function LegalAssistant({
               </ol>
             ) : null}
             {!isPlanGate(planStatus)
-              ? planSteps.map((s) => (
-                  <div key={s.id} className="chat-step-card">
+              ? (liveWorkers.length ? liveWorkers : planSteps.map((s) => ({
+                  step_id: s.id,
+                  worker_type: s.worker_type || "",
+                  label: stepLabel(s),
+                  status: (s.status === "completed" ? "done" : s.status === "failed" ? "error" : "running") as WorkerLive["status"],
+                  summary: s.detail || s.instruction,
+                  tools: [] as WorkerLive["tools"],
+                  citations: [] as CitationPin[],
+                }))).map((w) => (
+                  <div key={w.step_id} className="chat-step-card" data-worker={w.worker_type}>
                     <div className="chat-step-card-head">
-                      <strong>{stepLabel(s)}</strong>
-                      <span className="muted">{s.status || ""}</span>
+                      <strong>{w.label}</strong>
+                      <span className="muted">{w.status}</span>
                     </div>
-                    {s.detail || s.instruction ? (
-                      <p className="chat-step-card-body">{s.detail || s.instruction}</p>
+                    {w.summary ? <p className="chat-step-card-body">{w.summary}</p> : null}
+                    {w.tools.length ? (
+                      <ul className="chat-worker-tools">
+                        {w.tools.map((t, i) => (
+                          <li key={`${t.tool}-${i}`}>
+                            <span className="muted">{t.status === "start" ? "tool_start" : "tool_end"}</span>{" "}
+                            {t.tool}
+                            {typeof t.hits === "number" ? ` · ${t.hits} hits` : ""}
+                            {t.status === "end" && t.ok === false ? " · failed" : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {w.citations.length ? (
+                      <p className="muted chat-step-detail">
+                        {w.citations.length} citation{w.citations.length === 1 ? "" : "s"}
+                      </p>
                     ) : null}
                   </div>
                 ))
               : null}
+            {liveArtifacts.length ? (
+              <div className="chat-step-card">
+                <div className="chat-step-card-head">
+                  <strong>Artifacts</strong>
+                </div>
+                <ul className="chat-worker-tools">
+                  {liveArtifacts.map((a, i) => (
+                    <li key={`${a.filename}-${i}`}>{a.filename}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {runId && isPlanGate(planStatus) ? (
               <div className="row chat-plan-actions">
                 <button
