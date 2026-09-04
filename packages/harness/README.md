@@ -9,14 +9,20 @@ Sandbox is network-off except closed tools: `vault_search`, `read_file`, `list_f
 
 `web_search`, `fetch_url`, `bash`, Graph, MCP, and generic HTTP are denied.
 
-## LangGraph (phase 1)
+## LangGraph
 
 - `donna_harness.graphs.assistant` — model ↔ closed-tools multi-turn loop with checkpointer
-- `donna_harness.graphs.workforce` — skeleton (parallel workers in phase 3)
+- `donna_harness.graphs.workforce` — parallel specialist waves + explicit merge + challenger
+- `donna_harness.challenger` — strip/flag unverified sentences (deterministic, no GPU)
 - `donna_harness.checkpoint` — Postgres checkpointer when DSN is set; otherwise in-memory
 
 Live Assistant planning uses `plan_for_assistant` (LLM JSON or deterministic default).
 The legacy keyword `plan_turn` must not be wired on the live path.
+
+Workers (tool-loop nodes, not job titles only): retriever, reviewer, challenger, drafter,
+tabular_extractor, researcher (vault-only). Independent steps share an `order` and run in
+parallel. Merge is explicit; conflicts surface to CoS (never last-write-wins). Challenger
+runs on draft before the lawyer sees it. Lawyer never chats a specialist directly.
 
 CoS `Plan` includes matter-scoped steps (specialist type + closed tools). Forbidden tools
 in a step are denied, never added. Tools run only after plan approve.

@@ -2,6 +2,8 @@
 
 Live Assistant path uses plan_for_assistant (LLM JSON or deterministic default).
 plan_turn keyword heuristics are legacy and must not be wired on the live path.
+
+Phase 3: workers include challenger + tabular_extractor; same order → parallel wave.
 """
 
 from __future__ import annotations
@@ -42,15 +44,25 @@ class Plan:
         }
 
 
-_REVIEW = ("review", "table", "clause", "playbook", "risk", "issue")
-_DRAFT = ("draft", "memo", "letter", "agreement", "write", "deliverable", "output")
+_REVIEW = ("review", "table", "clause", "playbook", "risk", "issue", "nda")
+_DRAFT = ("draft", "memo", "letter", "agreement", "write", "deliverable", "output", "counsel notes", "counsel note")
 _RESEARCH = ("research", "further", "investigate", "find more", "additional")
-_KNOWN = ("retriever", "reviewer", "drafter", "researcher")
+_TABULAR = ("tabular", "extract table", "review table", "grid", "spreadsheet")
+_KNOWN = (
+    "retriever",
+    "reviewer",
+    "challenger",
+    "drafter",
+    "tabular_extractor",
+    "researcher",
+)
 
 DEFAULT_TOOLS = {
     "retriever": ["vault_search", "cite"],
     "reviewer": ["vault_search", "list_files", "read_file", "cite"],
+    "challenger": ["cite"],
     "drafter": ["vault_search", "write_output", "cite"],
+    "tabular_extractor": ["vault_search", "read_file", "cite"],
     "researcher": ["vault_search", "cite"],
 }
 
@@ -81,16 +93,19 @@ def assert_plan_tools_allowed(tools: list[str] | None) -> list[str]:
     return out
 
 
-def _steps_from_workers(workers: list[str], text: str) -> list[PlanStep]:
-    return [
-        PlanStep(
-            worker_type=w,
-            instruction=text or "",
-            tools=default_tools_for(w),
-            order=i,
+def _steps_from_workers(workers: list[str], text: str, orders: list[int] | None = None) -> list[PlanStep]:
+    steps: list[PlanStep] = []
+    for i, w in enumerate(workers):
+        order = orders[i] if orders and i < len(orders) else i
+        steps.append(
+            PlanStep(
+                worker_type=w,
+                instruction=text or "",
+                tools=default_tools_for(w),
+                order=order,
+            )
         )
-        for i, w in enumerate(workers)
-    ]
+    return steps
 
 
 def _plan_from_llm(data: object, avail: set[str], text: str) -> Plan | None:
@@ -112,12 +127,13 @@ def _plan_from_llm(data: object, avail: set[str], text: str) -> Plan | None:
                 if raw_tools
                 else default_tools_for(w)
             )
+            order = item.get("order")
             steps.append(
                 PlanStep(
                     worker_type=w,
                     instruction=str(item.get("instruction") or text or ""),
                     tools=tools or default_tools_for(w),
-                    order=i,
+                    order=int(order) if order is not None else i,
                 )
             )
             if w not in workers:
@@ -140,15 +156,72 @@ def _plan_from_llm(data: object, avail: set[str], text: str) -> Plan | None:
     return None
 
 
-def plan_cos_default(text: str, available: set[str]) -> Plan:
-    """Deterministic Cos plan for the live path. No keyword heuristics.
+def plan_review_and_draft(text: str, available: set[str]) -> Plan | None:
+    """NDA review + counsel notes: retriever+reviewer parallel, then drafter, then challenger."""
+    avail = {w for w in available if w in _KNOWN}
+    q = (text or "").lower()
+    wants_review = any(k in q for k in _REVIEW)
+    wants_draft = any(k in q for k in _DRAFT)
+    if not (wants_review and wants_draft):
+        return None
+    workers: list[str] = []
+    orders: list[int] = []
+    # Wave 0 — parallel independent retrieval + review
+    if "retriever" in avail:
+        workers.append("retriever")
+        orders.append(0)
+    if "reviewer" in avail:
+        workers.append("reviewer")
+        orders.append(0)
+    if "tabular_extractor" in avail and any(k in q for k in _TABULAR):
+        workers.append("tabular_extractor")
+        orders.append(0)
+    # Wave 1 — draft
+    if "drafter" in avail:
+        workers.append("drafter")
+        orders.append(1)
+    # Wave 2 — challenger before lawyer sees draft
+    if "challenger" in avail:
+        workers.append("challenger")
+        orders.append(2)
+    if not workers:
+        return None
+    return Plan(
+        workers=workers,
+        rationale=(
+            "review+draft: retriever and reviewer in parallel, then drafter, "
+            "then challenger before counsel sees the draft"
+        ),
+        steps=_steps_from_workers(workers, text, orders),
+    )
 
-    Prefers retriever then drafter so an approved assistant loop can search and write.
+
+def plan_cos_default(text: str, available: set[str]) -> Plan:
+    """Deterministic Cos plan for the live path. No keyword heuristics for routing.
+
+    Prefers a review+draft parallel shape when the query asks for both; otherwise
+    retriever → drafter → challenger so an approved workforce can search, write,
+    and challenge before the lawyer sees output.
     """
     avail = {w for w in available if w in _KNOWN}
+    shaped = plan_review_and_draft(text, avail)
+    if shaped is not None:
+        return shaped
     order: list[str] = []
-    for w in ("retriever", "drafter", "reviewer", "researcher"):
+    orders: list[int] = []
+    wave = 0
+    for w in ("retriever", "drafter", "challenger", "reviewer", "researcher", "tabular_extractor"):
         if w in avail and w not in order:
+            # retriever alone in wave 0; drafter wave 1; challenger wave 2; rest sequential after
+            if w == "retriever":
+                orders.append(0)
+            elif w == "drafter":
+                orders.append(1)
+            elif w == "challenger":
+                orders.append(2)
+            else:
+                wave = max(orders) + 1 if orders else 0
+                orders.append(wave)
             order.append(w)
     if not order:
         return Plan(
@@ -158,8 +231,8 @@ def plan_cos_default(text: str, available: set[str]) -> Plan:
         )
     return Plan(
         workers=order,
-        rationale="default closed-tool Cos plan (LangGraph assistant executes after approve)",
-        steps=_steps_from_workers(order, text),
+        rationale="default closed-tool Cos plan (workforce executes after approve; challenger before lawyer)",
+        steps=_steps_from_workers(order, text, orders),
     )
 
 
@@ -171,6 +244,19 @@ def plan_for_assistant(text: str, available: set[str], llm_json: str = "") -> Pl
             data = json.loads(llm_json)
             planned = _plan_from_llm(data, avail, text)
             if planned is not None:
+                # Ensure challenger follows drafter when both present and challenger available
+                types = [s.worker_type for s in planned.steps]
+                if "drafter" in types and "challenger" in avail and "challenger" not in types:
+                    max_order = max((s.order for s in planned.steps), default=0)
+                    planned.steps.append(
+                        PlanStep(
+                            worker_type="challenger",
+                            instruction=text or "",
+                            tools=default_tools_for("challenger"),
+                            order=max_order + 1,
+                        )
+                    )
+                    planned.workers = list(planned.workers) + ["challenger"]
                 return planned
         except json.JSONDecodeError:
             pass
@@ -191,17 +277,32 @@ def plan_turn(text: str, available: set[str], llm_json: str = "") -> Plan:
                 return planned
         except json.JSONDecodeError:
             pass
+    shaped = plan_review_and_draft(text, avail)
+    if shaped is not None:
+        return shaped
     q = (text or "").lower()
     order: list[str] = []
+    orders: list[int] = []
     if "retriever" in avail:
         order.append("retriever")
+        orders.append(0)
     if any(k in q for k in _REVIEW) and "reviewer" in avail:
         order.append("reviewer")
+        orders.append(0 if "retriever" in order else len(orders))
+    if any(k in q for k in _TABULAR) and "tabular_extractor" in avail:
+        order.append("tabular_extractor")
+        orders.append(0 if "retriever" in order else len(orders))
     if any(k in q for k in _DRAFT) and "drafter" in avail:
         order.append("drafter")
+        orders.append(max(orders) + 1 if orders else 0)
+    if "challenger" in avail and "drafter" in order:
+        order.append("challenger")
+        orders.append(max(orders) + 1 if orders else 0)
     if any(k in q for k in _RESEARCH) and "researcher" in avail:
         order.append("researcher")
+        orders.append(max(orders) + 1 if orders else 0)
     if not order and "retriever" in avail:
         order = ["retriever"]
+        orders = [0]
     rationale = "heuristic plan over enabled, non-idle specialists"
-    return Plan(workers=order, rationale=rationale, steps=_steps_from_workers(order, text))
+    return Plan(workers=order, rationale=rationale, steps=_steps_from_workers(order, text, orders))
