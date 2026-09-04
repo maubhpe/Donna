@@ -16,7 +16,7 @@ from donna_harness.plan import (
     PlanStep,
     assert_plan_tools_allowed,
     default_tools_for,
-    plan_turn,
+    plan_for_assistant,
 )
 from donna_harness.policy import ToolDenied
 from donna_shared.egress import EgressDenied
@@ -73,8 +73,9 @@ def available_workers(db: Session, org_id: str) -> dict[str, Agent]:
 
 
 def make_plan(db: Session, org_id: str, text: str, config: dict, llm_json: str = "") -> Plan:
+    """Live Assistant planner — never uses keyword plan_turn."""
     avail = set(available_workers(db, org_id))
-    return plan_turn(text, avail, llm_json=llm_json)
+    return plan_for_assistant(text, avail, llm_json=llm_json)
 
 
 def _format_hits(hits: list[dict]) -> str:
@@ -361,9 +362,11 @@ def approve_plan(
     step_ids: list[str] | None = None,
     run_now: bool = False,
 ) -> dict:
-    """Flip approved steps to queued (or execute in-process). Closed tools only."""
-    from donna_api.workers import WorkerDenied, execute_specialist_turn
+    """Flip approved steps to queued, or run the Cos assistant closed-tool loop.
 
+    Tools never run before approve. Live path uses LangGraph assistant (not one-shot
+    keyword specialists) when run_now is True.
+    """
     if run.kind != "plan":
         raise PlanDenied("not a plan run", status_code=400)
     if run.status in {STATUS_REJECTED, STATUS_CANCELLED}:
@@ -385,35 +388,77 @@ def approve_plan(
             raise PlanDenied(str(exc), status_code=403) from exc
         task.status = STATUS_QUEUED
         db.flush()
-        if run_now:
-            try:
-                result, evs = execute_specialist_turn(db, config, task, actor)
-            except WorkerDenied as exc:
-                raise PlanDenied(str(exc), status_code=403) from exc
-            results.append({"task_id": task.id, "worker_type": task.worker_type, "result": result})
-            events.extend(evs)
-        else:
-            approved.append(task)
+        approved.append(task)
+
     if run_now:
+        for task in approved:
+            task.status = STATUS_RUNNING
+        db.flush()
+        from donna_api.graph_runtime import run_assistant_for_plan
+        from donna_api.models import Agent
+
+        payload = _loads(run.payload_json)
+        query = str(payload.get("query") or "")
+        plan = plan_from_run(run, tasks)
+        cos = db.get(Agent, run.agent_id) if run.agent_id else None
+        if cos is None:
+            org_id = str(payload.get("org_id") or "")
+            cos = (
+                db.query(Agent)
+                .filter(Agent.org_id == org_id, Agent.kind == "chief_of_staff")
+                .first()
+            )
+        if cos is None:
+            raise PlanDenied("Chief of Staff is not configured", status_code=500)
+        actor_id = str(payload.get("actor_id") or (getattr(actor, "id", "") if actor else ""))
+        text, evs, notes = run_assistant_for_plan(
+            db,
+            config,
+            matter_id=run.matter_id,
+            org_id=str(payload.get("org_id") or ""),
+            actor_id=actor_id,
+            run_id=run.id,
+            query=query,
+            plan=plan,
+            agent=cos,
+            approved=True,
+        )
+        events.extend(evs)
+        results.append({"run_id": run.id, "worker_type": "assistant", "result": {"text": text}})
+        for task in approved:
+            task.status = STATUS_COMPLETED
+            task.result_json = json.dumps({"assistant": True, "text": (text or "")[:4000]}, default=str)
         pending = [t for t in tasks_for_run(db, run) if t.status in _HOLD_STATUSES]
         run.status = STATUS_COMPLETED if not pending else STATUS_RUNNING
-    else:
-        run.status = STATUS_APPROVED
+        run.result_json = (text or "")[:4000]
+        db.flush()
+        view = plan_view(run, tasks_for_run(db, run))
+        view["executed"] = True
+        view["enqueued"] = []
+        view["events"] = events
+        view["results"] = results
+        view["notes"] = notes or _notes_from_results(results)
+        return view
+
+    run.status = STATUS_APPROVED
     db.flush()
     enqueued: list[dict] = []
-    if not run_now:
-        from donna_api.jobs import enqueue_agent_task
+    from donna_api.jobs import enqueue_assistant_run, enqueue_agent_task
 
+    ok = enqueue_assistant_run(run.id)
+    enqueued.append({"run_id": run.id, "arq": bool(ok), "kind": "assistant"})
+    if not ok:
         for task in approved:
-            ok = enqueue_agent_task(task.id)
-            enqueued.append({"task_id": task.id, "arq": bool(ok)})
+            ok_t = enqueue_agent_task(task.id)
+            enqueued.append({"task_id": task.id, "arq": bool(ok_t)})
     view = plan_view(run, tasks_for_run(db, run))
-    view["executed"] = bool(run_now)
+    view["executed"] = False
     view["enqueued"] = enqueued
     view["events"] = events
     view["results"] = results
     view["notes"] = _notes_from_results(results)
     return view
+
 
 
 def reject_plan(db: Session, run: AgentRun, reason: str = "") -> dict:

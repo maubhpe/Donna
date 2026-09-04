@@ -279,12 +279,12 @@ Do these in order. Each phase lists files, contract, and DoD.
 
 **DoD**
 
-- [ ] Keyword planner is not on the live Assistant path.
-- [ ] A matter chat can call `vault_search` then `read_file` then `write_output` in **multiple turns** inside one approved run.
-- [ ] Run state survives API restart (checkpoint).
-- [ ] Forbidden tool in a plan is still 403 / `ToolDenied`, never added.
-- [ ] No outbound call unless inference `base_url` is configured.
-- [ ] Unit tests for policy + a recorded fake-LLM loop (no network).
+- [x] Keyword planner is not on the live Assistant path.
+- [x] A matter chat can call `vault_search` then `read_file` then `write_output` in **multiple turns** inside one approved run.
+- [x] Run state survives API restart (checkpoint).
+- [x] Forbidden tool in a plan is still 403 / `ToolDenied`, never added.
+- [x] No outbound call unless inference `base_url` is configured.
+- [x] Unit tests for policy + a recorded fake-LLM loop (no network).
 
 **Stop if:** you cannot call tools without opening network, or you replace the sandbox with unconstrained bash.
 
@@ -636,7 +636,7 @@ Do not “also quickly fix the UI” in the same PR.
 
 | Phase | Name | Status |
 |---|---|---|
-| 1 | Durable harness + tool loop | not started |
+| 1 | Durable harness + tool loop | done |
 | 2 | Unstub Review Tables | not started |
 | 3 | Challenger + parallel + stream | not started |
 | 4 | Matter workspace UI | not started |

@@ -118,6 +118,24 @@ class Sandbox:
         self.citations.extend(hits)
         return ToolResult(ok=True, data={"hits": hits})
 
+
+    def glob_files(self, pattern: str = "*", **_kwargs) -> ToolResult:
+        """Match matter filenames against a simple glob (fnmatch)."""
+        import fnmatch
+
+        pat = (pattern or "*").strip() or "*"
+        files = (
+            self.db.query(File)
+            .filter(File.matter_id == self.matter_id, File.deleted_at.is_(None))
+            .all()
+        )
+        matched = [
+            {"id": f.id, "filename": f.filename, "byte_size": f.byte_size, "mime": f.mime}
+            for f in files
+            if fnmatch.fnmatch(f.filename or "", pat)
+        ]
+        return ToolResult(ok=True, data={"files": matched, "pattern": pat})
+
     def cite(
         self,
         filename: str = "",

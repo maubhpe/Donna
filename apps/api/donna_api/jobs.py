@@ -24,6 +24,7 @@ JOB_AGENT_RUN = "process_agent_run"
 JOB_AGENT_TASK = "process_agent_task"
 JOB_WORKFLOW_RUN = "process_workflow_run"
 JOB_DRAIN = "drain_queued"
+JOB_ASSISTANT_RUN = "process_assistant_run"
 
 
 def arq_available() -> bool:
@@ -96,6 +97,87 @@ def process_agent_task(task_id: str, config: dict | None = None) -> dict[str, An
             log.warning("task %s failed: %s", task_id, exc)
             db.commit()
             return {"ok": False, "task_id": task_id, "error": str(exc)[:400]}
+    finally:
+        db.close()
+
+
+
+
+def process_assistant_run(run_id: str, config: dict | None = None) -> dict[str, Any]:
+    """Execute an approved plan via the Cos LangGraph assistant closed-tool loop."""
+    from donna_api.graph_runtime import run_assistant_for_plan
+    from donna_api.models import Agent
+    from donna_api.orchestrate import (
+        STATUS_COMPLETED,
+        STATUS_RUNNING,
+        plan_from_run,
+        tasks_for_run,
+    )
+
+    config = config or cfg()
+    db = _session()
+    try:
+        run = db.get(AgentRun, run_id)
+        if run is None:
+            return {"ok": False, "error": "missing", "run_id": run_id}
+        if run.kind != "plan":
+            return {"ok": True, "skipped": True, "status": run.status, "run_id": run_id}
+        if run.status in {"rejected", "cancelled", "completed"}:
+            return {"ok": True, "skipped": True, "status": run.status, "run_id": run_id}
+        run.status = STATUS_RUNNING
+        tasks = tasks_for_run(db, run)
+        for task in tasks:
+            if task.status in {"queued", "approved"}:
+                task.status = "running"
+        db.commit()
+        payload = _payload(run)
+        plan = plan_from_run(run, tasks)
+        cos = db.get(Agent, run.agent_id) if run.agent_id else None
+        if cos is None:
+            cos = (
+                db.query(Agent)
+                .filter(
+                    Agent.org_id == str(payload.get("org_id") or ""),
+                    Agent.kind == "chief_of_staff",
+                )
+                .first()
+            )
+        if cos is None:
+            run.status = "failed"
+            run.result_json = "Chief of Staff is not configured"
+            db.commit()
+            return {"ok": False, "run_id": run_id, "error": "no cos"}
+        text, events, _notes = run_assistant_for_plan(
+            db,
+            config,
+            matter_id=run.matter_id,
+            org_id=str(payload.get("org_id") or ""),
+            actor_id=str(payload.get("actor_id") or ""),
+            run_id=run.id,
+            query=str(payload.get("query") or ""),
+            plan=plan,
+            agent=cos,
+            approved=True,
+        )
+        for task in tasks_for_run(db, run):
+            if task.status in {"queued", "running", "approved"}:
+                task.status = "completed"
+                task.result_json = json.dumps({"assistant": True, "text": (text or "")[:4000]})
+        run.status = STATUS_COMPLETED
+        run.result_json = (text or "")[:4000]
+        db.commit()
+        return {"ok": True, "run_id": run_id, "status": run.status, "events": len(events)}
+    except Exception as exc:
+        try:
+            run = db.get(AgentRun, run_id)
+            if run is not None:
+                run.status = "failed"
+                run.result_json = str(exc)[:400]
+                db.commit()
+        except Exception:
+            db.rollback()
+        log.warning("assistant run %s failed: %s", run_id, exc)
+        return {"ok": False, "run_id": run_id, "error": str(exc)[:400]}
     finally:
         db.close()
 
@@ -343,3 +425,7 @@ def enqueue_agent_task(task_id: str) -> bool:
 
 def enqueue_workflow_run(run_id: str) -> bool:
     return enqueue(JOB_WORKFLOW_RUN, run_id)
+
+
+def enqueue_assistant_run(run_id: str) -> bool:
+    return enqueue(JOB_ASSISTANT_RUN, run_id)
