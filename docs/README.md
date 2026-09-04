@@ -12,5 +12,6 @@ Short index for product install and operations. All paths assume localhost, a pr
 | [product-ui.md](product-ui.md) | Operator UI notes (human product surfaces) |
 | [api-surfaces.md](api-surfaces.md) | Developer `/v1` notes (relocated from root README) |
 | [word-addin.md](word-addin.md) | Sideload the local Word add-in |
+| [upgrade-instructions.md](upgrade-instructions.md) | Agent-operable upgrade spec (harness, review tables, UI, playbooks) |
 
 Defaults: local S3-compatible store (MinIO), not AWS. Optional online stays off until enabled. Native listen is app.bind (127.0.0.1). Next.js UI on 127.0.0.1:3001 (apps/web-next); installers may also start the Python Uvicorn web process.
