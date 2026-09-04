@@ -16,7 +16,6 @@ import yaml
 from sqlalchemy.orm import Session
 
 from donna_api.journal import (
-    STATUS_APPROVED,
     STATUS_AWAITING_HUMAN,
     STATUS_CANCELLED,
     STATUS_COMPLETED,
