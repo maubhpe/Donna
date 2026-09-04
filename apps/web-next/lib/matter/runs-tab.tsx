@@ -11,7 +11,7 @@ export function RunsTab({
   onOpenAssistant: () => void;
 }) {
   return (
-    <section className="stack" aria-label="Graph runs audit log">
+    <section className="stack" aria-label="Runs audit log">
       <div className="row matters-toolbar">
         <h2 className="matter-workspace-section">Runs</h2>
         <button className="btn primary" type="button" onClick={onOpenAssistant}>
@@ -21,7 +21,7 @@ export function RunsTab({
       {runs.length === 0 ? (
         <div className="empty-state">
           <p className="empty-title">No runs yet</p>
-          <p className="muted">Approve a plan or playbook from Assistant to start a graph run.</p>
+          <p className="muted">Approve a plan or playbook from Assistant to start a run.</p>
         </div>
       ) : (
         <ul className="matter-list">

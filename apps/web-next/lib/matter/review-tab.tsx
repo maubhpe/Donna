@@ -289,7 +289,7 @@ export function ReviewTab({ matterId }: { matterId: string }) {
           {gridRows.length === 0 ? (
             <div className="empty-state">
               <p className="empty-title">No rows yet</p>
-              <p className="muted">Run a review to fill this TanStack grid from matter documents.</p>
+              <p className="muted">Run a review to fill this grid from matter documents.</p>
             </div>
           ) : (
             <div className="review-table-wrap">
