@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { api } from "./api";
 import { LegalAssistant } from "./legal-assistant";
 import { AgentsPane } from "./agents";
@@ -9,8 +9,7 @@ import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
 import { UsersPane } from "./users";
 import { CommandCenterPane } from "./command-center";
-import * as Icon from "./icons";
-import { filterMatters, recentsFor, type MatterRow } from "./recents";
+import { type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { MatterWorkspace } from "./matter/workspace";
 import { type OpenMatter, type Pane, PANE_TITLE } from "./panes/types";
