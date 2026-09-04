@@ -1,0 +1,30 @@
+[
+  {
+    "id": "extract-cap",
+    "route": "extract",
+    "source": "The liability cap is $1,000,000 per claim.",
+    "claim": "$1,000,000",
+    "expect": "pass"
+  },
+  {
+    "id": "cite-fail-invented",
+    "route": "cite",
+    "source": "The liability cap is $1,000,000 per claim.",
+    "claim": "The cap is $20,000,000 per claim.",
+    "expect": "fail"
+  },
+  {
+    "id": "reason-present",
+    "route": "reason",
+    "source": "Governing law is New South Wales.",
+    "claim": "New South Wales",
+    "expect": "pass"
+  },
+  {
+    "id": "draft-position",
+    "route": "draft",
+    "source": "Liability is unlimited.",
+    "claim": "Cap at 12 months fees",
+    "expect": "pass"
+  }
+]
