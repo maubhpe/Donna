@@ -50,7 +50,7 @@ After install, open **http://127.0.0.1:3000** (or your configured `app.bind` / `
 
 Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `apps/web-next/README.md`.
 
-**Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins also see Administration (Model Providers, Storage, Knowledge, Users/Groups, Command Center). Agents and Skills live under the profile / Settings menu.
+**Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins also see Administration (Model Providers, Storage, Knowledge, Users/Groups, Command Center). Agents and **Skills** (System and User panes) live under the profile / Settings menu.
 
 | Surface | What it’s for |
 |---------|----------------|
@@ -64,6 +64,7 @@ Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `a
 | **Command Center** | Admins only. Usage, active matters, and who’s busy — download CSV on this host only. |
 | **Administration** | Providers, storage, knowledge, users and groups (default role Lawyer). Inference routes stay local and fail closed until configured. |
 | **Profile** | Display name and password change (local auth). |
+| **Skills** | Under Settings — **System Skills**: expand contents; **Modify** / **Revert to Default** (not deletable). **User Skills**: start empty; **Create New Skill** or **Import New Skill** (.md); **Modify** / **Delete** / **Revert** when a default exists. Each person’s user skills; local-only. |
 
 More product notes for operators: [docs/product-ui.md](docs/product-ui.md). Developer HTTP surface reference (relocated from older README dumps): [docs/api-surfaces.md](docs/api-surfaces.md).
 

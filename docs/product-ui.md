@@ -11,6 +11,7 @@ Human-facing overview stays in the root [README](../README.md). Developer HTTP d
 - **Review Tables:** pick matter file(s) or All Files; add/edit/delete columns (ad-hoc or skill-tied), Save, then Run a cited review into an exportable grid. File pick is for that run only. Empty: start a review to line up the same questions across a set of documents.
 - **Command Center:** admins only — see how the firm is using Donna; usage, active matters, and who’s busy; local CSV only (no egress analytics SDK).
 - **Administration:** Model Providers, Storage, Knowledge cards; users and groups (default role Lawyer). Inference task routes stay local and fail-closed; Security egress stays fail-closed.
+- **Skills:** under Settings — **System Skills** expand for contents; **Modify** / **Revert to Default** (not deletable). **User Skills** start empty; **Create New Skill** or **Import New Skill** (.md); **Modify** / **Delete** / **Revert** when a default exists. Per-owner user skills; local-only.
 - **Recent Matters / Assistant History:** browser-local recents; conversation list with continue into Legal Assistant. History **Debug** (Off by default; `localStorage` `donna.assistantDebug`) shows journal Run / tool timeline; Off is queries + responses only. Legal Assistant hides completed Run chrome unless Debug is On; live Run progress still shows while running.
 
 ## Installer / API quick check
