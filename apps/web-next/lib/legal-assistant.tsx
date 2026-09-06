@@ -437,6 +437,8 @@ export function LegalAssistant({
           text,
           conversation_id: convoId || null,
           run: true,
+          // Single (default) → Counsel tool loop with skill-slug tools; Team → specialist plan.
+          workforce: workforceMode === true,
           ...extra,
         },
         (ev: ChatEvent) => {

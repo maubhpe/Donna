@@ -17,7 +17,7 @@ from donna_harness.plan import (
     default_tools_for,
     plan_turn,
 )
-from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
+from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, TOOL_ALIASES, ToolDenied, assert_closed_tool, resolve_tool
 from donna_harness.workforce_graph import run_workforce
 
 PRODUCTION_PLANNER = "run_tool_loop"
@@ -33,6 +33,8 @@ __all__ = [
     "FORBIDDEN_TOOLS",
     "ToolDenied",
     "assert_closed_tool",
+    "resolve_tool",
+    "TOOL_ALIASES",
     "LlmDecision",
     "LoopState",
     "assert_tool_name",

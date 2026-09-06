@@ -8,6 +8,7 @@ from typing import Any, Callable
 from donna_harness.policy import (
     CLOSED_TOOLS,
     FORBIDDEN_TOOLS,
+    SKILL_FOR_TOOL,
     TOOL_ALIASES,
     ToolDenied,
     assert_closed_tool,
@@ -80,8 +81,27 @@ _TOOL_HELP = {
 }
 
 
-def closed_tool_schemas() -> list[dict]:
-    """OpenAI-style tool schemas. Forbidden tools are never listed."""
+def _tool_enabled(name: str, enabled_slugs: set[str] | None) -> bool:
+    """When enabled_slugs is set, only advertise tools whose skill is on."""
+    if enabled_slugs is None:
+        return True
+    canon = canonical_tool(name)
+    if canon not in CLOSED_TOOLS:
+        return False
+    slug = SKILL_FOR_TOOL.get(canon)
+    if not slug:
+        return True
+    return slug in enabled_slugs
+
+
+def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
+    """OpenAI-style tool schemas. Forbidden tools are never listed.
+
+    Skill-slug aliases (read_matter_files, write_deliverable, …) are advertised
+    alongside canonical names so QUICK_ACTIONS prompts can call them directly.
+    When ``enabled_slugs`` is provided, disabled skills are omitted (no dead-end
+    "skill is disabled" after the model picks a missing tool).
+    """
     props = {
         "vault_search": {"query": {"type": "string"}, "k": {"type": "integer"}},
         "search_vault": {"query": {"type": "string"}, "k": {"type": "integer"}},
@@ -129,6 +149,8 @@ def closed_tool_schemas() -> list[dict]:
     names = sorted(set(CLOSED_TOOLS) | set(TOOL_ALIASES))
     out = []
     for name in names:
+        if not _tool_enabled(name, enabled_slugs):
+            continue
         fields = props.get(name) or {}
         out.append(
             {
@@ -190,8 +212,8 @@ def run_tool_loop(
 ) -> LoopState:
     """ReAct loop over closed tools. Writes run immediately unless approve is required."""
     box = state or LoopState()
-    slugs = enabled_slugs or set()
-    schemas = closed_tool_schemas()
+    slugs = enabled_slugs if enabled_slugs is not None else set()
+    schemas = closed_tool_schemas(slugs)
 
     if approve_pending and box.pending_writes:
         for call in list(box.pending_writes):

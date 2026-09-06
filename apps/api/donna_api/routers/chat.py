@@ -65,6 +65,8 @@ class ChatIn(BaseModel):
     run: bool = True
     step_ids: list[str] = []
     steps: list[PlanStepIn] = []
+    # cw-6 / B5: Team = specialist plan path; Single (default) = Counsel tool loop
+    workforce: bool = False
 
 
 class PlanIn(BaseModel):
@@ -246,12 +248,23 @@ def invoke_closed_tool(
             if row is None or row.matter_id != matter.id:
                 raise HTTPException(status_code=404, detail="output not found")
             row.filename = body.filename or row.filename
+            if body.content:
+                row.text_body = body.content
+                row.byte_size = len(body.content.encode("utf-8"))
             db.commit()
-            return {"tool": name, "output": {"id": row.id, "filename": row.filename}}
-        row = Output(matter_id=matter.id, filename=body.filename or "output.txt", mime="text/plain")
+            return {"tool": name, "output": {"id": row.id, "filename": row.filename, "byte_size": row.byte_size}}
+        content = body.content or ""
+        row = Output(
+            matter_id=matter.id,
+            filename=body.filename or "deliverable.md",
+            mime="text/markdown" if (body.filename or "").endswith(".md") else "text/plain",
+            text_body=content,
+            byte_size=len(content.encode("utf-8")),
+            created_by=actor.id,
+        )
         db.add(row)
         db.commit()
-        return {"tool": name, "output": {"id": row.id, "filename": row.filename}}
+        return {"tool": name, "output": {"id": row.id, "filename": row.filename, "byte_size": row.byte_size}}
     if name == "cite":
         pin = emit_cite(
             db,
@@ -585,74 +598,121 @@ def chat_stream(
     db.flush()
 
     action = (body.action or "").strip().lower()
+    # Single (default): Counsel closed-tool loop so QUICK_ACTIONS skill slugs are callable.
+    # Team (workforce=true): specialist plan + synthesize (existing path).
+    use_counsel = not bool(body.workforce) and action not in {"approve", "reject"}
+
     plan_run: AgentRun | None = None
     plan_obj = None
     notes: list[dict] = []
     events: list[dict] = []
-    try:
-        if action in {"approve", "reject"}:
-            plan_run = db.get(AgentRun, body.run_id) if body.run_id else _latest_plan(db, matter.id, convo.id)
-            if plan_run is None or plan_run.kind != "plan" or plan_run.matter_id != matter.id:
-                raise HTTPException(status_code=404, detail="plan not found")
-            if action == "reject":
-                reject_plan(db, plan_run, reason=body.text or "")
-                _journal_sync_status(db, plan_run, approved=False)
-                audit(db, actor.id, actor.org_id, "plan.reject", "agent_run", plan_run.id)
-            else:
-                view = approve_plan(
-                    db,
-                    config,
-                    plan_run,
-                    actor,
-                    step_ids=list(body.step_ids or []),
-                    run_now=bool(body.run),
-                )
-                notes = view.get("notes") or []
-                events = view.get("events") or []
-                _journal_sync_status(db, plan_run, approved=True, execute_stub=False)
-                audit(db, actor.id, actor.org_id, "plan.approve", "agent_run", plan_run.id)
-            plan_obj = plan_from_run(plan_run, tasks_for_run(db, plan_run))
-        else:
-            plan_obj = plan_from_request(
+    counsel_view: dict | None = None
+
+    if use_counsel:
+        from donna_api.assistant import run_assistant_turn
+
+        try:
+            counsel_view = run_assistant_turn(
                 db,
-                actor.org_id,
-                body.text,
                 config,
-                assign=body.assign,
-                steps=_step_dicts(body.steps) if body.steps else None,
-            )
-            plan_run, _tasks = persist_plan(
-                db,
-                matter_id=matter.id,
+                matter=matter,
                 org_id=actor.org_id,
                 actor_id=actor.id,
-                conversation_id=convo.id,
-                agent_id=cos.id,
                 query=body.text,
-                plan=plan_obj,
-            )
-            _journal_mirror_plan(
-                db,
-                actor=actor,
-                matter_id=matter.id,
                 conversation_id=convo.id,
-                agent_run=plan_run,
-                plan_obj=plan_obj,
-                model_name=display_model,
-                config=config,
+                require_approve_writes=False,
             )
-            if body.run:
-                view = approve_plan(db, config, plan_run, actor, run_now=True)
-                notes = view.get("notes") or []
-                events = view.get("events") or []
-                _journal_sync_status(db, plan_run, approved=True, execute_stub=False)
-            audit(db, actor.id, actor.org_id, "plan.create", "agent_run", plan_run.id)
-    except HTTPException:
-        raise
-    except (PlanDenied, ToolDenied) as exc:
-        _raise_plan(exc)
+        except (InferenceNotConfigured, EgressDenied) as exc:
+            counsel_view = {
+                "run_id": "",
+                "status": "completed",
+                "text": str(exc),
+                "citations": [],
+                "artifacts": [],
+                "events": [{"type": "error", "error": str(exc)}],
+                "pending_writes": [],
+                "planner": "run_tool_loop",
+            }
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        chat_run.status = "completed"
+        chat_run.summary = ((counsel_view or {}).get("text") or "Counsel turn")[:240]
+        if counsel_view and counsel_view.get("run_id"):
+            # Link chat audit to the assistant AgentRun when present
+            plan_run_id_hint = str(counsel_view.get("run_id") or "")
+        else:
+            plan_run_id_hint = ""
+        audit(db, actor.id, actor.org_id, "chat.counsel", "conversation", convo.id)
+    else:
+        plan_run_id_hint = ""
+        try:
+            if action in {"approve", "reject"}:
+                plan_run = db.get(AgentRun, body.run_id) if body.run_id else _latest_plan(db, matter.id, convo.id)
+                if plan_run is None or plan_run.kind != "plan" or plan_run.matter_id != matter.id:
+                    raise HTTPException(status_code=404, detail="plan not found")
+                if action == "reject":
+                    reject_plan(db, plan_run, reason=body.text or "")
+                    _journal_sync_status(db, plan_run, approved=False)
+                    audit(db, actor.id, actor.org_id, "plan.reject", "agent_run", plan_run.id)
+                else:
+                    view = approve_plan(
+                        db,
+                        config,
+                        plan_run,
+                        actor,
+                        step_ids=list(body.step_ids or []),
+                        run_now=bool(body.run),
+                    )
+                    notes = view.get("notes") or []
+                    events = view.get("events") or []
+                    _journal_sync_status(db, plan_run, approved=True, execute_stub=False)
+                    audit(db, actor.id, actor.org_id, "plan.approve", "agent_run", plan_run.id)
+                plan_obj = plan_from_run(plan_run, tasks_for_run(db, plan_run))
+            else:
+                plan_obj = plan_from_request(
+                    db,
+                    actor.org_id,
+                    body.text,
+                    config,
+                    assign=body.assign,
+                    steps=_step_dicts(body.steps) if body.steps else None,
+                )
+                plan_run, _tasks = persist_plan(
+                    db,
+                    matter_id=matter.id,
+                    org_id=actor.org_id,
+                    actor_id=actor.id,
+                    conversation_id=convo.id,
+                    agent_id=cos.id,
+                    query=body.text,
+                    plan=plan_obj,
+                )
+                _journal_mirror_plan(
+                    db,
+                    actor=actor,
+                    matter_id=matter.id,
+                    conversation_id=convo.id,
+                    agent_run=plan_run,
+                    plan_obj=plan_obj,
+                    model_name=display_model,
+                    config=config,
+                )
+                if body.run:
+                    view = approve_plan(db, config, plan_run, actor, run_now=True)
+                    notes = view.get("notes") or []
+                    events = view.get("events") or []
+                    _journal_sync_status(db, plan_run, approved=True, execute_stub=False)
+                audit(db, actor.id, actor.org_id, "plan.create", "agent_run", plan_run.id)
+        except HTTPException:
+            raise
+        except (PlanDenied, ToolDenied) as exc:
+            _raise_plan(exc)
 
-    hits = hybrid_retrieve(db, config, matter.id, body.text, 6)
+    hits = []
+    if counsel_view and counsel_view.get("citations"):
+        hits = list(counsel_view.get("citations") or [])
+    else:
+        hits = hybrid_retrieve(db, config, matter.id, body.text, 6)
     prior = (
         db.query(Message)
         .filter(Message.conversation_id == convo.id)
@@ -664,7 +724,11 @@ def chat_stream(
 
     convo_id = convo.id
     chat_run_id = chat_run.id
-    plan_run_id = plan_run.id if plan_run is not None else ""
+    plan_run_id = (
+        str((counsel_view or {}).get("run_id") or plan_run_id_hint or "")
+        if use_counsel
+        else (plan_run.id if plan_run is not None else "")
+    )
     plan_view_payload = plan_view(plan_run, tasks_for_run(db, plan_run)) if plan_run is not None else {}
     matter_pk = matter.id
     user_text = body.text
@@ -674,6 +738,8 @@ def chat_stream(
     stored_hits = hits
     stored_history = history
     stored_cos_id = cos.id
+    stored_counsel = counsel_view
+    stored_use_counsel = use_counsel
 
     def gen():
         yield _sse(
@@ -701,42 +767,59 @@ def chat_stream(
             yield _sse(ev)
         parts: list[str] = []
         usage_out: dict = {}
-        db3 = session_factory()()
-        try:
-            cos_row = db3.get(Agent, stored_cos_id)
-            if cos_row is None:
-                text = "Chief of Staff is not configured"
-                parts.append(text)
-                yield _sse({"type": "error", "error": text})
-            else:
-                try:
-                    for token in synthesize(
-                        db3,
-                        config,
-                        cos=cos_row,
-                        query=user_text,
-                        plan=stored_plan,
-                        notes=stored_notes,
-                        history=stored_history,
-                        usage_out=usage_out,
-                    ):
-                        parts.append(token)
-                        yield _sse({"type": "token", "text": token})
-                except InferenceNotConfigured as exc:
-                    msg = str(exc)
-                    parts.append(msg)
-                    yield _sse({"type": "error", "error": msg})
-                except EgressDenied as exc:
-                    msg = str(exc)
-                    parts.append(msg)
-                    yield _sse({"type": "error", "error": msg})
-                except Exception as exc:
-                    msg = f"model call failed: {exc}"
-                    parts.append(msg)
-                    yield _sse({"type": "error", "error": msg})
-        finally:
-            db3.close()
-        text = "".join(parts)
+        if stored_use_counsel and stored_counsel is not None:
+            # Counsel tool loop already ran; stream final text (+ any tool events).
+            for ev in list(stored_counsel.get("events") or []):
+                yield _sse(ev if isinstance(ev, dict) else {"type": "tool", "raw": str(ev)})
+            for art in list(stored_counsel.get("artifacts") or []):
+                if isinstance(art, dict):
+                    yield _sse({"type": "artifact", "artifact": art})
+            counsel_text = str(stored_counsel.get("text") or "")
+            if counsel_text:
+                parts.append(counsel_text)
+                yield _sse({"type": "token", "text": counsel_text})
+            elif stored_counsel.get("pending_writes"):
+                msg = "Counsel drafted an output and is awaiting write approval."
+                parts.append(msg)
+                yield _sse({"type": "token", "text": msg})
+            text = "".join(parts)
+        else:
+            db3 = session_factory()()
+            try:
+                cos_row = db3.get(Agent, stored_cos_id)
+                if cos_row is None:
+                    text = "Chief of Staff is not configured"
+                    parts.append(text)
+                    yield _sse({"type": "error", "error": text})
+                else:
+                    try:
+                        for token in synthesize(
+                            db3,
+                            config,
+                            cos=cos_row,
+                            query=user_text,
+                            plan=stored_plan,
+                            notes=stored_notes,
+                            history=stored_history,
+                            usage_out=usage_out,
+                        ):
+                            parts.append(token)
+                            yield _sse({"type": "token", "text": token})
+                    except InferenceNotConfigured as exc:
+                        msg = str(exc)
+                        parts.append(msg)
+                        yield _sse({"type": "error", "error": msg})
+                    except EgressDenied as exc:
+                        msg = str(exc)
+                        parts.append(msg)
+                        yield _sse({"type": "error", "error": msg})
+                    except Exception as exc:
+                        msg = f"model call failed: {exc}"
+                        parts.append(msg)
+                        yield _sse({"type": "error", "error": msg})
+            finally:
+                db3.close()
+            text = "".join(parts)
         prompt_tokens = int(usage_out.get("prompt_tokens") or 0)
         completion_tokens = int(usage_out.get("completion_tokens") or 0)
         tokens_estimated = bool(usage_out.get("estimated", True))

@@ -9,9 +9,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent.parent / "packages" / "harness"))
 
-from donna_harness.loop import LlmDecision, LoopState, resume_loop, run_tool_loop  # noqa: E402
-from donna_harness.plan import plan_turn  # noqa: E402
-from donna_harness.policy import ToolDenied, assert_closed_tool  # noqa: E402
+from donna_harness.loop import (  # noqa: E402
+    LlmDecision,
+    LoopState,
+    closed_tool_schemas,
+    resume_loop,
+    run_tool_loop,
+)
+from donna_harness.plan import assert_plan_tools_allowed, plan_turn  # noqa: E402
+from donna_harness.policy import ToolDenied, assert_closed_tool, resolve_tool  # noqa: E402
 from donna_harness import PRODUCTION_PLANNER  # noqa: E402
 
 ALL_SKILLS = {"read_matter_files", "search_vault", "cite_sources", "write_deliverable"}
@@ -167,3 +173,66 @@ def test_write_output_interrupts_until_approved() -> None:
     assert second.artifacts
     assert second.artifacts[0]["filename"] == "memo.md"
     assert second.status in {"completed", "running"}
+
+
+def test_skill_slug_aliases_resolve_and_run() -> None:
+    """QUICK_ACTIONS skill names must be registered and callable in the tool loop."""
+    step = {"n": 0}
+    wrote: list[dict] = []
+
+    def invoke_llm(messages, schemas):
+        names = {((s.get("function") or {}).get("name") or s.get("name")) for s in schemas}
+        assert "read_matter_files" in names
+        assert "write_deliverable" in names
+        assert "search_vault" in names
+        assert "cite_sources" in names
+        step["n"] += 1
+        if step["n"] == 1:
+            return LlmDecision(tool_calls=[{"name": "read_matter_files", "arguments": {}}])
+        if step["n"] == 2:
+            return LlmDecision(
+                tool_calls=[
+                    {
+                        "name": "write_deliverable",
+                        "arguments": {"filename": "memo.md", "content": "# Memo\nCap is $100k."},
+                    }
+                ]
+            )
+        return LlmDecision(content="Listed files and drafted memo.md.")
+
+    def invoke_tool(name, **kwargs):
+        # Loop canonicalizes before invoke.
+        if name == "list_files":
+            return {"files": [{"id": "f1", "filename": "nda.pdf"}]}
+        if name == "write_output":
+            wrote.append(kwargs)
+            return {"id": "out-1", "filename": kwargs.get("filename") or "memo.md"}
+        raise AssertionError(name)
+
+    out = run_tool_loop(
+        invoke_llm=invoke_llm,
+        invoke_tool=invoke_tool,
+        state=LoopState(messages=[{"role": "user", "content": "Using read_matter_files then write_deliverable"}]),
+        enabled_slugs=ALL_SKILLS,
+    )
+    assert out.status == "completed"
+    assert wrote and wrote[0].get("content")
+    assert any(e.get("name") == "list_files" for e in out.events)
+    assert any(e.get("name") == "write_output" for e in out.events)
+    assert resolve_tool("read_matter_files") == "list_files"
+    assert resolve_tool("write_deliverable") == "write_output"
+    assert assert_closed_tool("read_matter_files", ALL_SKILLS) == "list_files"
+    assert assert_plan_tools_allowed(["write_deliverable", "read_matter_files"]) == [
+        "write_output",
+        "list_files",
+    ]
+
+
+def test_disabled_skill_omitted_from_schemas() -> None:
+    schemas = closed_tool_schemas({"search_vault", "cite_sources"})
+    names = {((s.get("function") or {}).get("name") or "") for s in schemas}
+    assert "search_vault" in names
+    assert "vault_search" in names
+    assert "read_matter_files" not in names
+    assert "write_deliverable" not in names
+    assert "write_output" not in names

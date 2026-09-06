@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied
+from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied, resolve_tool
 
 
 @dataclass
@@ -56,19 +56,28 @@ def default_tools_for(worker_type: str) -> list[str]:
 
 
 def assert_plan_tools_allowed(tools: list[str] | None) -> list[str]:
-    """Fail closed: forbidden or unknown tools are denied, never added."""
+    """Fail closed: forbidden or unknown tools are denied, never added.
+
+    Skill slugs (read_matter_files, write_deliverable, …) resolve to closed tools.
+    """
     out: list[str] = []
     for raw in tools or []:
-        tool = str(raw or "").strip()
-        if not tool:
+        name = str(raw or "").strip()
+        if not name:
             continue
+        if name in FORBIDDEN_TOOLS:
+            raise ToolDenied(
+                f"{name} is off: sandbox network is off; Graph, MCP, generic HTTP, "
+                "web_search, fetch_url, and bash_sandbox stay disabled"
+            )
+        tool = resolve_tool(name)
         if tool in FORBIDDEN_TOOLS:
             raise ToolDenied(
-                f"{tool} is off: sandbox network is off; Graph, MCP, generic HTTP, "
+                f"{name} is off: sandbox network is off; Graph, MCP, generic HTTP, "
                 "web_search, fetch_url, and bash_sandbox stay disabled"
             )
         if tool not in CLOSED_TOOLS:
-            raise ToolDenied(f"unknown tool {tool}: sandbox only exposes closed tools")
+            raise ToolDenied(f"unknown tool {name}: sandbox only exposes closed tools")
         if tool not in out:
             out.append(tool)
     return out
