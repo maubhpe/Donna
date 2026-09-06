@@ -6,7 +6,7 @@ Human-facing overview stays in the root [README](../README.md). Developer HTTP d
 
 - **Legal Assistant:** New chat (keeps matter); Library Off/On (default Off); Single/Team (Team = specialist steps; Single default); compose and **Send** to run on the open matter (playbooks included — no Approve & run / Cancel gate); **Promote** → scrub → one human Approve/Reject (User/Group — no partner theatre); matter vault uploads; citation pins; local model gateway; closed-tool quick actions.
 - **Matters:** search, create, edit, delete; open into Legal Assistant or Matter Home (Overview · Docs · Assistant · Runs). Short empty copy only — not a how-to wall.
-- **Libraries:** shared firm knowledge (legislation / forms / precedents) populated only via human-gated promote from a matter. Not a matter-vault browser; published items stay shelf-only (not silent firm RAG).
+- **Libraries:** create/open libraries; view, publish (title/body text), or delete files; modify/delete a library. Promote from a matter still needs one human Approve/Reject. Not the matter vault; published items stay shelf-only (not silent firm RAG).
 - **Workflows:** list and run published workflows on a matter. Playbooks start from Legal Assistant with **Send** (no second approve; not a second chat).
 - **Review Tables:** compare documents side by side; pull answers from many files into one exportable grid. Empty: start a review to line up the same questions across a set of documents.
 - **Command Center:** admins only — see how the firm is using Donna; usage, active matters, and who’s busy; local CSV only (no egress analytics SDK).
