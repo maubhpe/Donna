@@ -42,7 +42,7 @@ Audience: Grok Bot, Grok Build, Claude Code, Cursor, or this repo's connected Gr
 
 ## 1. Goal
 
-A lawyer can open a **matter**, approve a **plan**, watch specialists work, and download:
+A lawyer can open a **matter**, **Send** a run, watch specialists work, and download:
 
 - a cited `.docx` (tracked changes when the task is review/redline)
 - an honest review-table `.xlsx` (every cell quoted or explicitly `not found`)
@@ -89,7 +89,7 @@ MIT/Apache may be depended on or adapted with attribution (LangGraph, Eigent pat
 
 Phase contracts are unchanged. Execute the next unfinished phase listed in [`docs/update-status.md`](update-status.md).
 
-- Phase 1 — LangGraph harness + tool-loop Assistant. Production planner is `run_tool_loop`. Forbidden tools stay denied. Writes interrupt until approved.
+- Phase 1 — LangGraph harness + tool-loop Assistant. Production planner is `run_tool_loop`. Forbidden tools stay denied. Matter writes proceed on Send (no plan-approve / Approve & run interrupt).
 - Phase 2 — Review Tables actually run. `run_review_table` + `verify_span` + XLSX. No `(stub)` cells.
 - Phase 3 — Challenger, parallel workers, streaming traces. Opt-in workforce. Events are worker id / tool / status only.
 - Phase 4 — Matter workspace UI (Tailwind/shadcn; freeze `apps/web`). No new top-level nav.
