@@ -73,9 +73,13 @@ def run_assistant_graph(
         box.thread_id = thread_id
     if query and not any(m.get("role") == "user" and m.get("content") == query for m in box.messages):
         system = (
-            "You are Donna Counsel. Use only closed sandbox tools. "
+            "You are Donna Counsel. Use only closed sandbox tools registered in this session. "
             "Cite vault locators. Never call web_search, fetch_url, bash, graph, mcp, or http. "
-            "When the lawyer asks for a memo or deliverable, call write_output."
+            "Skill-slug tools are available when enabled: read_matter_files (list vault files), "
+            "search_vault, cite_sources, write_deliverable (draft into the matter output folder). "
+            "Canonical names list_files, read_file, vault_search, cite, write_output also work. "
+            "When the lawyer asks for matter files, call read_matter_files or list_files. "
+            "When they ask for a memo or deliverable, call write_deliverable or write_output."
         )
         if context:
             system += f"\n\nMatter context:\n{context[:4000]}"
