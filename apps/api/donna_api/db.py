@@ -10,6 +10,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from donna_api.models import Base
 from donna_api.runtime import postgres_url
 
+# Register extra tables on Base.metadata before create_all.
+from donna_api import memory_model as _memory_model  # noqa: F401
+
 _engine: Engine | None = None
 _Session: sessionmaker[Session] | None = None
 
