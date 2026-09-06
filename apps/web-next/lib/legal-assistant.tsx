@@ -755,7 +755,7 @@ export function LegalAssistant({
     setWorkflowId(id);
     const wf = workflows.find((w) => w.id === id);
     if (!wf) return;
-    const prompt = `Run the local workflow "${wf.name}" on this matter using only enabled closed-tool skills already available in Donna. Do not use web_search, fetch_url, HTTP, Graph, or MCP. Summarize each step and wait for approval if a plan is required.`;
+    const prompt = `Run the local workflow "${wf.name}" on this matter using only enabled closed-tool skills already available in Donna. Do not use web_search, fetch_url, HTTP, Graph, or MCP. Send starts the run; summarize each step as the run proceeds.`;
     setDraft(prompt);
     requestAnimationFrame(() => {
       draftRef.current?.focus();
@@ -1095,7 +1095,7 @@ export function LegalAssistant({
 
       <form className="chat-composer" onSubmit={onSubmit}>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
-          {QUICK_ACTIONS.map((action) => (
+          {QUICK_ACTIONS.filter((action) => action.id !== "read_matter_files").map((action) => (
             <button
               key={action.id}
               className="chat-chip"
@@ -1119,17 +1119,24 @@ export function LegalAssistant({
           >
             Promote
           </button>
-          {playbooks.some((p) => p.key === "nda") ? (
-            <button
-              className="chat-chip"
-              type="button"
-              disabled={!canCompose || !matterId || pending}
-              onClick={() => void startPlaybook("nda")}
-              title="Start the NDA playbook on this matter"
-            >
-              NDA
-            </button>
-          ) : null}
+          <select
+            defaultValue=""
+            aria-label="More quick actions"
+            disabled={!canCompose || !matterId}
+            onChange={(e) => {
+              const action = QUICK_ACTIONS.find((a) => a.id === e.target.value);
+              e.target.value = "";
+              if (!action) return;
+              applyQuickAction(action, empty && action.id !== "search_vault");
+            }}
+          >
+            <option value="">More…</option>
+            {QUICK_ACTIONS.filter((action) => action.id === "read_matter_files").map((action) => (
+              <option key={action.id} value={action.id}>
+                {action.label}
+              </option>
+            ))}
+          </select>
           {playbooks.length ? (
             <select
               value={playbookKey}
