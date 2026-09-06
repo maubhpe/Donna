@@ -2,7 +2,8 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { LegalAssistant } from "./legal-assistant";
+import { ASSISTANT_DEBUG_KEY, LegalAssistant } from "./legal-assistant";
+import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
 import { AgentsPane } from "./agents";
 import { ReviewTablesPane } from "./review-tables";
 import { ProvidersPane } from "./providers";
@@ -550,6 +551,15 @@ type ConvoRow = {
   created_at?: string;
 };
 
+type HistoryRun = {
+  id: string;
+  conversation_id?: string | null;
+  status?: string;
+  title?: string;
+  workforce_mode?: boolean;
+  steps?: { id?: string; label?: string; detail?: string; status?: string; order?: number }[];
+};
+
 function AssistantHistoryPane({
   matters,
   onContinue,
@@ -564,11 +574,22 @@ function AssistantHistoryPane({
   const [selected, setSelected] = useState<string>("");
   const [messages, setMessages] = useState<{ id: string; role: string; content: string }[]>([]);
   const [msgError, setMsgError] = useState("");
+  const [debugOn, setDebugOn] = useState(false);
+  const [runs, setRuns] = useState<HistoryRun[]>([]);
+  const [runsError, setRunsError] = useState("");
 
   const matterTitle = useMemo(() => {
     const map = new Map(matters.map((m) => [m.id, m.title]));
     return (id: string) => map.get(id) || "Matter";
   }, [matters]);
+
+  useEffect(() => {
+    try {
+      setDebugOn(localStorage.getItem(ASSISTANT_DEBUG_KEY) === "1");
+    } catch {
+      setDebugOn(false);
+    }
+  }, []);
 
   useEffect(() => {
     let c = false;
@@ -591,6 +612,8 @@ function AssistantHistoryPane({
   useEffect(() => {
     if (!selected) {
       setMessages([]);
+      setRuns([]);
+      setRunsError("");
       return;
     }
     let c = false;
@@ -606,6 +629,45 @@ function AssistantHistoryPane({
       c = true;
     };
   }, [selected]);
+
+  useEffect(() => {
+    if (!selected || !debugOn) {
+      setRuns([]);
+      setRunsError("");
+      return;
+    }
+    const active = rows.find((r) => r.id === selected);
+    if (!active?.matter_id) return;
+    let c = false;
+    setRunsError("");
+    api<{ runs?: HistoryRun[] }>(`/matters/${active.matter_id}/runs`)
+      .then((r) => {
+        if (c) return;
+        const all = r.runs || [];
+        setRuns(all.filter((run) => run.conversation_id === selected));
+      })
+      .catch((err) => {
+        if (!c) {
+          setRuns([]);
+          setRunsError(err instanceof Error ? err.message : "runs failed");
+        }
+      });
+    return () => {
+      c = true;
+    };
+  }, [selected, debugOn, rows]);
+
+  function toggleDebug() {
+    setDebugOn((on) => {
+      const next = !on;
+      try {
+        localStorage.setItem(ASSISTANT_DEBUG_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
 
   const needle = filter.trim().toLowerCase();
   const visible = needle
@@ -626,6 +688,16 @@ function AssistantHistoryPane({
   }
 
   const active = rows.find((r) => r.id === selected);
+  const convoRuns = runs;
+  const timeline = itemsFromWorkerEvents(
+    (debugOn ? convoRuns : []).flatMap((run) =>
+      (run.steps || []).map((s) => ({
+        worker_id: s.label || "step",
+        tool: run.title || "run",
+        status: s.status || run.status || "",
+      })),
+    ),
+  );
 
   return (
     <div className="history-layout">
@@ -634,7 +706,18 @@ function AssistantHistoryPane({
           Filter
           <input value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter conversations" />
         </label>
-        <p className="muted matters-count">{visible.length} conversation{visible.length === 1 ? "" : "s"}</p>
+        <div className="row history-actions">
+          <p className="muted matters-count">{visible.length} conversation{visible.length === 1 ? "" : "s"}</p>
+          <button
+            className={debugOn ? "chat-chip chat-chip-on" : "chat-chip"}
+            type="button"
+            aria-pressed={debugOn}
+            title={debugOn ? "Debug on — show Run / tool timeline" : "Debug off — queries and responses only"}
+            onClick={() => toggleDebug()}
+          >
+            Debug: {debugOn ? "On" : "Off"}
+          </button>
+        </div>
         <ul className="matter-list">
           {visible.map((r) => (
             <li key={r.id}>
@@ -680,6 +763,32 @@ function AssistantHistoryPane({
                 </div>
               ))}
             </div>
+            {debugOn ? (
+              <div className="history-debug" aria-label="Run debug timeline">
+                <Err text={runsError} />
+                {!convoRuns.length && !runsError ? (
+                  <p className="muted">No journal runs linked to this conversation.</p>
+                ) : null}
+                {convoRuns.map((run) => (
+                  <div key={run.id} className="chat-plan">
+                    <div className="chat-plan-head">
+                      <strong>{run.title?.trim() || (run.workforce_mode ? "Team run" : "Run")}</strong>
+                      <span className="muted chat-plan-status">{run.status || ""}</span>
+                    </div>
+                    {(run.steps || []).map((s, i) => (
+                      <div key={s.id || `${run.id}-step-${i}`} className="chat-step-card">
+                        <div className="chat-step-card-head">
+                          <strong>{s.label || `Step ${i + 1}`}</strong>
+                          <span className="muted">{s.status || ""}</span>
+                        </div>
+                        {s.detail ? <p className="chat-step-card-body">{s.detail}</p> : null}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                <WorkerTimeline items={timeline} title="Tool timeline" />
+              </div>
+            ) : null}
           </>
         )}
       </div>
