@@ -35,6 +35,10 @@ export function MatterHome({
     })),
   );
 
+  const reviewMatters = matterId
+    ? [{ id: matterId, title: matterTitle || "Matter" }]
+    : [];
+
   return (
     <div className="matter-workspace">
       <header className="matter-workspace-header">
@@ -52,7 +56,7 @@ export function MatterHome({
             </p>
           ),
           assistant: <LegalAssistant resumeMatterId={matterId} />,
-          review: <ReviewTablesPane />,
+          review: <ReviewTablesPane matters={reviewMatters} />,
           artifacts: <ArtifactList items={artifacts} />,
           runs: (
             <div>
