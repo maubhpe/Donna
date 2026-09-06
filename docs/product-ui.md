@@ -5,7 +5,7 @@ Human-facing overview stays in the root [README](../README.md). Developer HTTP d
 ## Surfaces
 
 - **Legal Assistant:** New chat (keeps matter); Library Off/On (default Off); Single/Team (Team = specialist steps; Single default); compose and **Send** to run on the open matter (playbooks included — no Approve & run / Cancel gate); **Promote** → scrub → one human Approve/Reject (User/Group — no partner theatre); matter vault uploads; citation pins; local model gateway; closed-tool quick actions.
-- **Matters:** search, create, edit, delete; open into Legal Assistant or Matter Home (Overview · Docs · Assistant · Runs). Short empty copy only — not a how-to wall.
+- **Matters:** search, create, edit, delete; rail is collection buttons — expand for Title, Client, Description, vault Files, Created/uploaded outputs, related Library shelf links (not a second vault). Empty sections: None. Open into Legal Assistant or Matter Home (Overview · Docs · Assistant · Runs).
 - **Libraries:** create/open libraries; view, publish (title/body text), or delete files; modify/delete a library. Promote from a matter still needs one human Approve/Reject. Not the matter vault; published items stay shelf-only (not silent firm RAG).
 - **Workflows:** list and run published workflows on a matter. Playbooks start from Legal Assistant with **Send** (no second approve; not a second chat).
 - **Review Tables:** pick matter file(s) or All Files; add/edit/delete columns (ad-hoc or skill-tied), Save, then Run a cited review into an exportable grid. File pick is for that run only. Empty: start a review to line up the same questions across a set of documents.
