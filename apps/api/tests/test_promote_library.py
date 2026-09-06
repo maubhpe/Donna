@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT.parent.parent / "packages" / "harness"))
 from donna_api.models import (  # noqa: E402
     Base,
     File,
+    LibraryCollection,
     LibraryItem,
     Matter,
     Org,
@@ -30,6 +31,7 @@ from donna_api.promote import (  # noqa: E402
     approve_promote,
     can_approve_promote,
     ensure_default_collections,
+    get_collection_by_key,
     item_out,
     list_library_items,
     proposal_out,
@@ -239,3 +241,52 @@ def test_default_collections_seeded(db: Session) -> None:
     assert keys == {"legislation", "forms", "precedents"}
     again = ensure_default_collections(db, "org-1")
     assert len(again) == 3
+
+def test_ensure_does_not_recreate_after_delete(db: Session) -> None:
+    rows = ensure_default_collections(db, "org-1")
+    db.commit()
+    assert len(rows) == 3
+    victim = next(r for r in rows if r.key == "forms")
+    db.delete(victim)
+    db.commit()
+    again = ensure_default_collections(db, "org-1")
+    db.commit()
+    keys = {c.key for c in again}
+    assert "forms" not in keys
+    assert "legislation" in keys
+    assert "precedents" in keys
+
+
+def test_direct_library_item_crud_local(db: Session) -> None:
+    """B6 shelf write path: local text publish, no RAG, not a matter vault."""
+    ensure_default_collections(db, "org-1")
+    db.commit()
+    coll = get_collection_by_key(db, "org-1", "precedents")
+    assert coll is not None
+    custom = LibraryCollection(org_id="org-1", key="playbooks", name="Playbooks", description="Firm playbooks")
+    db.add(custom)
+    db.flush()
+    item = LibraryItem(
+        org_id="org-1",
+        collection_id=custom.id,
+        title="NDA checklist",
+        summary="Step one",
+        body_text="Step one\nStep two",
+        source_kind="knowledge",
+        created_by="lawyer-1",
+        approved_by="lawyer-1",
+        rag_indexed=False,
+    )
+    db.add(item)
+    db.commit()
+    listed = list_library_items(db, org_id="org-1", collection_key="playbooks")
+    assert len(listed) == 1
+    got, c = listed[0]
+    assert got.title == "NDA checklist"
+    assert got.rag_indexed is False
+    assert c.key == "playbooks"
+    db.delete(got)
+    db.delete(custom)
+    db.commit()
+    assert list_library_items(db, org_id="org-1", collection_key="playbooks") == []
+

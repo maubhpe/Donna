@@ -30,7 +30,7 @@ function Err({ text }: { text: string }) {
 export function LibrariesPane({
   onGo,
 }: {
-  onGo?: (pane: "matters" | "libraries", extra?: { matter?: string }) => void;
+  onGo?: (pane: string, extra?: { matter?: string }) => void;
 }) {
   const [collections, setCollections] = useState<LibraryCollection[]>([]);
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -44,6 +44,8 @@ export function LibrariesPane({
   const [editDescription, setEditDescription] = useState("");
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadBody, setUploadBody] = useState("");
+  const [viewingItemId, setViewingItemId] = useState("");
+  const [viewBody, setViewBody] = useState("");
 
   async function reload() {
     const [cols, listed] = await Promise.all([
@@ -138,11 +140,29 @@ export function LibrariesPane({
     }
   }
 
+  async function onViewItem(id: string) {
+    setPending(true);
+    setError("");
+    try {
+      const r = await api<{ item: LibraryItem & { body_text?: string } }>(`/libraries/items/${id}`);
+      setViewingItemId(id);
+      setViewBody(r.item.body_text || r.item.summary || "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "view failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function onDeleteItem(id: string) {
     setPending(true);
     setError("");
     try {
       await api(`/libraries/items/${id}`, { method: "DELETE" });
+      if (viewingItemId === id) {
+        setViewingItemId("");
+        setViewBody("");
+      }
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "delete failed");
@@ -157,7 +177,7 @@ export function LibrariesPane({
         <button className="text-btn" type="button" onClick={() => setCreating(false)}>
           ← Back to libraries
         </button>
-        <h2 className="matter-workspace-section">New library</h2>
+        <h2 className="matter-workspace-section">Create New Library</h2>
         <form className="stack" onSubmit={(e) => void onCreate(e)}>
           <label className="field">
             Name
@@ -185,6 +205,8 @@ export function LibrariesPane({
           onClick={() => {
             setOpenKey("");
             setError("");
+            setViewingItemId("");
+            setViewBody("");
           }}
         >
           ← All libraries
@@ -218,15 +240,38 @@ export function LibrariesPane({
                   <span className="matter-card-title">{item.title}</span>
                   <span className="matter-card-meta">{item.summary || "Library item"}</span>
                 </div>
-                <button className="btn" type="button" disabled={pending} onClick={() => void onDeleteItem(item.id)}>
-                  Delete
-                </button>
+                <div className="row matters-toolbar">
+                  <button className="btn" type="button" disabled={pending} onClick={() => void onViewItem(item.id)}>
+                    View
+                  </button>
+                  <button className="btn" type="button" disabled={pending} onClick={() => void onDeleteItem(item.id)}>
+                    Delete
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
         )}
+        {viewingItemId ? (
+          <div className="stack">
+            <h2 className="workflows-section-title">View file</h2>
+            <pre className="muted" style={{ whiteSpace: "pre-wrap", margin: 0 }}>
+              {viewBody || "(empty)"}
+            </pre>
+            <button
+              className="text-btn"
+              type="button"
+              onClick={() => {
+                setViewingItemId("");
+                setViewBody("");
+              }}
+            >
+              Close view
+            </button>
+          </div>
+        ) : null}
         <form className="stack" onSubmit={(e) => void onAddItem(e)}>
-          <h2 className="workflows-section-title">Upload / publish</h2>
+          <h2 className="workflows-section-title">Upload / Publish</h2>
           <label className="field">
             Title
             <input value={uploadTitle} onChange={(e) => setUploadTitle(e.target.value)} required />
@@ -236,7 +281,7 @@ export function LibrariesPane({
             <textarea value={uploadBody} onChange={(e) => setUploadBody(e.target.value)} rows={4} />
           </label>
           <button className="btn primary" type="submit" disabled={pending || !uploadTitle.trim()}>
-            {pending ? "Saving…" : "Publish to library"}
+            {pending ? "Saving…" : "Publish"}
           </button>
         </form>
         {onGo ? (

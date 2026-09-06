@@ -10,6 +10,7 @@ import { ProvidersPane } from "./providers";
 import { StoragePane, KnowledgePane } from "./storage";
 import { UsersPane } from "./users";
 import { CommandCenterPane } from "./command-center";
+import { LibrariesPane } from "./libraries-pane";
 import * as Icon from "./icons";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
@@ -796,104 +797,6 @@ function AssistantHistoryPane({
   );
 }
 
-
-function LibrariesPane({
-  onGo,
-}: {
-  onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
-}) {
-  const [collections, setCollections] = useState<{ key: string; name: string; description?: string }[]>([]);
-  const [items, setItems] = useState<
-    {
-      id: string;
-      title: string;
-      summary?: string;
-      collection_key?: string;
-      collection_name?: string;
-      rag_indexed?: boolean;
-      approved_by?: string;
-    }[]
-  >([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const [c, i] = await Promise.all([
-          api<{ collections: { key: string; name: string; description?: string }[] }>("/libraries/collections"),
-          api<{ items: typeof items }>("/libraries/items"),
-        ]);
-        if (cancelled) return;
-        setCollections(c.collections || []);
-        setItems(i.items || []);
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load Libraries");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const empty = !loading && items.length === 0;
-
-  return (
-    <div className="stack libraries-pane">
-      <p className="muted libraries-subtitle">Firm library</p>
-      {error ? <Err text={error} /> : null}
-      {loading ? <Note>Loading Libraries…</Note> : null}
-      {!loading && collections.length ? (
-        <div className="libraries-collections" role="list" aria-label="Library collections">
-          {collections.map((c) => (
-            <div key={c.key} className="libraries-collection-card" role="listitem">
-              <strong>{c.name}</strong>
-              {c.description ? <p className="muted">{c.description}</p> : null}
-              <p className="muted">
-                {items.filter((it) => it.collection_key === c.key).length} published
-              </p>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {empty ? (
-        <div className="empty-state">
-          <p className="empty-title">Firm library is empty</p>
-          <p className="muted">Promote useful matter work here.</p>
-          {onGo ? (
-            <button className="btn" type="button" onClick={() => onGo("home")}>
-              Open Legal Assistant
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {!empty ? (
-        <section className="libraries-items" aria-label="Published library items">
-          <h2 className="matter-workspace-section">Published</h2>
-          <ul className="libraries-item-list">
-            {items.map((it) => (
-              <li key={it.id} className="libraries-item">
-                <div className="libraries-item-head">
-                  <strong>{it.title}</strong>
-                  <span className="muted">{it.collection_name || it.collection_key || ""}</span>
-                </div>
-                {it.summary ? <p className="muted">{it.summary.slice(0, 280)}</p> : null}
-                <p className="muted libraries-item-meta">
-                  {it.rag_indexed ? "RAG indexed" : "Shelf only — not in firm RAG"}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </div>
-  );
-}
 
 function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
   const [error, setError] = useState("");

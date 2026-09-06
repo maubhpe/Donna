@@ -68,29 +68,43 @@ def scrub_text(raw: str, *, max_len: int = _MAX_PREVIEW) -> str:
 
 
 def ensure_default_collections(db: Session, org_id: str) -> list[LibraryCollection]:
-    """Idempotent org shelves for Libraries pane (not matter vault)."""
-    existing = {
-        c.key: c
-        for c in db.query(LibraryCollection).filter(LibraryCollection.org_id == org_id).all()
-    }
+    """Seed default org shelves on first Libraries visit only (not matter vault).
+
+    If the org already has any collection, do not recreate deleted defaults — B6 CRUD
+    can remove shelves without them silently returning on the next list.
+    """
+    existing_rows = (
+        db.query(LibraryCollection).filter(LibraryCollection.org_id == org_id).all()
+    )
+    if existing_rows:
+        return list(existing_rows)
     out: list[LibraryCollection] = []
     for key, name, desc in DEFAULT_COLLECTIONS:
-        row = existing.get(key)
-        if row is None:
-            row = LibraryCollection(org_id=org_id, key=key, name=name, description=desc)
-            db.add(row)
-            db.flush()
+        row = LibraryCollection(org_id=org_id, key=key, name=name, description=desc)
+        db.add(row)
+        db.flush()
         out.append(row)
     return out
 
 
 def get_collection_by_key(db: Session, org_id: str, key: str) -> LibraryCollection | None:
     ensure_default_collections(db, org_id)
-    return (
+    row = (
         db.query(LibraryCollection)
         .filter(LibraryCollection.org_id == org_id, LibraryCollection.key == key)
         .first()
     )
+    if row is not None:
+        return row
+    # Promote target missing after a B6 delete — recreate that one default shelf only.
+    defaults = {k: (n, d) for k, n, d in DEFAULT_COLLECTIONS}
+    if key in defaults:
+        name, desc = defaults[key]
+        row = LibraryCollection(org_id=org_id, key=key, name=name, description=desc)
+        db.add(row)
+        db.flush()
+        return row
+    return None
 
 
 def can_approve_promote(actor_roles: list[str], actor_id: str, matter: Matter) -> bool:
