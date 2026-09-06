@@ -10,6 +10,7 @@ _COLUMNS: list[tuple[str, str, str]] = [
     ("skills", "tools_json", "TEXT DEFAULT '[]'"),
     ("skills", "requires_egress", "BOOLEAN DEFAULT 0"),
     ("skills", "builtin", "BOOLEAN DEFAULT 0"),
+    ("skills", "owner_user_id", "VARCHAR(36)"),
     ("workflows", "description", "TEXT DEFAULT ''"),
     ("workflows", "created_at", "TIMESTAMP"),
     ("review_tables", "created_at", "TIMESTAMP"),

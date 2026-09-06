@@ -11,6 +11,7 @@ import { StoragePane, KnowledgePane } from "./storage";
 import { UsersPane } from "./users";
 import { CommandCenterPane } from "./command-center";
 import { LibrariesPane } from "./libraries-pane";
+import { SkillsPane } from "./skills-pane";
 import * as Icon from "./icons";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { MatterCollectionCard } from "./matter/collection-card";
@@ -136,7 +137,7 @@ export function RightPane(props: {
     case "command-center":
       return <CommandCenterPane admin={props.admin} />;
     case "skills":
-      return <ListPane path="/skills" keyName="skills" />;
+      return <SkillsPane />;
     case "more":
       return <Note>Placeholder</Note>;
     case "history":
