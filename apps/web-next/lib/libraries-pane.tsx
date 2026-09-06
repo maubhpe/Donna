@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "./api";
+import type { Pane } from "./panes";
 
 type LibraryCollection = {
   id: string;
@@ -30,7 +31,7 @@ function Err({ text }: { text: string }) {
 export function LibrariesPane({
   onGo,
 }: {
-  onGo?: (pane: string, extra?: { matter?: string }) => void;
+  onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
 }) {
   const [collections, setCollections] = useState<LibraryCollection[]>([]);
   const [items, setItems] = useState<LibraryItem[]>([]);
