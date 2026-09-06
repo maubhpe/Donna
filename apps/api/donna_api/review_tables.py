@@ -32,14 +32,19 @@ def parse_schema(raw: Any) -> list[dict[str, str]]:
         key = str(col.get("key") or col.get("name") or f"col_{i + 1}").strip()
         if not key:
             continue
-        cols.append(
-            {
-                "key": key,
-                "label": str(col.get("label") or col.get("name") or key),
-                "type": str(col.get("type") or "text"),
-                "prompt": str(col.get("prompt") or col.get("question") or ""),
-            }
-        )
+        entry = {
+            "key": key,
+            "label": str(col.get("label") or col.get("name") or key),
+            "type": str(col.get("type") or "text"),
+            "prompt": str(col.get("prompt") or col.get("question") or ""),
+        }
+        skill_id = str(col.get("skill_id") or "").strip()
+        skill_slug = str(col.get("skill_slug") or "").strip()
+        if skill_id:
+            entry["skill_id"] = skill_id
+        if skill_slug:
+            entry["skill_slug"] = skill_slug
+        cols.append(entry)
     if not cols:
         raise ReviewSchemaError("schema needs at least one column")
     return cols
@@ -99,17 +104,52 @@ def _file_text(db: Session, file_id: str) -> tuple[str, str, str | None, int]:
     return text, first.locator or "", first.id, first.ordinal or 0
 
 
-def run_review_table(db: Session, table: ReviewTable, config: dict | None = None) -> list[dict]:
-    """Fill cells from that-file-only extract + verify_span. Never calls a model host."""
+def _column_question(db: Session, col: dict[str, str]) -> str:
+    """Ad-hoc prompt wins; otherwise skill description/body; else label/key."""
+    prompt = (col.get("prompt") or "").strip()
+    if prompt:
+        return prompt
+    skill_ref = (col.get("skill_id") or col.get("skill_slug") or "").strip()
+    if skill_ref:
+        from donna_api.models import Skill
+
+        skill = db.get(Skill, skill_ref) or db.query(Skill).filter(Skill.slug == skill_ref).first()
+        if skill is not None:
+            for candidate in (skill.description, skill.body, skill.name):
+                if (candidate or "").strip():
+                    return candidate.strip()
+    return (col.get("label") or col.get("key") or "extract").strip()
+
+
+def run_review_table(
+    db: Session,
+    table: ReviewTable,
+    config: dict | None = None,
+    file_ids: list[str] | None = None,
+) -> list[dict]:
+    """Fill cells from that-file-only extract + verify_span. Never calls a model host.
+
+    file_ids=None → all matter files (legacy). file_ids=[] → no rows.
+    file_ids=[...] → only those matter files (order preserved).
+    """
     del config
     schema = parse_schema(table.schema_json)
-    files = db.query(File).filter(File.matter_id == table.matter_id, File.deleted_at.is_(None)).all()
+    q = db.query(File).filter(File.matter_id == table.matter_id, File.deleted_at.is_(None))
+    if file_ids is None:
+        files = q.order_by(File.filename).all()
+    else:
+        wanted = [fid for fid in file_ids if isinstance(fid, str) and fid.strip()]
+        if not wanted:
+            files = []
+        else:
+            by_id = {f.id: f for f in q.filter(File.id.in_(wanted)).all()}
+            files = [by_id[fid] for fid in wanted if fid in by_id]
     db.query(ReviewRow).filter(ReviewRow.table_id == table.id).delete()
     out: list[dict] = []
     for idx, rec in enumerate(files):
         text, loc, chunk_id, ordinal = _file_text(db, rec.id)
         for col in schema:
-            question = col.get("prompt") or col.get("label") or col["key"]
+            question = _column_question(db, col)
             hit = extract_field(text, question)
             value = hit["answer"] if hit.get("verified") else NOT_FOUND
             if "(stub)" in (value or "").lower():

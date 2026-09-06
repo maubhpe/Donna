@@ -646,6 +646,37 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   text-overflow: ellipsis;
 }
 
+.review-check {
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+.review-check input[type="checkbox"] {
+  margin-top: 0.2rem;
+}
+.review-file-list {
+  max-height: 12rem;
+  overflow: auto;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.review-column-editor {
+  gap: 0.75rem;
+  max-width: 36rem;
+}
+.review-column-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem;
+  background: var(--surface);
+  gap: 0.65rem;
+}
+.review-column-card textarea {
+  resize: vertical;
+  min-height: 3rem;
+}
+
 
 /* Admin collapsed cards (providers / storage / knowledge) */
 .admin-cards-pane { max-width: 40rem; display: flex; flex-direction: column; gap: 0.85rem; }

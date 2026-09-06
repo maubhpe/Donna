@@ -73,10 +73,14 @@ def db() -> Session:
     matter = Matter(id="matter-1", org_id=org.id, title="NDA", owner_id=user.id)
     rec = File(
         id="file-1",
+        org_id=org.id,
         matter_id=matter.id,
         filename="nda.txt",
         mime="text/plain",
         byte_size=len(FIXTURE.encode("utf-8")),
+        content_hash="hash-1",
+        object_key="obj-1",
+        created_by=user.id,
     )
     chunk = Chunk(
         id="chunk-1",
@@ -132,17 +136,57 @@ def test_run_review_table_plants_and_recovers(db: Session) -> None:
     assert NOT_FOUND not in joined.lower() or "$1,000,000" in joined
 
 
-def test_both_routers_call_same_runner() -> None:
-    import inspect
+def test_active_review_router_uses_extract_runner() -> None:
+    src = (Path(__file__).resolve().parents[1] / "donna_api" / "routers" / "review.py").read_text(
+        encoding="utf-8"
+    )
+    assert "run_review_stub" not in src
+    assert "run_review_table" in src
+    assert "file_ids" in src
+    assert "@router.patch" in src
 
-    from donna_api.routers import review, reviews
 
-    src_a = inspect.getsource(review.run_table)
-    src_b = inspect.getsource(reviews.run_table)
-    assert "run_review_stub" not in src_a
-    assert "run_review_stub" not in src_b
-    assert "run_review_table" in src_a
-    assert "run_review_table" in src_b
+def test_run_review_table_respects_file_ids(db: Session) -> None:
+    from donna_api.models import Chunk, File, ReviewRow
+    from donna_api.review_tables import run_review_table
+
+    other = File(
+        id="file-2",
+        org_id="org-1",
+        matter_id="matter-1",
+        filename="other.txt",
+        mime="text/plain",
+        byte_size=3,
+        content_hash="hash-2",
+        object_key="obj-2",
+        created_by="user-1",
+    )
+    chunk = Chunk(
+        id="chunk-2",
+        matter_id="matter-1",
+        file_id=other.id,
+        ordinal=0,
+        locator="c.1",
+        text="No liability language here.",
+        char_start=0,
+        char_end=28,
+    )
+    db.add_all([other, chunk])
+    db.commit()
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    rows = run_review_table(db, table, config={"inference": {"base_url": ""}}, file_ids=["file-1"])
+    file_ids = {r.get("file_id") for r in rows if isinstance(r, dict)}
+    assert file_ids == {"file-1"}
+    stored = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
+    assert {r.file_id for r in stored} == {"file-1"}
+
+
+def test_parse_schema_keeps_skill_id() -> None:
+    cols = parse_schema(
+        [{"key": "cap", "label": "Cap", "prompt": "", "skill_id": "skill-1"}]
+    )
+    assert cols[0]["skill_id"] == "skill-1"
 
 
 def test_export_xlsx_has_planted_value(db: Session) -> None:

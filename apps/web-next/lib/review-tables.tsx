@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import type { MatterRow } from "./recents";
 
@@ -10,6 +10,8 @@ type ReviewColumn = {
   name?: string;
   type?: string;
   prompt?: string;
+  skill_id?: string;
+  skill_slug?: string;
 };
 
 type ReviewCellRow = {
@@ -28,6 +30,21 @@ type ReviewTableRow = {
   schema?: ReviewColumn[];
   columns?: ReviewColumn[];
   rows?: ReviewCellRow[];
+};
+
+type MatterFile = {
+  id: string;
+  filename: string;
+  byte_size?: number;
+  mime?: string;
+};
+
+type SkillRow = {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  enabled?: boolean;
 };
 
 const DEFAULT_REVIEW_COLUMNS: ReviewColumn[] = [
@@ -60,6 +77,23 @@ function columnLabel(col: ReviewColumn): string {
 function tableColumns(t: ReviewTableRow | null | undefined): ReviewColumn[] {
   const cols = t?.columns || t?.schema || [];
   return Array.isArray(cols) ? cols : [];
+}
+
+function slugKey(label: string, used: Set<string>): string {
+  let base = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!base) base = "col";
+  let key = base;
+  let n = 2;
+  while (used.has(key)) {
+    key = `${base}_${n}`;
+    n += 1;
+  }
+  used.add(key);
+  return key;
 }
 
 /** Pivot flat field_key cells into grid rows by row_index (API shape from review stub). */
@@ -97,10 +131,11 @@ function pivotReviewRows(
     });
 }
 
-async function downloadReviewCsv(tableId: string, fallbackName: string) {
+async function downloadReviewExport(tableId: string, fallbackName: string) {
   const res = await fetch(`/v1/review-tables/${tableId}/export`, { credentials: "include" });
-  const text = await res.text();
+  const buf = await res.arrayBuffer();
   if (!res.ok) {
+    const text = new TextDecoder().decode(buf);
     let detail = res.statusText || "export failed";
     try {
       const data = JSON.parse(text) as { detail?: unknown };
@@ -112,8 +147,10 @@ async function downloadReviewCsv(tableId: string, fallbackName: string) {
   }
   const cd = res.headers.get("Content-Disposition") || "";
   const m = /filename="([^"]+)"/i.exec(cd);
-  const filename = m?.[1] || `${fallbackName || "review"}.csv`;
-  const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+  const filename = m?.[1] || `${fallbackName || "review"}.xlsx`;
+  const blob = new Blob([buf], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -145,9 +182,35 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [exportError, setExportError] = useState("");
   const [listTick, setListTick] = useState(0);
 
+  const [matterFiles, setMatterFiles] = useState<MatterFile[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [allFiles, setAllFiles] = useState(true);
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+
+  const [editCols, setEditCols] = useState<ReviewColumn[]>([]);
+  const [colsDirty, setColsDirty] = useState(false);
+  const [colsPending, setColsPending] = useState(false);
+  const [colsError, setColsError] = useState("");
+  const [colsNote, setColsNote] = useState("");
+  const [skills, setSkills] = useState<SkillRow[]>([]);
+
   useEffect(() => {
     if (!matterId && matters.length) setMatterId(matters[0].id);
   }, [matters, matterId]);
+
+  useEffect(() => {
+    let c = false;
+    api<{ skills: SkillRow[] }>("/skills")
+      .then((r) => {
+        if (!c) setSkills(r.skills || []);
+      })
+      .catch(() => {
+        if (!c) setSkills([]);
+      });
+    return () => {
+      c = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!matterId) {
@@ -155,6 +218,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       setError("");
       setLoading(false);
       setSelected("");
+      setMatterFiles([]);
       return;
     }
     let c = false;
@@ -179,12 +243,45 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   }, [matterId, listTick]);
 
   useEffect(() => {
+    if (!matterId) {
+      setMatterFiles([]);
+      return;
+    }
+    let c = false;
+    setFilesLoading(true);
+    api<{ files: MatterFile[] }>(`/matters/${matterId}/files`)
+      .then((r) => {
+        if (c) return;
+        const files = r.files || [];
+        setMatterFiles(files);
+        setAllFiles(true);
+        setSelectedFileIds(files.map((f) => f.id));
+      })
+      .catch(() => {
+        if (!c) {
+          setMatterFiles([]);
+          setSelectedFileIds([]);
+        }
+      })
+      .finally(() => {
+        if (!c) setFilesLoading(false);
+      });
+    return () => {
+      c = true;
+    };
+  }, [matterId]);
+
+  useEffect(() => {
     if (!selected) {
       setDetail(null);
       setDetailError("");
       setRunError("");
       setRunNote("");
       setExportError("");
+      setEditCols([]);
+      setColsDirty(false);
+      setColsError("");
+      setColsNote("");
       return;
     }
     let c = false;
@@ -193,14 +290,21 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     setRunError("");
     setRunNote("");
     setExportError("");
+    setColsError("");
+    setColsNote("");
     api<{ table: ReviewTableRow }>(`/review-tables/${selected}`)
       .then((r) => {
-        if (!c) setDetail(r.table || null);
+        if (c) return;
+        const table = r.table || null;
+        setDetail(table);
+        setEditCols(tableColumns(table).map((col) => ({ ...col })));
+        setColsDirty(false);
       })
       .catch((err) => {
         if (!c) {
           setDetail(null);
           setDetailError(err instanceof Error ? err.message : "detail failed");
+          setEditCols([]);
         }
       })
       .finally(() => {
@@ -217,8 +321,48 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     ? tables.filter((t) => (t.name || "").toLowerCase().includes(needle))
     : tables;
 
-  const cols = tableColumns(detail);
-  const gridRows = pivotReviewRows(detail?.rows, cols);
+  const cols = editCols.length ? editCols : tableColumns(detail);
+  const gridRows = pivotReviewRows(detail?.rows, tableColumns(detail));
+  const enabledSkills = useMemo(
+    () => skills.filter((s) => s.enabled !== false),
+    [skills],
+  );
+
+  function setColAt(index: number, patch: Partial<ReviewColumn>) {
+    setEditCols((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+    setColsDirty(true);
+    setColsNote("");
+  }
+
+  function addColumn() {
+    const used = new Set(editCols.map((c) => c.key));
+    const key = slugKey("column", used);
+    setEditCols((prev) => [
+      ...prev,
+      { key, label: "New column", type: "text", prompt: "", skill_id: "" },
+    ]);
+    setColsDirty(true);
+    setColsNote("");
+  }
+
+  function removeColumn(index: number) {
+    setEditCols((prev) => prev.filter((_, i) => i !== index));
+    setColsDirty(true);
+    setColsNote("");
+  }
+
+  function toggleAllFiles(checked: boolean) {
+    setAllFiles(checked);
+    if (checked) setSelectedFileIds(matterFiles.map((f) => f.id));
+  }
+
+  function toggleFile(fileId: string, checked: boolean) {
+    setAllFiles(false);
+    setSelectedFileIds((prev) => {
+      if (checked) return prev.includes(fileId) ? prev : [...prev, fileId];
+      return prev.filter((id) => id !== fileId);
+    });
+  }
 
   async function onCreate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -247,18 +391,75 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     }
   }
 
+  async function onSaveColumns() {
+    if (!selected) return;
+    if (editCols.length === 0) {
+      setColsError("Add at least one column");
+      return;
+    }
+    const used = new Set<string>();
+    const schema = editCols.map((col, i) => {
+      const label = (col.label || col.name || col.key || `Column ${i + 1}`).trim();
+      const key = (col.key || "").trim() || slugKey(label, used);
+      if (!used.has(key)) used.add(key);
+      const entry: ReviewColumn = {
+        key,
+        label,
+        type: col.type || "text",
+        prompt: (col.prompt || "").trim(),
+      };
+      if (col.skill_id?.trim()) entry.skill_id = col.skill_id.trim();
+      return entry;
+    });
+    setColsPending(true);
+    setColsError("");
+    setColsNote("");
+    try {
+      const r = await api<{ table: ReviewTableRow }>(`/review-tables/${selected}`, {
+        method: "PATCH",
+        body: JSON.stringify({ schema }),
+      });
+      setDetail(r.table || null);
+      setEditCols(tableColumns(r.table).map((c) => ({ ...c })));
+      setColsDirty(false);
+      setColsNote("Columns saved");
+      setListTick((n) => n + 1);
+    } catch (err) {
+      setColsError(err instanceof Error ? err.message : "save columns failed");
+    } finally {
+      setColsPending(false);
+    }
+  }
+
   async function onRun() {
     if (!selected) return;
+    if (colsDirty) {
+      setRunError("Save column changes before running");
+      return;
+    }
+    const ids = allFiles ? matterFiles.map((f) => f.id) : selectedFileIds;
+    if (!allFiles && ids.length === 0) {
+      setRunError("Select at least one file, or choose All Files");
+      return;
+    }
     setRunPending(true);
     setRunError("");
     setRunNote("");
     try {
+      const body = allFiles
+        ? { all_files: true }
+        : { file_ids: ids, all_files: false };
       const r = await api<{ rows?: unknown[]; mode?: string }>(`/review-tables/${selected}/run`, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify(body),
       });
       const n = Array.isArray(r.rows) ? r.rows.length : 0;
-      setRunNote(`Review finished · ${n} cell${n === 1 ? "" : "s"} filled`);
+      const fileCount = allFiles ? matterFiles.length : ids.length;
+      setRunNote(
+        `Review finished · ${fileCount} file${fileCount === 1 ? "" : "s"} · ${n} cell${
+          n === 1 ? "" : "s"
+        } (local extract; citations beat vibe)`,
+      );
       setListTick((x) => x + 1);
     } catch (err) {
       setRunError(err instanceof Error ? err.message : "run failed");
@@ -272,7 +473,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     setExportPending(true);
     setExportError("");
     try {
-      await downloadReviewCsv(selected, detail.name || "review");
+      await downloadReviewExport(selected, detail.name || "review");
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "export failed");
     } finally {
@@ -296,7 +497,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     <div className="history-layout workflows-layout review-tables-layout">
       <div className="stack history-list">
         <p className="muted">
-          Pull answers from many files into one grid you can export.
+          Pull answers from many files into one grid you can export. Pick files, edit columns, run
+          locally — citations still beat vibe.
         </p>
         <label className="field">
           Matter
@@ -398,6 +600,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             <p className="matter-card-title">New review table</p>
             <p className="muted">
               Starts with columns for key facts and risks so you can compare documents side by side.
+              You can edit columns and pick files after create.
             </p>
             <label className="field">
               Name
@@ -416,7 +619,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
           </form>
         ) : !selected ? (
           <p className="muted">
-            Select a review to see answers in a grid, or create a new one.
+            Select a review to pick files, edit columns, and run — or create a new one.
           </p>
         ) : detailLoading ? (
           <p className="muted">Loading detail…</p>
@@ -435,6 +638,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                 <p className="matter-card-meta">
                   {cols.length} column{cols.length === 1 ? "" : "s"}
                   {` · ${gridRows.length} row${gridRows.length === 1 ? "" : "s"}`}
+                  {colsDirty ? " · unsaved column edits" : ""}
                 </p>
               </div>
               <div className="row file-actions">
@@ -444,7 +648,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   disabled={exportPending}
                   onClick={() => void onExport()}
                 >
-                  {exportPending ? "Exporting…" : "Export CSV"}
+                  {exportPending ? "Exporting…" : "Export"}
                 </button>
                 <button
                   className="btn primary"
@@ -459,32 +663,137 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             <Err text={exportError} />
             <Err text={runError} />
             {runNote ? <p className="muted">{runNote}</p> : null}
-            <h2 className="workflows-section-title">Columns</h2>
-            {cols.length === 0 ? (
-              <p className="muted">This table has no columns yet.</p>
+
+            <h2 className="workflows-section-title">Files</h2>
+            <p className="muted">
+              Choose which matter documents to review. All Files is optional — you are not forced to
+              run the whole matter.
+            </p>
+            {filesLoading ? (
+              <p className="muted">Loading files…</p>
+            ) : matterFiles.length === 0 ? (
+              <p className="muted">No files in this matter yet. Upload documents in the matter vault first.</p>
             ) : (
-              <ul className="workflow-steps review-columns">
-                {cols.map((col) => (
-                  <li key={col.key}>
-                    <span className="workflow-step-order">{col.key}</span>
-                    <span>
-                      <strong>{columnLabel(col)}</strong>
-                      {col.type ? ` · ${col.type}` : ""}
-                      {col.prompt?.trim() ? (
-                        <span className="matter-card-meta"> — {col.prompt.trim()}</span>
-                      ) : null}
+              <div className="stack review-file-picker">
+                <label className="row review-check">
+                  <input
+                    type="checkbox"
+                    checked={allFiles}
+                    onChange={(e) => toggleAllFiles(e.target.checked)}
+                    aria-label="All Files"
+                  />
+                  <span>
+                    <strong>All Files</strong>
+                    <span className="matter-card-meta">
+                      {" "}
+                      · {matterFiles.length} document{matterFiles.length === 1 ? "" : "s"}
                     </span>
+                  </span>
+                </label>
+                <ul className="plain-list review-file-list">
+                  {matterFiles.map((f) => {
+                    const checked = allFiles || selectedFileIds.includes(f.id);
+                    return (
+                      <li key={f.id}>
+                        <label className="row review-check">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={allFiles}
+                            onChange={(e) => toggleFile(f.id, e.target.checked)}
+                            aria-label={f.filename}
+                          />
+                          <span>{f.filename}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            <h2 className="workflows-section-title">Columns</h2>
+            <p className="muted">
+              Add, edit, or remove columns. Use an ad-hoc instruction, or tie a column to a local
+              skill (skill text is used when the prompt is empty).
+            </p>
+            {editCols.length === 0 ? (
+              <p className="muted">No columns yet. Add one to define what to extract.</p>
+            ) : (
+              <ul className="plain-list review-column-editor">
+                {editCols.map((col, index) => (
+                  <li key={`${col.key}-${index}`} className="stack review-column-card">
+                    <div className="row history-actions">
+                      <strong>{columnLabel(col) || `Column ${index + 1}`}</strong>
+                      <button
+                        className="text-btn"
+                        type="button"
+                        onClick={() => removeColumn(index)}
+                        aria-label={`Delete column ${columnLabel(col)}`}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                    <label className="field">
+                      Label
+                      <input
+                        value={col.label || col.name || ""}
+                        onChange={(e) => setColAt(index, { label: e.target.value })}
+                        aria-label={`Column ${index + 1} label`}
+                      />
+                    </label>
+                    <label className="field">
+                      Instruction (ad-hoc)
+                      <textarea
+                        value={col.prompt || ""}
+                        onChange={(e) => setColAt(index, { prompt: e.target.value })}
+                        rows={2}
+                        placeholder="What should local extract answer for each file?"
+                        aria-label={`Column ${index + 1} instruction`}
+                      />
+                    </label>
+                    <label className="field">
+                      Skill (optional)
+                      <select
+                        value={col.skill_id || ""}
+                        onChange={(e) => setColAt(index, { skill_id: e.target.value })}
+                        aria-label={`Column ${index + 1} skill`}
+                      >
+                        <option value="">None — ad-hoc only</option>
+                        {enabledSkills.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name || s.slug}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </li>
                 ))}
               </ul>
             )}
+            <div className="row file-actions">
+              <button className="btn" type="button" onClick={addColumn}>
+                Add column
+              </button>
+              <button
+                className="btn primary"
+                type="button"
+                disabled={colsPending || !colsDirty}
+                onClick={() => void onSaveColumns()}
+              >
+                {colsPending ? "Saving…" : "Save columns"}
+              </button>
+            </div>
+            <Err text={colsError} />
+            {colsNote ? <p className="muted">{colsNote}</p> : null}
+
             <h2 className="workflows-section-title">Rows</h2>
             {gridRows.length === 0 ? (
               <div className="empty-state">
                 <p className="empty-title">No rows yet</p>
                 <p className="muted">
-                  Run a review to pull answers from the matter&apos;s documents into this grid. You can
-                  still export the empty table as CSV.
+                  Pick files, save columns, then Run review. Extraction is local and citation-backed —
+                  not a free-form vibe answer. You can still export the empty table.
                 </p>
               </div>
             ) : (
@@ -493,7 +802,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   <thead>
                     <tr>
                       <th scope="col">Source</th>
-                      {cols.map((col) => (
+                      {tableColumns(detail).map((col) => (
                         <th key={col.key} scope="col">
                           {columnLabel(col)}
                         </th>
@@ -506,7 +815,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                         <td className="review-grid-source">
                           {row.locator?.trim() || `Row ${row.rowIndex + 1}`}
                         </td>
-                        {cols.map((col) => (
+                        {tableColumns(detail).map((col) => (
                           <td key={col.key}>{row.values[col.key] || "—"}</td>
                         ))}
                       </tr>
