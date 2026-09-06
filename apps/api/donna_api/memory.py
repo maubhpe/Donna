@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from donna_api.models import LibraryItem, SystemSetting
+from donna_api.models import LibraryItem, Matter, SystemSetting
 
 USER_PREFIX = "memory.user."
 MATTER_PREFIX = "memory.matter."
@@ -53,6 +53,23 @@ def standing_block(db: Session, *, user_id: str = "", matter_id: str = "") -> st
         m = matter_instructions(db, matter_id)
         if m:
             parts.append(f"Matter standing instructions: {m}")
+    org_id = ""
+    if matter_id:
+        matter = db.get(Matter, matter_id)
+        org_id = getattr(matter, "org_id", "") or ""
+    try:
+        from donna_api.memory_items import memory_system_suffix
+
+        extra = memory_system_suffix(
+            db,
+            org_id=org_id,
+            actor_id=user_id or "",
+            matter_id=matter_id or None,
+        )
+        if extra:
+            parts.append(extra)
+    except Exception:
+        pass
     return "\n".join(parts) if parts else "Standing instructions: (none)"
 
 
