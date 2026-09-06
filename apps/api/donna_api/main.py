@@ -83,6 +83,7 @@ def _mount_v1(app: FastAPI) -> None:
         "runs",
         "playbooks",
         "libraries",
+        "memory",
     )
     failed = []
     for name in names:
