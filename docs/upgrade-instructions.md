@@ -55,7 +55,7 @@ Local-first: Ollama/vLLM now, MLIS later. MinIO now, X10000 later. Qdrant now, P
 
 ## 2. Hard constraints
 
-Keep the existing control plane: FastAPI, ARQ, Postgres/Alembic, Redis, MinIO, Qdrant, Docling, fail-closed gateway, citation pins, SKILL.md, closed-tool policy, human plan-approve, Next.js App Router, Word add-in path, Helm/Compose/PCAI recipes, local auth, Apache-2.0.
+Keep the existing control plane: FastAPI, ARQ, Postgres/Alembic, Redis, MinIO, Qdrant, Docling, fail-closed gateway, citation pins, SKILL.md, closed-tool policy, Send runs for matter work (firm Library publish stays an explicit Promote approve; no Approve & run composer gate), Next.js App Router, Word add-in path, Helm/Compose/PCAI recipes, local auth, Apache-2.0.
 
 Do not: paste AGPL (`Open-Legal-Products/mike`), fork Open WebUI, vendor Eigent Electron/CAMEL, enable bash/MCP in phases 1-6, train a legal model, add 500 agents, redesign storage/vector/model adapters.
 
@@ -108,7 +108,7 @@ Stop-ifs from the original spec still apply (no CAMEL/Electron, no Open WebUI fo
 2. Create a matter, upload two contracts.
 3. Ask a question and click a citation into the file span.
 4. Run a review table and export XLSX with no `(stub)` cells.
-5. Approve an NDA playbook and download a tracked-change DOCX.
+5. Send an NDA playbook run and download a tracked-change DOCX.
 6. Confirm Admin → egress still fail-closed on a fresh instance.
 
 ---
