@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 
-export type MatterTab = "docs" | "assistant" | "review" | "artifacts" | "runs";
+export type MatterTab = "docs" | "assistant" | "review" | "artifacts" | "runs" | "memory";
 
 const TABS: { id: MatterTab; label: string }[] = [
   { id: "docs", label: "Docs" },
@@ -10,6 +10,7 @@ const TABS: { id: MatterTab; label: string }[] = [
   { id: "review", label: "Review" },
   { id: "artifacts", label: "Artifacts" },
   { id: "runs", label: "Runs" },
+  { id: "memory", label: "Memory" },
 ];
 
 export type ArtifactRow = {

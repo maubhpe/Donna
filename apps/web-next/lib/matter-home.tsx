@@ -6,6 +6,7 @@ import { LegalAssistant } from "./legal-assistant";
 import { ReviewTablesPane } from "./review-tables";
 import { ArtifactList, MatterWorkspace, type ArtifactRow } from "./matter-workspace";
 import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
+import { MemoryTab } from "./matter/memory-tab";
 
 export function MatterHome({
   matterId,
@@ -64,6 +65,7 @@ export function MatterHome({
               {!runs.length ? <p className="matter-card-meta">No journal runs yet.</p> : null}
             </div>
           ),
+          memory: <MemoryTab matterId={matterId} />,
         }}
       />
     </div>
