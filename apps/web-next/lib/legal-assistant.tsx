@@ -91,10 +91,6 @@ function stepLabel(s: PlanStep): string {
   return "Step";
 }
 
-function isPlanGate(status: string): boolean {
-  return false;
-}
-
 function isRunning(status: string): boolean {
   return status === "running" || status === "approved" || status === "queued";
 }
@@ -638,66 +634,6 @@ export function LegalAssistant({
     });
   }
 
-  async function proposePlan() {
-    if (!matterId || pending) return;
-    setPending(true);
-    setError("");
-    try {
-      const res = await api<{ run: JournalRun }>(`/matters/${matterId}/runs`, {
-        method: "POST",
-        body: JSON.stringify({
-          propose: true,
-          title: workforceMode ? "Team plan" : "Proposed plan",
-          conversation_id: convoId || null,
-          model_name: model || "",
-          workforce: workforceMode === true,
-        }),
-      });
-      if (res.run) applyJournal(res.run);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Propose plan failed");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function approveJournal() {
-    if (!journalRunId || pending) return;
-    setPending(true);
-    setError("");
-    try {
-      const res = await api<{ run: JournalRun }>(`/journal/runs/${journalRunId}/approve`, {
-        method: "POST",
-        body: JSON.stringify({ execute: true }),
-      });
-      if (res.run) {
-        applyJournal(res.run);
-        if (res.run.status === "completed" && res.run.playbook_key) markFirstPlaybookDone();
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Approve failed");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function cancelJournal() {
-    if (!journalRunId || pending) return;
-    setPending(true);
-    setError("");
-    try {
-      const res = await api<{ run: JournalRun }>(`/journal/runs/${journalRunId}/cancel`, {
-        method: "POST",
-        body: JSON.stringify({ reason: "Cancelled from Legal Assistant" }),
-      });
-      if (res.run) applyJournal(res.run);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Cancel failed");
-    } finally {
-      setPending(false);
-    }
-  }
-
   function toggleLibrary() {
     setLibraryOn((on) => {
       const next = !on;
@@ -1014,17 +950,7 @@ export function LegalAssistant({
         {planSteps.length ? (
           <div className="chat-plan" aria-live="polite">
             <div className="chat-plan-head">
-              <strong>
-                {isPlanGate(planStatus)
-                  ? planStatus === "awaiting_human"
-                    ? "Approval needed"
-                    : runWorkforce
-                      ? "Team plan"
-                      : "Plan"
-                  : runWorkforce
-                    ? "Team run"
-                    : "Run"}
-              </strong>
+              <strong>{runWorkforce ? "Team run" : "Run"}</strong>
               <span className="muted chat-plan-status">
                 {runWorkforce ? "team · " : ""}
                 {planStatus || "planned"}
@@ -1046,59 +972,17 @@ export function LegalAssistant({
                 )}
               </p>
             ) : null}
-            {isPlanGate(planStatus) ? (
-              <ol className="chat-plan-steps">
-                {planSteps.map((s) => (
-                  <li key={s.id}>
-                    <span className="chat-step-label">{stepLabel(s)}</span>
-                    {s.instruction || s.detail ? (
-                      <span className="muted chat-step-detail">{s.instruction || s.detail}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            ) : null}
-            {!isPlanGate(planStatus)
-              ? planSteps.map((s) => (
-                  <div key={s.id} className="chat-step-card">
-                    <div className="chat-step-card-head">
-                      <strong>{stepLabel(s)}</strong>
-                      <span className="muted">{s.status || ""}</span>
-                    </div>
-                    {s.detail || s.instruction ? (
-                      <p className="chat-step-card-body">{s.detail || s.instruction}</p>
-                    ) : null}
-                  </div>
-                ))
-              : null}
-            {runId && isPlanGate(planStatus) ? (
-              <div className="row chat-plan-actions">
-                <button
-                  className="btn primary"
-                  type="button"
-                  disabled={pending}
-                  onClick={() =>
-                    runSource === "journal"
-                      ? void approveJournal()
-                      : void send({ action: "approve", run_id: runId, text: "approve", run: true })
-                  }
-                >
-                  Approve &amp; run
-                </button>
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={pending}
-                  onClick={() =>
-                    runSource === "journal"
-                      ? void cancelJournal()
-                      : void send({ action: "reject", run_id: runId, text: "reject" })
-                  }
-                >
-                  Cancel
-                </button>
+            {planSteps.map((s) => (
+              <div key={s.id} className="chat-step-card">
+                <div className="chat-step-card-head">
+                  <strong>{stepLabel(s)}</strong>
+                  <span className="muted">{s.status || ""}</span>
+                </div>
+                {s.detail || s.instruction ? (
+                  <p className="chat-step-card-body">{s.detail || s.instruction}</p>
+                ) : null}
               </div>
-            ) : null}
+            ))}
           </div>
         ) : null}
         {promoteOpen ? (
@@ -1226,14 +1110,6 @@ export function LegalAssistant({
               {action.label}
             </button>
           ))}
-          <button
-            className="chat-chip"
-            type="button"
-            disabled={!canCompose || !matterId}
-            onClick={() => void proposePlan()}
-          >
-            Propose plan
-          </button>
           <button
             className="chat-chip"
             type="button"
