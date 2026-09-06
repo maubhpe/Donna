@@ -13,6 +13,7 @@ import { CommandCenterPane } from "./command-center";
 import { LibrariesPane } from "./libraries-pane";
 import * as Icon from "./icons";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
+import { MatterCollectionCard } from "./matter/collection-card";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 
 export type Pane =
@@ -215,6 +216,7 @@ function MattersPane({
   const [actionError, setActionError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<MatterRow | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  const [expandedId, setExpandedId] = useState("");
 
   useEffect(() => {
     setLocalQuery(query);
@@ -285,8 +287,10 @@ function MattersPane({
     setDeletePending(true);
     setActionError("");
     try {
-      await api(`/matters/${confirmDelete.id}`, { method: "DELETE" });
+      const deletedId = confirmDelete.id;
+      await api(`/matters/${deletedId}`, { method: "DELETE" });
       setConfirmDelete(null);
+      setExpandedId((cur) => (cur === deletedId ? "" : cur));
       await refreshMatters();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Delete failed");
@@ -409,7 +413,6 @@ function MattersPane({
       {matters.length === 0 ? (
         <div className="empty-state">
           <p className="empty-title">No matters</p>
-          <p className="muted">Create one to keep work for a case together.</p>
           {!searchOnly ? (
             <button className="btn primary" type="button" onClick={() => setCreating(true)}>
               New matter
@@ -417,78 +420,73 @@ function MattersPane({
           ) : null}
         </div>
       ) : rows.length === 0 ? (
-        <div className="empty-state">
-          <p className="empty-title">No matching matters</p>
-          <p className="muted">Try a different title or client name.</p>
-        </div>
+        <p className="muted">No matching matters</p>
       ) : (
-        <ul className="matter-list">
+        <ul className="matter-list" aria-label="Matter collections">
           {rows.map((m) => (
-            <li key={m.id} className="matter-row">
-              <button
-                className="matter-card matter-card-main"
-                type="button"
-                onClick={() => onOpen(m.id, m.title)}
-              >
-                <span className="matter-card-title">{m.title}</span>
-                <span className="matter-card-meta">
-                  {m.client_name?.trim() || "No client"}
-                  {m.status ? ` · ${m.status}` : ""}
-                </span>
-              </button>
-              <div className="matter-row-menu" data-matter-menu>
-                <button
-                  className="icon-btn matter-menu-btn"
-                  type="button"
-                  aria-label={`Actions for ${m.title}`}
-                  aria-expanded={menuId === m.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMenuId((cur) => (cur === m.id ? "" : m.id));
-                  }}
-                >
-                  <Icon.Dots />
-                </button>
-                {menuId === m.id ? (
-                  <div className="matter-menu" role="menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuId("");
-                        onOpen(m.id, m.title);
-                      }}
-                    >
-                      Open in Assistant
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuId("");
-                        onOpenHome(m.id, m.title);
-                      }}
-                    >
-                      Matter home
-                    </button>
-                    <button type="button" role="menuitem" onClick={() => startEdit(m)}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="danger-item"
-                      onClick={() => {
-                        setMenuId("");
-                        setConfirmDelete(m);
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            </li>
+            <MatterCollectionCard
+              key={m.id}
+              matter={m}
+              open={expandedId === m.id}
+              onToggle={() => {
+                setMenuId("");
+                setExpandedId((cur) => (cur === m.id ? "" : m.id));
+              }}
+              menu={
+                <div className="matter-row-menu" data-matter-menu>
+                  <button
+                    className="icon-btn matter-menu-btn"
+                    type="button"
+                    aria-label={`Actions for ${m.title}`}
+                    aria-expanded={menuId === m.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuId((cur) => (cur === m.id ? "" : m.id));
+                    }}
+                  >
+                    <Icon.Dots />
+                  </button>
+                  {menuId === m.id ? (
+                    <div className="matter-menu" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuId("");
+                          onOpen(m.id, m.title);
+                        }}
+                      >
+                        Open in Assistant
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuId("");
+                          onOpenHome(m.id, m.title);
+                        }}
+                      >
+                        Matter home
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => startEdit(m)}>
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="danger-item"
+                        onClick={() => {
+                          setMenuId("");
+                          setConfirmDelete(m);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              }
+            />
           ))}
         </ul>
       )}
