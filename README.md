@@ -55,7 +55,7 @@ Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `a
 | Surface | What it’s for |
 |---------|----------------|
 | **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team**. Compose and **Send** to run on the open matter (playbooks included) — no plan-interrupt gate. **Promote** to Libraries is one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
-| **Matters** | Search, create, edit, or delete cases. Open a row to work it in Legal Assistant, or open **Matter Home** (Overview · Docs · Assistant · Runs). |
+| **Matters** | Search, create, edit, or delete cases. New empty firms start with a case stub titled **Your First Matter**. Open a row to work it in Legal Assistant, or open **Matter Home** (Overview · Docs · Assistant · Runs). |
 | **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
 | **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant with **Send** (no second approve). |
 | **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid you can export. |
