@@ -18,7 +18,7 @@ router = APIRouter(tags=["assistant"])
 class AssistantIn(BaseModel):
     text: str
     conversation_id: str | None = None
-    require_approve_writes: bool = True
+    require_approve_writes: bool = False
 
 
 class ResumeIn(BaseModel):

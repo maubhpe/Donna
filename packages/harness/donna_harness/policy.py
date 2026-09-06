@@ -33,20 +33,32 @@ SKILL_FOR_TOOL = {
     "edit_output": "write_deliverable",
 }
 
+TOOL_ALIASES = {
+    "read_matter_files": "list_files",
+    "search_vault": "vault_search",
+    "cite_sources": "cite",
+    "write_deliverable": "write_output",
+}
+
 
 class ToolDenied(RuntimeError):
     pass
 
 
+def resolve_tool(name: str) -> str:
+    raw = (name or "").strip()
+    return TOOL_ALIASES.get(raw, raw)
+
+
 def assert_closed_tool(name: str, enabled_slugs: set[str]) -> str:
-    tool = (name or "").strip()
-    if tool in FORBIDDEN_TOOLS:
+    tool = resolve_tool(name)
+    if tool in FORBIDDEN_TOOLS or name in FORBIDDEN_TOOLS:
         raise ToolDenied(
-            f"{tool} is off: sandbox network is off; Graph, MCP, generic HTTP, "
+            f"{name} is off: sandbox network is off; Graph, MCP, generic HTTP, "
             "web_search, fetch_url, and bash_sandbox stay disabled"
         )
     if tool not in CLOSED_TOOLS:
-        raise ToolDenied(f"unknown tool {tool}: sandbox only exposes closed tools")
+        raise ToolDenied(f"unknown tool {name}: sandbox only exposes closed tools")
     slug = SKILL_FOR_TOOL.get(tool)
     if slug and slug not in enabled_slugs:
         raise ToolDenied(f"skill {slug} is disabled")
