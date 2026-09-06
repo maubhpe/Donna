@@ -251,7 +251,7 @@ export function ProvidersPane() {
     const edit = edits[id];
     if (!edit) return;
     const row = rows.find((p) => p.id === id);
-    const prevEmbed = embedModelsOf(row || { models: [] } as ProviderRow)[0] || "";
+    const prevEmbed = row ? embedModelsOf(row)[0] || "" : "";
     setError("");
     setNote("");
     setPending(true);
