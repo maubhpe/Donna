@@ -983,3 +983,74 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 }
 .libraries-item-head { display: flex; justify-content: space-between; gap: 0.75rem; align-items: baseline; }
 .libraries-item-meta { font-size: 0.8rem; margin: 0.35rem 0 0; }
+
+
+/* B7 — Skills System / User panes */
+.skills-pane { gap: 1.25rem; }
+.skills-section { display: flex; flex-direction: column; gap: 0.55rem; }
+.skills-section-head {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.skills-section-head .workflows-section-title { margin: 0; }
+.skills-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.skills-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--elevated);
+  overflow: hidden;
+}
+.skills-card.is-open { background: var(--surface); }
+.skills-card-toggle {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.skills-card-toggle:hover { background: var(--elevated); }
+.skills-card-title { font-weight: 600; }
+.skills-card-meta { font-size: 0.82rem; color: var(--muted); }
+.skills-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0 1rem 0.85rem;
+  border-top: 1px solid var(--border);
+}
+.skills-desc { margin: 0.55rem 0 0; font-size: 0.9rem; }
+.skills-contents {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 22rem;
+  overflow: auto;
+}
+.skills-actions { margin-top: 0.15rem; flex-wrap: wrap; }
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.92rem;
+}
+.ok { color: var(--ok, #2a7); margin: 0; }

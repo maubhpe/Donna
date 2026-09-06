@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+import re
+
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
@@ -9,10 +12,13 @@ from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, require_role, settings_dep
 from donna_api.models import AgentBinding, Skill
 from donna_api.skills_catalog import _parse_front_matter
+from donna_api.skills_defaults import default_body_markdown, load_disk_pack
 from donna_api.skills_exec import SkillDenied, assert_skill_runnable, refuse_restricted_enable, render_skill_md, RESTRICTED_SLUGS
 from donna_api.tools import ToolDenied, assert_tool_allowed
 
 router = APIRouter(tags=["skills"])
+
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,118}$")
 
 
 class SkillIn(BaseModel):
@@ -37,6 +43,8 @@ class SkillPatch(BaseModel):
 class ImportIn(BaseModel):
     markdown: str
     enabled: bool | None = None
+    slug: str | None = None
+    name: str | None = None
 
 
 class ExecuteIn(BaseModel):
@@ -45,7 +53,46 @@ class ExecuteIn(BaseModel):
     file_id: str | None = None
 
 
-def _out(s: Skill) -> dict:
+def _kind(s: Skill) -> str:
+    return "system" if bool(s.builtin) else "user"
+
+
+def _can_see(s: Skill, actor: Actor) -> bool:
+    if s.builtin:
+        return True
+    if s.owner_user_id is None:
+        # Legacy / shared user skill — visible to org lawyers locally.
+        return True
+    return s.owner_user_id == actor.id
+
+
+def _can_edit(s: Skill, actor: Actor) -> bool:
+    if s.builtin:
+        return actor.has("lawyer")
+    if s.owner_user_id is None:
+        return actor.has("lawyer")
+    return s.owner_user_id == actor.id and actor.has("lawyer")
+
+
+def _can_delete(s: Skill, actor: Actor) -> bool:
+    if s.builtin:
+        return False
+    if actor.has("app_admin"):
+        return True
+    if not actor.has("lawyer"):
+        return False
+    if s.owner_user_id is None:
+        return True
+    return s.owner_user_id == actor.id
+
+
+def _has_disk_default(s: Skill, config: dict) -> bool:
+    return load_disk_pack(s.slug, config) is not None
+
+
+def _out(s: Skill, config: dict | None = None) -> dict:
+    conf = config or {}
+    revertible = _has_disk_default(s, conf)
     return {
         "id": s.id,
         "slug": s.slug,
@@ -55,13 +102,39 @@ def _out(s: Skill) -> dict:
         "description": s.description,
         "body": s.body,
         "requires_egress": s.requires_egress,
+        "builtin": bool(s.builtin),
+        "kind": _kind(s),
+        "owner_user_id": s.owner_user_id,
+        "revertible": revertible,
+        "deletable": not bool(s.builtin),
     }
 
 
+def _normalize_slug(raw: str) -> str:
+    slug = (raw or "").strip().lower().replace(" ", "_")
+    if not slug or not _SLUG_RE.match(slug):
+        raise HTTPException(status_code=400, detail="invalid slug (use lowercase letters, digits, _-)")
+    return slug
+
+
+def _get_skill(db: Session, skill_id: str) -> Skill | None:
+    return db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
+
+
 @router.get("/skills")
-def list_skills(db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
-    rows = db.query(Skill).all()
-    return {"skills": [_out(s) for s in rows]}
+def list_skills(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    rows = [s for s in db.query(Skill).order_by(Skill.name).all() if _can_see(s, actor)]
+    system_skills = [_out(s, config) for s in rows if s.builtin]
+    user_skills = [_out(s, config) for s in rows if not s.builtin]
+    return {
+        "skills": [_out(s, config) for s in rows],
+        "system_skills": system_skills,
+        "user_skills": user_skills,
+    }
 
 
 @router.post("/skills")
@@ -69,10 +142,9 @@ def create_skill(
     body: SkillIn,
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    slug = body.slug.strip()
-    if not slug:
-        raise HTTPException(status_code=400, detail="slug required")
+    slug = _normalize_slug(body.slug)
     if db.query(Skill).filter(Skill.slug == slug).first():
         raise HTTPException(status_code=409, detail="slug already exists")
     if body.enabled:
@@ -80,32 +152,97 @@ def create_skill(
             refuse_restricted_enable(slug)
         except SkillDenied as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
+    enabled = body.enabled if slug not in RESTRICTED_SLUGS else False
+    closed = body.closed and slug not in RESTRICTED_SLUGS
+    requires = body.requires_egress or slug in RESTRICTED_SLUGS
+    if slug in RESTRICTED_SLUGS:
+        enabled = False
+        closed = False
+        requires = True
     s = Skill(
         slug=slug,
-        name=body.name,
+        name=(body.name or slug).strip() or slug,
         description=body.description,
         body=body.body,
-        enabled=body.enabled if slug not in RESTRICTED_SLUGS else False,
-        closed=body.closed and slug not in RESTRICTED_SLUGS,
-        requires_egress=body.requires_egress or slug in RESTRICTED_SLUGS,
+        enabled=enabled,
+        closed=closed,
+        requires_egress=requires,
+        builtin=False,
+        owner_user_id=actor.id,
     )
-    if slug in RESTRICTED_SLUGS:
-        s.enabled = False
-        s.closed = False
-        s.requires_egress = True
     db.add(s)
     audit(db, actor.id, actor.org_id, "skill.create", "skill")
     db.commit()
     db.refresh(s)
-    return {"skill": _out(s)}
+    return {"skill": _out(s, config)}
+
+
+@router.post("/skills/import")
+def import_skill(
+    body: ImportIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    meta = _parse_front_matter(body.markdown)
+    slug = _normalize_slug(str(body.slug or meta.get("id") or "").strip())
+    name = str(body.name or meta.get("name") or slug).strip() or slug
+    enabled = body.enabled if body.enabled is not None else bool(meta.get("enabled_default", False))
+    requires = bool(meta.get("requires_egress"))
+    if slug in RESTRICTED_SLUGS:
+        enabled = False
+        requires = True
+    existing = db.query(Skill).filter(Skill.slug == slug).first()
+    if existing is not None:
+        if existing.builtin:
+            raise HTTPException(status_code=409, detail="cannot overwrite a system skill; use Modify instead")
+        if existing.owner_user_id and existing.owner_user_id != actor.id and not actor.has("app_admin"):
+            raise HTTPException(status_code=409, detail="slug already exists")
+        existing.name = name
+        existing.description = (meta.get("body") or "")[:400]
+        existing.body = body.markdown
+        existing.enabled = enabled
+        existing.closed = slug not in RESTRICTED_SLUGS
+        existing.requires_egress = requires
+        existing.builtin = False
+        if existing.owner_user_id is None:
+            existing.owner_user_id = actor.id
+        tools = meta.get("tools") or []
+        existing.tools_json = json.dumps(tools)
+        audit(db, actor.id, actor.org_id, "skill.import", "skill", existing.id)
+        db.commit()
+        db.refresh(existing)
+        return {"skill": _out(existing, config)}
+    s = Skill(
+        slug=slug,
+        name=name,
+        description=(meta.get("body") or "")[:400],
+        body=body.markdown,
+        enabled=enabled,
+        closed=slug not in RESTRICTED_SLUGS,
+        requires_egress=requires,
+        tools_json=json.dumps(meta.get("tools") or []),
+        builtin=False,
+        owner_user_id=actor.id,
+    )
+    db.add(s)
+    audit(db, actor.id, actor.org_id, "skill.import", "skill")
+    db.commit()
+    db.refresh(s)
+    return {"skill": _out(s, config)}
 
 
 @router.get("/skills/{skill_id}")
-def get_skill(skill_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
-    s = db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
-    if s is None:
+def get_skill(
+    skill_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
-    return {"skill": _out(s)}
+    return {"skill": _out(s, config)}
 
 
 @router.patch("/skills/{skill_id}")
@@ -114,19 +251,22 @@ def patch_skill(
     body: SkillPatch,
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    s = db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
-    if s is None:
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
+    if not _can_edit(s, actor):
+        raise HTTPException(status_code=403, detail="not allowed to modify this skill")
     if body.name is not None:
         s.name = body.name
     if body.description is not None:
         s.description = body.description
     if body.body is not None:
         s.body = body.body
-    if body.closed is not None:
+    if body.closed is not None and not s.builtin:
         s.closed = body.closed
-    if body.requires_egress is not None:
+    if body.requires_egress is not None and not s.builtin:
         s.requires_egress = body.requires_egress
     if body.enabled is not None:
         if body.enabled:
@@ -135,8 +275,10 @@ def patch_skill(
             except SkillDenied as exc:
                 raise HTTPException(status_code=403, detail=str(exc)) from exc
         s.enabled = body.enabled
+    audit(db, actor.id, actor.org_id, "skill.patch", "skill", s.id)
     db.commit()
-    return {"skill": _out(s)}
+    db.refresh(s)
+    return {"skill": _out(s, config)}
 
 
 @router.post("/skills/{skill_id}/enable")
@@ -144,9 +286,10 @@ def enable_skill(
     skill_id: str,
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    s = db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
-    if s is None:
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
     try:
         refuse_restricted_enable(s.slug)
@@ -155,7 +298,7 @@ def enable_skill(
     s.enabled = True
     audit(db, actor.id, actor.org_id, "skill.enable", "skill", s.id)
     db.commit()
-    return {"skill": _out(s)}
+    return {"skill": _out(s, config)}
 
 
 @router.post("/skills/{skill_id}/disable")
@@ -163,69 +306,83 @@ def disable_skill(
     skill_id: str,
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    s = db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
-    if s is None:
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
     s.enabled = False
     audit(db, actor.id, actor.org_id, "skill.disable", "skill", s.id)
     db.commit()
-    return {"skill": _out(s)}
+    return {"skill": _out(s, config)}
 
 
 @router.delete("/skills/{skill_id}")
 def delete_skill(
     skill_id: str,
     db: Session = Depends(get_db),
-    actor: Actor = Depends(require_role("app_admin")),
+    actor: Actor = Depends(require_role("lawyer")),
 ) -> dict:
-    s = db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
-    if s is None:
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
+    if s.builtin:
+        raise HTTPException(status_code=403, detail="system skills cannot be deleted")
+    if not _can_delete(s, actor):
+        raise HTTPException(status_code=403, detail="not allowed to delete this skill")
     db.query(AgentBinding).filter(AgentBinding.skill_id == s.id).delete()
     db.delete(s)
+    audit(db, actor.id, actor.org_id, "skill.delete", "skill", skill_id)
     db.commit()
     return {"ok": True}
 
 
 @router.get("/skills/{skill_id}/export")
-def export_skill(skill_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
-    s = db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
-    if s is None:
+def export_skill(
+    skill_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
     return {"markdown": render_skill_md(s), "slug": s.slug}
 
 
-@router.post("/skills/import")
-def import_skill(
-    body: ImportIn,
+
+@router.post("/skills/{skill_id}/revert")
+def revert_skill(
+    skill_id: str,
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    meta = _parse_front_matter(body.markdown)
-    slug = str(meta.get("id") or "").strip()
-    if not slug:
-        raise HTTPException(status_code=400, detail="SKILL.md missing id")
-    name = str(meta.get("name") or slug)
-    enabled = body.enabled if body.enabled is not None else bool(meta.get("enabled_default", False))
-    requires = bool(meta.get("requires_egress"))
-    if slug in RESTRICTED_SLUGS:
-        enabled = False
-        requires = True
-    existing = db.query(Skill).filter(Skill.slug == slug).first()
-    if existing is None:
-        existing = Skill(slug=slug)
-        db.add(existing)
-    existing.name = name
-    existing.description = (meta.get("body") or "")[:400]
-    existing.body = body.markdown
-    existing.enabled = enabled
-    existing.closed = slug not in RESTRICTED_SLUGS
-    existing.requires_egress = requires
-    audit(db, actor.id, actor.org_id, "skill.import", "skill")
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
+        raise HTTPException(status_code=404, detail="skill not found")
+    if not _can_edit(s, actor):
+        raise HTTPException(status_code=403, detail="not allowed to revert this skill")
+    pack = load_disk_pack(s.slug, config)
+    if pack is None:
+        raise HTTPException(status_code=400, detail="no default SKILL.md on disk for this skill")
+    s.name = str(pack.get("name") or s.name)
+    s.description = str(pack.get("description") or "")[:400]
+    s.body = default_body_markdown(pack)
+    s.requires_egress = bool(pack.get("requires_egress"))
+    s.tools_json = json.dumps(pack.get("tools") or [])
+    if s.builtin:
+        # Keep closed defaults for known closed tools; restricted stay off.
+        if s.slug in RESTRICTED_SLUGS:
+            s.enabled = False
+            s.closed = False
+            s.requires_egress = True
+        elif pack.get("enabled_default") is not None:
+            s.enabled = bool(pack.get("enabled_default"))
+            s.closed = bool(pack.get("closed", s.closed))
+    audit(db, actor.id, actor.org_id, "skill.revert", "skill", s.id)
     db.commit()
-    db.refresh(existing)
-    return {"skill": _out(existing)}
+    db.refresh(s)
+    return {"skill": _out(s, config)}
 
 
 @router.post("/skills/{skill_id}/execute")
@@ -236,8 +393,8 @@ def execute_skill(
     actor: Actor = Depends(get_actor),
     config: dict = Depends(settings_dep),
 ) -> dict:
-    s = db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
-    if s is None:
+    s = _get_skill(db, skill_id)
+    if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
     try:
         assert_skill_runnable(s, actor, config)
