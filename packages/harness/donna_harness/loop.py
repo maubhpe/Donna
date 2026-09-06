@@ -5,9 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
+from donna_harness.policy import (
+    CLOSED_TOOLS,
+    FORBIDDEN_TOOLS,
+    TOOL_ALIASES,
+    ToolDenied,
+    assert_closed_tool,
+    canonical_tool,
+)
 
-WRITE_TOOLS = frozenset({"write_output", "edit_output"})
+WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable"})
 MAX_STEPS = 8
 
 InvokeTool = Callable[..., Any]
@@ -58,14 +65,38 @@ class LoopState:
         )
 
 
+_TOOL_HELP = {
+    "vault_search": "Search this matter vault and return cited passages.",
+    "search_vault": "Search this matter vault (alias of vault_search).",
+    "read_file": "Read one vault file by file_id.",
+    "list_files": "List files in this matter vault.",
+    "read_matter_files": "List and describe files in this matter vault.",
+    "grep_files": "Search file text for a pattern.",
+    "cite": "Attach a vault quote locator to the answer.",
+    "cite_sources": "Attach vault quote locators (alias of cite).",
+    "write_output": "Write a deliverable into the matter output folder.",
+    "write_deliverable": "Draft a deliverable into the local output folder.",
+    "edit_output": "Replace an existing deliverable by output_id.",
+}
+
+
 def closed_tool_schemas() -> list[dict]:
     """OpenAI-style tool schemas. Forbidden tools are never listed."""
     props = {
         "vault_search": {"query": {"type": "string"}, "k": {"type": "integer"}},
+        "search_vault": {"query": {"type": "string"}, "k": {"type": "integer"}},
         "read_file": {"file_id": {"type": "string"}},
         "list_files": {},
+        "read_matter_files": {},
         "grep_files": {"pattern": {"type": "string"}, "k": {"type": "integer"}},
         "cite": {
+            "filename": {"type": "string"},
+            "locator": {"type": "string"},
+            "quote": {"type": "string"},
+            "file_id": {"type": "string"},
+            "chunk_id": {"type": "string"},
+        },
+        "cite_sources": {
             "filename": {"type": "string"},
             "locator": {"type": "string"},
             "quote": {"type": "string"},
@@ -77,25 +108,34 @@ def closed_tool_schemas() -> list[dict]:
             "content": {"type": "string"},
             "mime": {"type": "string"},
         },
+        "write_deliverable": {
+            "filename": {"type": "string"},
+            "content": {"type": "string"},
+            "mime": {"type": "string"},
+        },
         "edit_output": {"output_id": {"type": "string"}, "content": {"type": "string"}},
     }
     required = {
         "vault_search": ["query"],
+        "search_vault": ["query"],
         "read_file": ["file_id"],
         "grep_files": ["pattern"],
         "cite": ["quote"],
+        "cite_sources": ["quote"],
         "write_output": ["content"],
+        "write_deliverable": ["content"],
         "edit_output": ["output_id", "content"],
     }
+    names = sorted(set(CLOSED_TOOLS) | set(TOOL_ALIASES))
     out = []
-    for name in sorted(CLOSED_TOOLS):
+    for name in names:
         fields = props.get(name) or {}
         out.append(
             {
                 "type": "function",
                 "function": {
                     "name": name,
-                    "description": f"Closed sandbox tool {name}. Network is off.",
+                    "description": _TOOL_HELP.get(name, f"Closed sandbox tool {name}. Network is off."),
                     "parameters": {
                         "type": "object",
                         "properties": fields,
@@ -144,11 +184,11 @@ def run_tool_loop(
     invoke_tool: InvokeTool,
     state: LoopState | None = None,
     enabled_slugs: set[str] | None = None,
-    require_approve_writes: bool = True,
+    require_approve_writes: bool = False,
     approve_pending: bool = False,
     max_steps: int = MAX_STEPS,
 ) -> LoopState:
-    """ReAct loop over closed tools. write_output/edit_output interrupt until approved."""
+    """ReAct loop over closed tools. Writes run immediately unless approve is required."""
     box = state or LoopState()
     slugs = enabled_slugs or set()
     schemas = closed_tool_schemas()
@@ -157,7 +197,8 @@ def run_tool_loop(
         for call in list(box.pending_writes):
             result = _exec_tool(invoke_tool, call, slugs, box)
             box.events.append({"type": "tool", "name": call["name"], "status": "approved"})
-            if call["name"] in WRITE_TOOLS and isinstance(result, dict):
+            canon = canonical_tool(call["name"])
+            if canon in {"write_output", "edit_output"} and isinstance(result, dict):
                 box.artifacts.append(result)
         box.pending_writes = []
         box.status = "running"
@@ -181,24 +222,19 @@ def run_tool_loop(
         for call in calls:
             name = call.get("name") or ""
             try:
-                assert_tool_name(name, slugs)
+                canon = assert_tool_name(name, slugs)
             except ToolDenied as exc:
                 box.events.append({"type": "tool_denied", "name": name, "error": str(exc)})
-                box.messages.append(
-                    {
-                        "role": "tool",
-                        "name": name,
-                        "content": str(exc),
-                    }
-                )
+                box.messages.append({"role": "tool", "name": name, "content": str(exc)})
                 continue
-            if require_approve_writes and name in WRITE_TOOLS:
+            call = {**call, "name": canon}
+            if require_approve_writes and canon in {"write_output", "edit_output"}:
                 held.append(call)
-                box.events.append({"type": "interrupt", "name": name, "status": "awaiting_approval"})
+                box.events.append({"type": "interrupt", "name": canon, "status": "awaiting_approval"})
                 continue
             result = _exec_tool(invoke_tool, call, slugs, box)
-            box.events.append({"type": "tool", "name": name, "status": "ok"})
-            if name in WRITE_TOOLS and isinstance(result, dict):
+            box.events.append({"type": "tool", "name": canon, "status": "ok"})
+            if canon in {"write_output", "edit_output"} and isinstance(result, dict):
                 box.artifacts.append(result)
         if held:
             box.pending_writes = held
@@ -209,7 +245,7 @@ def run_tool_loop(
 
 
 def _exec_tool(invoke_tool: InvokeTool, call: dict, slugs: set[str], box: LoopState) -> dict:
-    name = call["name"]
+    name = canonical_tool(call["name"])
     args = call.get("arguments") or {}
     raw = invoke_tool(name, **args)
     data = _tool_payload(raw)
