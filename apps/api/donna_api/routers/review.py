@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +30,19 @@ class ReviewIn(BaseModel):
     columns: list[dict] = Field(default_factory=list, alias="schema")
 
 
+class ReviewPatch(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    name: str | None = None
+    columns: list[dict] | None = Field(default=None, alias="schema")
+
+
+class RunIn(BaseModel):
+    """file_ids omitted/null = all matter files; explicit list = those files only."""
+
+    file_ids: list[str] | None = None
+    all_files: bool = False
+
+
 @router.get("/matters/{matter_id}/review-tables")
 def list_tables(matter_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
     _get_matter(db, actor, matter_id)
@@ -49,8 +64,6 @@ def create_table(
         schema = parse_schema(body.columns)
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    import json
-
     t = ReviewTable(matter_id=matter.id, name=body.name, schema_json=json.dumps(schema))
     db.add(t)
     audit(db, actor.id, actor.org_id, "review.create", "review_table")
@@ -69,9 +82,39 @@ def get_table(table_id: str, db: Session = Depends(get_db), actor: Actor = Depen
     return {"table": table_out(t, rows)}
 
 
+@router.patch("/review-tables/{table_id}")
+def patch_table(
+    table_id: str,
+    body: ReviewPatch,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    t = db.get(ReviewTable, table_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="review table not found")
+    matter = _get_matter(db, actor, t.matter_id)
+    if not _can_edit(db, actor, matter):
+        raise HTTPException(status_code=403, detail="cannot edit review tables")
+    if body.name is not None:
+        name = body.name.strip() or "Review"
+        t.name = name
+    if body.columns is not None:
+        try:
+            schema = parse_schema(body.columns)
+        except ReviewSchemaError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        t.schema_json = json.dumps(schema)
+    audit(db, actor.id, actor.org_id, "review.patch", "review_table", t.id)
+    db.commit()
+    db.refresh(t)
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == t.id).order_by(ReviewRow.row_index).all()
+    return {"table": table_out(t, rows)}
+
+
 @router.post("/review-tables/{table_id}/run")
 def run_table(
     table_id: str,
+    body: RunIn | None = None,
     db: Session = Depends(get_db),
     actor: Actor = Depends(get_actor),
     config: dict = Depends(settings_dep),
@@ -82,8 +125,16 @@ def run_table(
     _get_matter(db, actor, t.matter_id)
     if not actor.has("reviewer"):
         raise HTTPException(status_code=403, detail="reviewers and above can run tables")
+    payload = body or RunIn()
+    file_ids: list[str] | None
+    if payload.all_files or payload.file_ids is None:
+        file_ids = None
+    else:
+        file_ids = list(payload.file_ids)
+        if not file_ids:
+            raise HTTPException(status_code=400, detail="select at least one file or All Files")
     try:
-        rows = run_review_table(db, t, config=config)
+        rows = run_review_table(db, t, config=config, file_ids=file_ids)
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     audit(db, actor.id, actor.org_id, "review.run", "review_table", t.id)
