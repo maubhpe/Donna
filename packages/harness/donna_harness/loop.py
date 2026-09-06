@@ -11,7 +11,7 @@ from donna_harness.policy import (
     TOOL_ALIASES,
     ToolDenied,
     assert_closed_tool,
-    canonical_tool,
+    resolve_tool as canonical_tool,
 )
 
 WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable"})
