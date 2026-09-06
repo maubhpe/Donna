@@ -95,6 +95,9 @@ function isRunning(status: string): boolean {
   return status === "running" || status === "approved" || status === "queued";
 }
 
+function isTerminalPlan(status: string): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled" || status === "rejected";
+}
 
 function pinLabel(c: CitationPin): string {
   const name = (c.filename || "vault").trim();
@@ -102,6 +105,30 @@ function pinLabel(c: CitationPin): string {
   const span =
     c.start != null && c.end != null ? ` [${c.start}:${c.end}]` : c.ordinal != null ? ` · chunk ${c.ordinal}` : "";
   return `${name}${loc ? ` ${loc}` : ""}${span}`.trim();
+}
+
+function normCite(s: string): string {
+  return s.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Keep cite chips that clearly relate to the assistant text; drop uncorrelated noise. */
+function correlatedCitations(content: string, citations: CitationPin[] | undefined): CitationPin[] {
+  if (!citations?.length) return [];
+  const body = normCite(content);
+  const usable = citations.filter((c) => c && (c.file_id || c.snippet || c.quote));
+  if (!body) return [];
+  const correlated = usable.filter((c) => {
+    const quote = normCite(c.snippet || c.quote || "");
+    if (quote.length >= 12) {
+      const head = quote.slice(0, Math.min(72, quote.length));
+      if (body.includes(head)) return true;
+      if (quote.length > 40 && body.includes(quote.slice(8, 48))) return true;
+    }
+    const name = (c.filename || "").trim().toLowerCase();
+    if (name.length >= 3 && body.includes(name)) return true;
+    return false;
+  });
+  return correlated.slice(0, 6);
 }
 
 async function openCitationPin(pin: CitationPin, setPreview: (v: { label: string; text: string } | null) => void) {
@@ -141,6 +168,7 @@ const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
 const WORKFORCE_KEY = "donna.workforceMode";
 const LIBRARY_KEY = "donna.libraryRetrievalOn";
+export const ASSISTANT_DEBUG_KEY = "donna.assistantDebug";
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
@@ -212,6 +240,8 @@ export function LegalAssistant({
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
   const [workforceMode, setWorkforceMode] = useState(false);
   const [libraryOn, setLibraryOn] = useState(false);
+  const [debugOn, setDebugOn] = useState(false);
+  const [expandedCite, setExpandedCite] = useState<string | null>(null);
   const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteTitle, setPromoteTitle] = useState("");
@@ -234,11 +264,13 @@ export function LegalAssistant({
       // Fail-closed: only explicit "1" enables Team / Library (opt-in).
       setWorkforceMode(localStorage.getItem(WORKFORCE_KEY) === "1");
       setLibraryOn(localStorage.getItem(LIBRARY_KEY) === "1");
+      setDebugOn(localStorage.getItem(ASSISTANT_DEBUG_KEY) === "1");
     } catch {
       setShowVaultHint(true);
       setShowFirstPlaybook(true);
       setWorkforceMode(false);
       setLibraryOn(false);
+      setDebugOn(false);
     }
   }, []);
 
@@ -273,6 +305,7 @@ export function LegalAssistant({
     setRunWorkforce(false);
     setUploadNote("");
     setPinPreview(null);
+    setExpandedCite(null);
     setPromoteOpen(false);
     setPromotePreview("");
     setWorkflowId("");
@@ -317,6 +350,7 @@ export function LegalAssistant({
       setRunWorkforce(false);
       setUploadNote("");
       setPinPreview(null);
+      setExpandedCite(null);
       setWorkflowId("");
       setPlaybookKey("");
       setPromoteOpen(false);
@@ -648,6 +682,17 @@ export function LegalAssistant({
     });
   }
 
+  function toggleDebug() {
+    setDebugOn((on) => {
+      const next = !on;
+      try {
+        localStorage.setItem(ASSISTANT_DEBUG_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
 
   function markFirstPlaybookDone() {
     setShowFirstPlaybook(false);
@@ -882,6 +927,15 @@ export function LegalAssistant({
         >
           {workforceMode ? "Team" : "Single"}
         </button>
+        <button
+          className={debugOn ? "chat-chip chat-chip-on" : "chat-chip"}
+          type="button"
+          aria-pressed={debugOn}
+          title={debugOn ? "Debug on — show Run / tool timeline" : "Debug off — Q&A only"}
+          onClick={() => toggleDebug()}
+        >
+          Debug: {debugOn ? "On" : "Off"}
+        </button>
         <button className="btn" type="button" disabled={!ready} onClick={newChat}>
           New chat
         </button>
@@ -913,31 +967,54 @@ export function LegalAssistant({
             ) : null}
           </div>
         ) : null}
-        {messages.map((m) => (
+        {messages.map((m) => {
+          const cites = m.role === "user" ? [] : correlatedCitations(m.content, m.citations);
+          return (
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
             <p>{m.content}</p>
-            {m.role !== "user" && m.citations && m.citations.some((c) => c.file_id || c.snippet || c.quote) ? (
+            {cites.length ? (
               <div className="chat-cites" aria-label="Citations">
-                {m.citations
-                  .filter((c) => c.file_id || c.snippet || c.quote)
-                  .map((c, i) => (
-                    <button
-                      key={`${m.id}-cite-${c.chunk_id || c.file_id || i}`}
-                      type="button"
-                      className="chat-cite-pin"
-                      title={c.snippet || c.quote || pinLabel(c)}
-                      onClick={() => void openCitationPin(c, setPinPreview)}
-                    >
-                      <span className="chat-cite-label">{pinLabel(c)}</span>
-                      {c.snippet || c.quote ? (
-                        <span className="chat-cite-snippet muted">{(c.snippet || c.quote || "").slice(0, 160)}</span>
+                {cites.map((c, i) => {
+                  const citeKey = `${m.id}-cite-${c.chunk_id || c.file_id || i}`;
+                  const open = expandedCite === citeKey;
+                  return (
+                    <div key={citeKey} className="chat-cite-pin">
+                      <button
+                        type="button"
+                        className="chat-cite-toggle"
+                        aria-expanded={open}
+                        title={c.snippet || c.quote || pinLabel(c)}
+                        onClick={() => setExpandedCite(open ? null : citeKey)}
+                      >
+                        <span className="chat-cite-label">
+                          [{i + 1}] {pinLabel(c)}
+                        </span>
+                        <span className="muted chat-cite-hint">{open ? "Hide" : "Show quote"}</span>
+                      </button>
+                      {open ? (
+                        <div className="chat-cite-body">
+                          {c.snippet || c.quote ? (
+                            <span className="chat-cite-snippet muted">{(c.snippet || c.quote || "").slice(0, 240)}</span>
+                          ) : (
+                            <span className="chat-cite-snippet muted">No quote on this pin.</span>
+                          )}
+                          <button
+                            type="button"
+                            className="text-btn"
+                            onClick={() => void openCitationPin(c, setPinPreview)}
+                          >
+                            Open source span
+                          </button>
+                        </div>
                       ) : null}
-                    </button>
-                  ))}
+                    </div>
+                  );
+                })}
               </div>
             ) : null}
           </div>
-        ))}
+          );
+        })}
         {pinPreview ? (
           <div className="chat-pin-preview" role="region" aria-label="Citation preview">
             <div className="chat-pin-preview-head">
@@ -949,13 +1026,14 @@ export function LegalAssistant({
             <pre className="chat-pin-preview-body">{pinPreview.text}</pre>
           </div>
         ) : null}
-        {planSteps.length ? (
+        {planSteps.length && (isRunning(planStatus) || debugOn) ? (
           <div className="chat-plan" aria-live="polite">
             <div className="chat-plan-head">
               <strong>{runWorkforce ? "Team run" : "Run"}</strong>
               <span className="muted chat-plan-status">
                 {runWorkforce ? "team · " : ""}
                 {planStatus || "planned"}
+                {debugOn && isTerminalPlan(planStatus) ? " · debug" : ""}
               </span>
             </div>
             {isRunning(planStatus) ? (
