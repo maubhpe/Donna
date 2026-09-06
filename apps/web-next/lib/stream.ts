@@ -40,11 +40,13 @@ export async function streamChat(
   const headers = new Headers();
   headers.set("Content-Type", "application/json");
   headers.set("X-CSRF-Token", csrfToken());
+  // Send is the approval. Ignore caller run:false leftover from the old plan gate.
+  const payload = { ...body, run: true };
   const res = await fetch(`/v1/matters/${matterId}/chat`, {
     method: "POST",
     credentials: "include",
     headers,
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const text = await res.text();
