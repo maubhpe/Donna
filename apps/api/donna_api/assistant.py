@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from donna_api.citations import pin_from_hit
 from donna_api.llm import complete_chat_tools, provider_pair
+from donna_api.memory_items import memory_system_suffix
 from donna_api.models import Agent, AgentRun, File, Matter
 from donna_api.sandbox import Sandbox, enabled_slugs
 from donna_harness.graphs import run_assistant_graph
@@ -28,7 +29,13 @@ def _loads(raw: str) -> dict:
         return {}
 
 
-def matter_context_pack(db: Session, matter: Matter) -> str:
+def matter_context_pack(
+    db: Session,
+    matter: Matter,
+    *,
+    actor_id: str = "",
+    org_id: str = "",
+) -> str:
     files = (
         db.query(File)
         .filter(File.matter_id == matter.id, File.deleted_at.is_(None))
@@ -46,7 +53,13 @@ def matter_context_pack(db: Session, matter: Matter) -> str:
     if jurisdiction:
         lines.append(f"Jurisdiction: {jurisdiction}")
     lines.append(f"Files: {names}")
-    lines.append("Standing instructions: (none until phase 6)")
+    suffix = memory_system_suffix(
+        db,
+        org_id=org_id or getattr(matter, "org_id", "") or "",
+        actor_id=actor_id or "",
+        matter_id=matter.id,
+    )
+    lines.append(suffix or "Standing instructions: (none)")
     return "\n".join(lines)
 
 
@@ -146,10 +159,10 @@ def run_assistant_turn(
     query: str,
     conversation_id: str | None = None,
     agent_id: str | None = None,
-    require_approve_writes: bool = True,
+    require_approve_writes: bool = False,
     run: AgentRun | None = None,
 ) -> dict:
-    """Matter-scoped Counsel ReAct turn. Production planner."""
+    """Matter-scoped Counsel ReAct turn. Production planner. Send runs."""
     agent = _counsel_agent(db, org_id)
     if agent_id is None and agent is not None:
         agent_id = agent.id
@@ -178,7 +191,7 @@ def run_assistant_turn(
         invoke_llm=_invoke_llm_factory(db, config, agent),
         invoke_tool=_invoke_tool_factory(box),
         query=query,
-        context=matter_context_pack(db, matter),
+        context=matter_context_pack(db, matter, actor_id=actor_id, org_id=org_id),
         state=state,
         enabled_slugs=slugs,
         require_approve_writes=require_approve_writes,
@@ -197,7 +210,7 @@ def resume_assistant_turn(
     actor_id: str,
     approve_pending: bool = True,
 ) -> dict:
-    """Resume after process restart or lawyer approve of pending writes."""
+    """Resume after process restart. Writes on the open matter do not wait for a second click."""
     if run.kind != KIND_ASSISTANT:
         raise ValueError("not an assistant run")
     payload = _loads(run.payload_json)
@@ -212,10 +225,15 @@ def resume_assistant_turn(
         invoke_llm=_invoke_llm_factory(db, config, agent),
         invoke_tool=_invoke_tool_factory(box),
         query=str(payload.get("query") or ""),
-        context=matter_context_pack(db, matter),
+        context=matter_context_pack(
+            db,
+            matter,
+            actor_id=actor_id or str(payload.get("actor_id") or ""),
+            org_id=org_id,
+        ),
         state=state,
         enabled_slugs=enabled_slugs(db),
-        require_approve_writes=True,
+        require_approve_writes=False,
         approve_pending=approve_pending,
         thread_id=state.thread_id or run.id,
     )
