@@ -92,7 +92,7 @@ function stepLabel(s: PlanStep): string {
 }
 
 function isPlanGate(status: string): boolean {
-  return status === "planned" || status === "awaiting_approval" || status === "awaiting_human";
+  return false;
 }
 
 function isRunning(status: string): boolean {
@@ -440,7 +440,7 @@ export function LegalAssistant({
         {
           text,
           conversation_id: convoId || null,
-          run: false,
+          run: true,
           ...extra,
         },
         (ev: ChatEvent) => {

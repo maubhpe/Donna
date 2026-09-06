@@ -62,7 +62,7 @@ class ChatIn(BaseModel):
     assign: list[str] = []
     action: str = ""
     run_id: str | None = None
-    run: bool = False
+    run: bool = True
     step_ids: list[str] = []
     steps: list[PlanStepIn] = []
 
@@ -72,12 +72,12 @@ class PlanIn(BaseModel):
     conversation_id: str | None = None
     assign: list[str] = []
     steps: list[PlanStepIn] = []
-    run: bool = False
+    run: bool = True
 
 
 class ApproveIn(BaseModel):
     step_ids: list[str] = []
-    run: bool = False
+    run: bool = True
 
 
 class RejectIn(BaseModel):
