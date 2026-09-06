@@ -1,9 +1,12 @@
-"""Libraries + governed promote-to-library API (cw-5).
+"""Libraries CRUD + governed promote-to-library API (cw-5 / B6).
 
-Human-gated only. Local-only; no vault upload; no cloud DMS; no firm RAG auto-index.
+Libraries shelves are local org knowledge (not matter vault). Promote stays human-gated.
+Local-only; no vault upload; no cloud DMS; no firm RAG auto-index.
 """
 
 from __future__ import annotations
+
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -12,6 +15,7 @@ from sqlalchemy.orm import Session
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor
+from donna_api.models import LibraryCollection, LibraryItem
 from donna_api.promote import (
     PromoteError,
     approve_promote,
@@ -26,6 +30,7 @@ from donna_api.promote import (
     proposal_out,
     propose_promote,
     reject_promote,
+    scrub_text,
 )
 from donna_api.routers.matters import _can_edit, _get_matter
 
@@ -92,6 +97,233 @@ def list_items(
         # Honest: items are shelf entries only — rag_indexed stays false (no firm RAG bleed).
         "firm_rag": "opt-in-later",
     }
+
+
+class CollectionIn(BaseModel):
+    name: str
+    description: str = ""
+    key: str | None = None
+
+
+class CollectionPatch(BaseModel):
+    name: str | None = None
+    description: str | None = None
+
+
+class ItemIn(BaseModel):
+    title: str
+    body: str = ""
+
+
+def _require_lawyer(actor: Actor) -> None:
+    if not actor.has("lawyer"):
+        raise HTTPException(status_code=403, detail="lawyers and above can manage libraries")
+
+
+def _slug_key(name: str) -> str:
+    key = re.sub(r"[^a-z0-9]+", "-", (name or "").strip().lower()).strip("-")
+    return (key or "library")[:64]
+
+
+def _unique_key(db: Session, org_id: str, base: str) -> str:
+    key = (base or "library")[:64]
+    n = 2
+    while (
+        db.query(LibraryCollection)
+        .filter(LibraryCollection.org_id == org_id, LibraryCollection.key == key)
+        .first()
+        is not None
+    ):
+        suffix = f"-{n}"
+        key = f"{base[: max(1, 64 - len(suffix))]}{suffix}"
+        n += 1
+    return key
+
+
+def _get_org_collection(db: Session, actor: Actor, key: str) -> LibraryCollection:
+    ensure_default_collections(db, actor.org_id)
+    row = (
+        db.query(LibraryCollection)
+        .filter(LibraryCollection.org_id == actor.org_id, LibraryCollection.key == key)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="library not found")
+    return row
+
+
+@router.post("/libraries/collections")
+def create_collection(
+    body: CollectionIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    """Create an org library shelf (local-only; not a matter vault)."""
+    _require_lawyer(actor)
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name required")
+    ensure_default_collections(db, actor.org_id)
+    base = _slug_key(body.key or name)
+    key = _unique_key(db, actor.org_id, base)
+    row = LibraryCollection(
+        org_id=actor.org_id,
+        key=key,
+        name=name[:200],
+        description=(body.description or "").strip(),
+    )
+    db.add(row)
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "library.collection.create",
+        "library_collection",
+        row.id,
+        detail=f"key={key}",
+    )
+    db.commit()
+    db.refresh(row)
+    return {"collection": collection_out(row)}
+
+
+@router.patch("/libraries/collections/{key}")
+def patch_collection(
+    key: str,
+    body: CollectionPatch,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    _require_lawyer(actor)
+    row = _get_org_collection(db, actor, key)
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="name required")
+        row.name = name[:200]
+    if body.description is not None:
+        row.description = body.description.strip()
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "library.collection.patch",
+        "library_collection",
+        row.id,
+        detail=f"key={key}",
+    )
+    db.commit()
+    db.refresh(row)
+    return {"collection": collection_out(row)}
+
+
+@router.delete("/libraries/collections/{key}")
+def delete_collection(
+    key: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    _require_lawyer(actor)
+    row = _get_org_collection(db, actor, key)
+    items = (
+        db.query(LibraryItem)
+        .filter(LibraryItem.org_id == actor.org_id, LibraryItem.collection_id == row.id)
+        .all()
+    )
+    for it in items:
+        db.delete(it)
+    db.delete(row)
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "library.collection.delete",
+        "library_collection",
+        row.id,
+        detail=f"key={key};items={len(items)}",
+    )
+    db.commit()
+    return {"ok": True, "deleted_key": key, "deleted_items": len(items)}
+
+
+@router.post("/libraries/collections/{key}/items")
+def create_item(
+    key: str,
+    body: ItemIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    """Publish a text shelf entry directly into a library (local; rag_indexed=false)."""
+    _require_lawyer(actor)
+    coll = _get_org_collection(db, actor, key)
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="title required")
+    cleaned = scrub_text(body.body or "", max_len=20000)
+    item = LibraryItem(
+        org_id=actor.org_id,
+        collection_id=coll.id,
+        title=title[:300],
+        summary=cleaned[:800],
+        body_text=cleaned,
+        source_kind="knowledge",
+        created_by=actor.id,
+        approved_by=actor.id,
+        rag_indexed=False,
+    )
+    db.add(item)
+    db.flush()
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "library.item.create",
+        "library_item",
+        item.id,
+        detail=f"collection={key}",
+    )
+    db.commit()
+    db.refresh(item)
+    return {"item": item_out(item, coll)}
+
+
+@router.get("/libraries/items/{item_id}")
+def get_item(
+    item_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    item = db.get(LibraryItem, item_id)
+    if item is None or item.org_id != actor.org_id:
+        raise HTTPException(status_code=404, detail="item not found")
+    coll = db.get(LibraryCollection, item.collection_id)
+    out = item_out(item, coll)
+    out["body_text"] = item.body_text or ""
+    return {"item": out}
+
+
+@router.delete("/libraries/items/{item_id}")
+def delete_item(
+    item_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    _require_lawyer(actor)
+    item = db.get(LibraryItem, item_id)
+    if item is None or item.org_id != actor.org_id:
+        raise HTTPException(status_code=404, detail="item not found")
+    db.delete(item)
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "library.item.delete",
+        "library_item",
+        item_id,
+        detail="",
+    )
+    db.commit()
+    return {"ok": True, "deleted_id": item_id}
 
 
 @router.get("/libraries/proposals")
