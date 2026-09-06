@@ -381,12 +381,12 @@ export function LegalAssistant({
     setMatters(all);
     let matter =
       (resumeMatterId && all.find((m) => m.id === resumeMatterId)) ||
-      all.find((m) => m.title === "Legal Assistant") ||
+      all.find((m) => m.title === "Your First Matter") ||
       all[0];
     if (!matter) {
       const created = await api<{ matter: { id: string; title: string } }>("/matters", {
         method: "POST",
-        body: JSON.stringify({ title: "Legal Assistant" }),
+        body: JSON.stringify({ title: "Your First Matter" }),
       });
       matter = { id: created.matter.id, title: created.matter.title };
       setMatters((prev) => [...prev, matter as MatterRow]);

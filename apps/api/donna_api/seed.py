@@ -6,6 +6,7 @@ from donna_api.models import (
     Agent,
     Connector,
     Group,
+    Matter,
     ObjectStoreConfig,
     Org,
     Provider,
@@ -59,6 +60,19 @@ def seed_all(db: Session, config: dict) -> None:
         db.add(UserRole(user_id=user.id, role_id=roles["app_admin"].id))
     if db.query(Group).count() == 0:
         db.add(Group(org_id=org.id, name="Everyone", description="Default group"))
+    if db.query(Matter).filter(Matter.org_id == org.id).count() == 0:
+        owner = db.query(User).filter(User.org_id == org.id).order_by(User.created_at.asc()).first()
+        if owner is not None:
+            db.add(
+                Matter(
+                    org_id=org.id,
+                    title="Your First Matter",
+                    client_name="",
+                    description="Starter legal case stub. Rename or replace with a real matter.",
+                    owner_id=owner.id,
+                    status="open",
+                )
+            )
     inference = config.get("inference") or {}
     if inference.get("base_url") and db.query(Provider).filter(Provider.name == "configured").first() is None:
         db.add(
