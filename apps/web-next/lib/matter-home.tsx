@@ -53,7 +53,8 @@ export function MatterHome({
         panes={{
           docs: (
             <p className="matter-card-meta">
-              Documents stay in this matter vault. Citation clicks already open `/v1/files/{id}/span`.
+              Documents stay in this matter vault. Citation clicks already open {" "}
+               <code>/v1/files/{"{id}"}/span</code>.
             </p>
           ),
           assistant: <LegalAssistant resumeMatterId={matterId} />,
