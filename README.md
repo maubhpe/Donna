@@ -6,7 +6,7 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 
 | Area | Role |
 |------|------|
-| **Legal Assistant** | Chat about a matter — **New chat**, Library on/off, **Single** or **Team**, propose a plan then approve or cancel, playbooks, and one-step **Approve** to publish into Libraries |
+| **Legal Assistant** | Chat about a matter — **New chat**, Library on/off, **Single** or **Team**, compose and **Send** to run on the open matter, playbooks, and one-step **Approve** to publish into Libraries |
 | **Matters** | Case workspaces — search, edit, delete, and **Matter Home** (Overview · Docs · Assistant · Runs) |
 | **Libraries** | Shared firm knowledge (legislation, forms, precedents) via human-gated promote — not case files |
 | **Workflows** | Saved multi-step work you can run on a matter |
@@ -54,10 +54,10 @@ Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `a
 
 | Surface | What it’s for |
 |---------|----------------|
-| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team**. Propose a plan or start a playbook, then **Approve & run** or **Cancel**. **Promote** to Libraries is one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
+| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team**. Compose and **Send** to run on the open matter (playbooks included) — no plan-interrupt gate. **Promote** to Libraries is one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
 | **Matters** | Search, create, edit, or delete cases. Open a row to work it in Legal Assistant, or open **Matter Home** (Overview · Docs · Assistant · Runs). |
 | **Libraries** | Shared **firm knowledge** you can reuse (human-gated promote only). Case files belong in a Matter’s vault, not here. |
-| **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant as approve-gated plans. |
+| **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant with **Send** (no second approve). |
 | **Review Tables** | Compare documents side by side in a table. Pull answers from many files into one grid you can export. |
 | **Recent Matters** | Matters you recently opened in this browser. |
 | **Assistant History** | Past chat threads — continue one in Legal Assistant. |
