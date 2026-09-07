@@ -51,7 +51,7 @@ function instructionsOnly(raw: string): string {
 }
 
 
-type Mode = "list" | "create" | "import" | "edit";
+type Mode = "list" | "create" | "import" | "inherit" | "edit";
 
 export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "firm" | "all" }) {
   const [systemSkills, setSystemSkills] = useState<SkillRow[]>([]);
@@ -116,6 +116,33 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
     setNote("");
     resetForm();
     setMode("import");
+  }
+
+  function openInherit() {
+    setError("");
+    setNote("");
+    resetForm();
+    setMode("inherit");
+  }
+
+  async function onInherit(skill: SkillRow) {
+    setPending(true);
+    setError("");
+    setNote("");
+    try {
+      const r = await api<{ skill: SkillRow }>(`/skills/${skill.id}/inherit`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setNote(`Inherited “${r.skill?.name || skill.name}” into your skills`);
+      backToList();
+      await reload();
+      if (r.skill?.id) setOpenId(r.skill.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "inherit failed");
+    } finally {
+      setPending(false);
+    }
   }
 
   function openEdit(skill: SkillRow) {
@@ -383,6 +410,45 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
     );
   }
 
+  if (mode === "inherit") {
+    return (
+      <div className="stack skills-pane">
+        <Button variant="secondary" className="text-btn" type="button" onClick={backToList}>
+          ← Back to skills
+        </Button>
+        <h2 className="matter-workspace-section">Inherit from firm</h2>
+        <Note>Pick a firm skill to copy into your user skills. Your copy is editable and independent of the firm catalog.</Note>
+        <Err text={error} />
+        {firmSkills.length === 0 ? (
+          <Note>No firm skills available to inherit.</Note>
+        ) : (
+          <ul className="skills-list">
+            {firmSkills.map((skill) => (
+              <li key={skill.id} className="skills-card">
+                <div className="skills-card-body" style={{ display: "block" }}>
+                  <div className="row matters-toolbar" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                    <div>
+                      <strong className="skills-card-title">{skill.name}</strong>
+                      {skill.description ? <p className="muted">{skill.description}</p> : null}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => void onInherit(skill)}
+                    >
+                      {pending ? "Copying…" : "Inherit"}
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
   if (mode === "edit" && editing) {
     return (
       <div className="stack skills-pane">
@@ -484,13 +550,16 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
               <Button variant="secondary" type="button" onClick={openCreate}>
                 Create New Skill
               </Button>
+              <Button variant="secondary" type="button" onClick={openInherit}>
+                Inherit from firm
+              </Button>
               <Button variant="secondary" type="button" onClick={openImport}>
                 Import New Skill
               </Button>
             </div>
           </div>
           {userSkills.length === 0 ? (
-            <Note>No user skills yet. Create or import a .md skill pack.</Note>
+            <Note>No user skills yet. Create, inherit from firm, or import a .md skill pack.</Note>
           ) : (
             <ul className="skills-list">{userSkills.map((s) => skillCard(s, "user"))}</ul>
           )}

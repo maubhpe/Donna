@@ -48,6 +48,13 @@ class ImportIn(BaseModel):
     name: str | None = None
 
 
+class InheritIn(BaseModel):
+    """Optional overrides when copying a firm skill into the caller's user catalog."""
+    enabled: bool | None = None
+    name: str | None = None
+    slug: str | None = None
+
+
 class ExecuteIn(BaseModel):
     matter_id: str | None = None
     query: str = ""
@@ -83,11 +90,15 @@ def _can_edit(s: Skill, actor: Actor) -> bool:
     if s.builtin or _scope_of(s) == "system":
         return actor.has("lawyer")
     if _scope_of(s) == "firm":
-        # Administration Skills catalog — admins (and lawyers) may modify locally.
-        return actor.has("app_admin") or actor.has("lawyer")
+        # Firm catalog mutations are Administration-only (N2).
+        return actor.has("app_admin")
     if s.owner_user_id is None:
         return actor.has("lawyer")
     return s.owner_user_id == actor.id and actor.has("lawyer")
+
+
+def _can_mutate_firm(actor: Actor) -> bool:
+    return actor.has("app_admin")
 
 
 def _can_delete(s: Skill, actor: Actor, config: dict | None = None) -> bool:
@@ -146,6 +157,39 @@ def _normalize_slug(raw: str) -> str:
     return slug
 
 
+def _user_slug_from_firm(firm_slug: str, db: Session, preferred: str | None = None) -> str:
+    """Build a user-owned slug that does not collide with firm- catalog prefixes."""
+    if preferred:
+        base = _normalize_slug(preferred)
+    else:
+        base = (firm_slug or "").strip().lower()
+        for prefix in ("firm-", "firm_"):
+            if base.startswith(prefix):
+                base = base[len(prefix) :]
+                break
+        base = base.replace("-", "_")
+        if not base or not _SLUG_RE.match(base):
+            base = "inherited_skill"
+    # Never keep a firm- / firm_ prefix on the user copy (avoids catalog collisions).
+    for prefix in ("firm-", "firm_"):
+        if base.startswith(prefix):
+            base = base[len(prefix) :] or "inherited_skill"
+            break
+    if base.startswith("firm_") or base.startswith("firm-"):
+        base = "inherited_" + base
+    if not _SLUG_RE.match(base):
+        base = "inherited_skill"
+    candidate = base
+    n = 2
+    while db.query(Skill).filter(Skill.slug == candidate).first() is not None:
+        suffix = f"_{n}"
+        candidate = (base[: max(1, 119 - len(suffix))] + suffix)
+        n += 1
+        if n > 500:
+            raise HTTPException(status_code=409, detail="could not allocate a unique user slug")
+    return candidate
+
+
 def _get_skill(db: Session, skill_id: str) -> Skill | None:
     return db.get(Skill, skill_id) or db.query(Skill).filter(Skill.slug == skill_id).first()
 
@@ -185,7 +229,7 @@ def create_skill(
     scope = str(body.scope or "user").strip().lower()
     if scope not in {"user", "firm"}:
         raise HTTPException(status_code=400, detail="scope must be user or firm")
-    if scope == "firm" and not (actor.has("app_admin") or actor.has("lawyer")):
+    if scope == "firm" and not _can_mutate_firm(actor):
         raise HTTPException(status_code=403, detail="not allowed to create firm skills")
     if body.enabled:
         try:
@@ -273,6 +317,51 @@ def import_skill(
     return {"skill": _out(s, config)}
 
 
+@router.post("/skills/{skill_id}/inherit")
+def inherit_skill(
+    skill_id: str,
+    body: InheritIn = InheritIn(),
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    """Copy a firm-scoped skill into a new user-owned row (N2). No live link to the firm stub."""
+    src = _get_skill(db, skill_id)
+    if src is None or not _can_see(src, actor):
+        raise HTTPException(status_code=404, detail="skill not found")
+    if _scope_of(src) != "firm":
+        raise HTTPException(status_code=400, detail="only firm skills can be inherited")
+    opts = body
+    slug = _user_slug_from_firm(src.slug, db, preferred=opts.slug)
+    if slug in RESTRICTED_SLUGS:
+        raise HTTPException(status_code=403, detail="restricted skill cannot be inherited")
+    enabled = bool(src.enabled) if opts.enabled is None else bool(opts.enabled)
+    if enabled:
+        try:
+            refuse_restricted_enable(slug)
+        except SkillDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+    name = (opts.name or src.name or slug).strip() or slug
+    copy = Skill(
+        slug=slug,
+        name=name,
+        description=src.description or "",
+        body=src.body or "",
+        enabled=enabled,
+        closed=bool(src.closed) and slug not in RESTRICTED_SLUGS,
+        requires_egress=bool(src.requires_egress) or slug in RESTRICTED_SLUGS,
+        tools_json=getattr(src, "tools_json", None) or "[]",
+        builtin=False,
+        scope="user",
+        owner_user_id=actor.id,
+    )
+    db.add(copy)
+    audit(db, actor.id, actor.org_id, "skill.inherit", "skill", src.id)
+    db.commit()
+    db.refresh(copy)
+    return {"skill": _out(copy, config), "source_skill_id": src.id}
+
+
 @router.get("/skills/{skill_id}")
 def get_skill(
     skill_id: str,
@@ -332,6 +421,10 @@ def enable_skill(
     s = _get_skill(db, skill_id)
     if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
+    if _scope_of(s) == "firm" and not _can_mutate_firm(actor):
+        raise HTTPException(status_code=403, detail="not allowed to enable firm skills")
+    if _scope_of(s) == "user" and s.owner_user_id and s.owner_user_id != actor.id and not actor.has("app_admin"):
+        raise HTTPException(status_code=403, detail="not allowed to enable this skill")
     try:
         refuse_restricted_enable(s.slug)
     except SkillDenied as exc:
@@ -352,6 +445,10 @@ def disable_skill(
     s = _get_skill(db, skill_id)
     if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
+    if _scope_of(s) == "firm" and not _can_mutate_firm(actor):
+        raise HTTPException(status_code=403, detail="not allowed to disable firm skills")
+    if _scope_of(s) == "user" and s.owner_user_id and s.owner_user_id != actor.id and not actor.has("app_admin"):
+        raise HTTPException(status_code=403, detail="not allowed to disable this skill")
     s.enabled = False
     audit(db, actor.id, actor.org_id, "skill.disable", "skill", s.id)
     db.commit()
