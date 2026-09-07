@@ -47,6 +47,65 @@ class ProviderIn(BaseModel):
     base_url: str = ""
     api_key: str = ""
     enabled: bool = True
+    # Optional: persist which discovered model is the embed choice (ProviderModel.kind).
+    embed_model: str = ""
+
+
+
+def _prior_embed_names(db: Session, provider_id: str) -> set[str]:
+    """Names currently marked kind=embed for this provider."""
+    return {
+        m.name
+        for m in db.query(ProviderModel)
+        .filter(ProviderModel.provider_id == provider_id, ProviderModel.kind == "embed")
+        .all()
+    }
+
+
+def replace_provider_models(
+    db: Session,
+    provider_id: str,
+    names: list[str],
+    *,
+    embed_model: str = "",
+    preserve_embeds: set[str] | None = None,
+) -> None:
+    """Replace ProviderModel rows after discover.
+
+    Chosen embed (or previously marked embeds still present) get kind=embed;
+    all other discovered names stay kind=chat so assistant bind / chat pickers
+    keep working.
+    """
+    chosen = (embed_model or "").strip()
+    preserve = preserve_embeds or set()
+    db.query(ProviderModel).filter(ProviderModel.provider_id == provider_id).delete()
+    for name in names:
+        if not name:
+            continue
+        if chosen:
+            kind = "embed" if name == chosen else "chat"
+        else:
+            kind = "embed" if name in preserve else "chat"
+        db.add(ProviderModel(provider_id=provider_id, name=name, kind=kind))
+
+
+def apply_embed_choice(db: Session, provider_id: str, embed_model: str) -> None:
+    """Mark the chosen model kind=embed; demote any other embed rows to chat."""
+    chosen = (embed_model or "").strip()
+    if not chosen:
+        return
+    rows = db.query(ProviderModel).filter(ProviderModel.provider_id == provider_id).all()
+    if not rows:
+        return
+    found = False
+    for m in rows:
+        if m.name == chosen:
+            m.kind = "embed"
+            found = True
+        elif m.kind == "embed":
+            m.kind = "chat"
+    if not found:
+        db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
 
 
 class S3In(BaseModel):
@@ -129,6 +188,8 @@ def update_provider(
     p.enabled = body.enabled
     if body.api_key:
         p.api_key_enc = encrypt_secret(body.api_key, config)
+    if (body.embed_model or "").strip():
+        apply_embed_choice(db, p.id, body.embed_model)
     db.commit()
     return {"ok": True}
 
@@ -215,11 +276,16 @@ def test_provider(
 @router.get("/providers/{provider_id}/discover")
 def discover(
     provider_id: str,
+    embed_model: str | None = Query(None),
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("app_admin")),
     config: dict = Depends(settings_dep),
 ) -> dict:
-    """Discover models from a configured provider. Destination must pass egress."""
+    """Discover models from a configured provider. Destination must pass egress.
+
+    Optional embed_model marks that name kind=embed; otherwise prior embed kinds
+    for names still returned are preserved (discover must not wipe the choice).
+    """
     p = db.get(Provider, provider_id)
     if p is None or p.org_id != actor.org_id:
         raise HTTPException(status_code=404, detail="provider not found")
@@ -234,9 +300,14 @@ def discover(
     # Discover only after the private-allowlist gate. Public OpenAI is never called.
     key = decrypt_secret(p.api_key_enc, config)
     models = _discover_models(dest, key, live)
-    db.query(ProviderModel).filter(ProviderModel.provider_id == p.id).delete()
-    for name in models:
-        db.add(ProviderModel(provider_id=p.id, name=name, kind="chat"))
+    prior_embeds = _prior_embed_names(db, p.id)
+    replace_provider_models(
+        db,
+        p.id,
+        models,
+        embed_model=embed_model or "",
+        preserve_embeds=prior_embeds,
+    )
     audit(db, actor.id, actor.org_id, "provider.discover", "provider", p.id)
     db.commit()
     return {"models": models, "base_url": p.base_url}

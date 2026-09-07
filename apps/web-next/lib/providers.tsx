@@ -60,6 +60,18 @@ function embedModelsOf(p: ProviderRow): string[] {
   return embeds.length ? embeds : (p.models || []).map((m) => m.name);
 }
 
+function savedEmbedOf(p: ProviderRow): string {
+  return (p.models || []).find((m) => m.kind === "embed")?.name || "";
+}
+
+/** Discover URL; pass embed so server marks kind=embed and does not wipe the choice. */
+function discoverUrl(providerId: string, embedModel?: string): string {
+  const base = `/admin/providers/${providerId}/discover`;
+  const embed = (embedModel || "").trim();
+  if (!embed) return base;
+  return `${base}?embed_model=${encodeURIComponent(embed)}`;
+}
+
 function providerStatus(p: ProviderRow, cos: AgentRow | null): string {
   const bits: string[] = [];
   if (p.enabled === false) bits.push("Disabled");
@@ -122,6 +134,7 @@ export function ProvidersPane() {
       for (const p of list) {
         const chats = chatModelsOf(p);
         const embeds = embedModelsOf(p);
+        const savedEmbed = savedEmbedOf(p);
         const prevEdit = prev[p.id];
         const chosenChat =
           prevEdit?.chatModel ||
@@ -129,11 +142,13 @@ export function ProvidersPane() {
           chats[0] ||
           p.models[0]?.name ||
           "";
+        // Prefer DB kind=embed so reopen/refresh shows the saved Embed, not models[0].
+        const chosenEmbed = savedEmbed || prevEdit?.embedModel || embeds[0] || "";
         next[p.id] = {
           url: prevEdit?.url ?? p.base_url,
           key: prevEdit?.key ?? (p.has_key ? KEY_MASK : ""),
           chatModel: chosenChat,
-          embedModel: prevEdit?.embedModel || embeds[0] || "",
+          embedModel: chosenEmbed,
           bindAssistant: prevEdit?.bindAssistant ?? false,
           discoverError: prevEdit?.discoverError || "",
           models: prevEdit?.models?.length ? prevEdit.models : (p.models || []).map((m) => m.name),
@@ -225,14 +240,33 @@ export function ProvidersPane() {
         }),
       });
       let names = models;
+      const chosenEmbed = embedModel || names[0] || "";
       try {
-        const disc = await api<{ models: string[] }>(`/admin/providers/${created.provider.id}/discover`);
+        const disc = await api<{ models: string[] }>(discoverUrl(created.provider.id, chosenEmbed));
         names = disc.models || names;
       } catch (err) {
         setNote(err instanceof Error ? `Saved, discover failed: ${err.message}` : "Saved, discover failed");
+        if (chosenEmbed) {
+          try {
+            await api(`/admin/providers/${created.provider.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({
+                name: `Local ${rows.length + 1}`,
+                kind: "openai_compatible",
+                base_url: url.trim(),
+                api_key: "",
+                enabled: true,
+                embed_model: chosenEmbed,
+              }),
+            });
+          } catch {
+            /* best-effort embed persist when discover failed */
+          }
+        }
       }
       const chosen = model || names[0] || "";
       if (bindNew && chosen) await bindCos(created.provider.id, chosen);
+      if (chosenEmbed) setEmbedModel(chosenEmbed);
       setModels(names);
       if (chosen) setModel(chosen);
       if (!note) setNote("Provider added");
@@ -251,11 +285,12 @@ export function ProvidersPane() {
     const edit = edits[id];
     if (!edit) return;
     const row = rows.find((p) => p.id === id);
-    const prevEmbed = row ? embedModelsOf(row)[0] || "" : "";
+    const prevEmbed = row ? savedEmbedOf(row) || "" : "";
     setError("");
     setNote("");
     setPending(true);
     try {
+      const chosenEmbed = edit.embedModel || "";
       await api(`/admin/providers/${id}`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -264,11 +299,12 @@ export function ProvidersPane() {
           base_url: edit.url.trim(),
           api_key: edit.key === KEY_MASK ? "" : edit.key,
           enabled: true,
+          embed_model: chosenEmbed,
         }),
       });
       let names = edit.models.length ? edit.models : (row?.models || []).map((m) => m.name);
       try {
-        const disc = await api<{ models: string[] }>(`/admin/providers/${id}/discover`);
+        const disc = await api<{ models: string[] }>(discoverUrl(id, chosenEmbed));
         names = disc.models || names;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "discover failed";
@@ -410,7 +446,7 @@ export function ProvidersPane() {
               models: (p.models || []).map((m) => m.name),
             } satisfies EditState);
           const options = Array.from(new Set([...edit.models, ...(p.models || []).map((m) => m.name), edit.chatModel, edit.embedModel].filter(Boolean)));
-          const embedChanged = Boolean(edit.embedModel && p.models.some((m) => m.kind === "embed") && !p.models.some((m) => m.kind === "embed" && m.name === edit.embedModel));
+          const embedChanged = Boolean(edit.embedModel && savedEmbedOf(p) && savedEmbedOf(p) !== edit.embedModel);
           return (
             <article key={p.id} className={`admin-card${open ? " admin-card-open" : ""}`}>
               <div className="admin-card-head">
@@ -483,7 +519,7 @@ export function ProvidersPane() {
                       )}
                     </select>
                   </label>
-                  {embedChanged || (edit.embedModel && embedModelsOf(p)[0] && edit.embedModel !== embedModelsOf(p)[0]) ? (
+                  {embedChanged || (edit.embedModel && savedEmbedOf(p) && edit.embedModel !== savedEmbedOf(p)) ? (
                     <p className="danger" role="status">
                       Changing the embed model requires a Qdrant re-ingest of the vault.
                     </p>
