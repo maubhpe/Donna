@@ -66,6 +66,14 @@ def _client(target: StoreTarget, config: dict):
 
 
 def put_bytes(target: StoreTarget, config: dict, key: str, data: bytes, mime: str) -> str:
+    """Write object bytes to the configured store (Matter vault or Library).
+
+    Ensures the target bucket exists before PutObject (same pattern as Library
+    put_library_bytes). File bytes are never written to Postgres — only metadata
+    / chunk text live there; Qdrant stays embeddings-only after ingest.
+    """
+    # Matter uploads previously skipped this and hit NoSuchBucket on fresh MinIO.
+    ensure_bucket(target, config)
     try:
         client = _client(target, config)
         full = f"{target.prefix.rstrip('/')}/{key}" if target.prefix else key
@@ -75,7 +83,7 @@ def put_bytes(target: StoreTarget, config: dict, key: str, data: bytes, mime: st
         raise
     except (BotoCoreError, ClientError, OSError) as exc:
         raise ObjectStoreError(
-            f"object store unavailable at configured endpoint; file bytes were not stored in Postgres ({exc})"
+            f"object store write failed; bytes are not stored in Postgres by design ({exc})"
         ) from exc
 
 
@@ -86,7 +94,9 @@ def get_bytes(target: StoreTarget, config: dict, object_key: str) -> bytes:
     except EgressDenied:
         raise
     except (BotoCoreError, ClientError, OSError) as exc:
-        raise ObjectStoreError(f"object store read failed; bytes are not in Postgres ({exc})") from exc
+        raise ObjectStoreError(
+            f"object store read failed; bytes are not stored in Postgres by design ({exc})"
+        ) from exc
 
 
 def signed_get(target: StoreTarget, config: dict, object_key: str, seconds: int = 300) -> str:
@@ -180,7 +190,11 @@ def library_object_key(org_id: str, collection_id: str, item_id: str, filename: 
 
 
 def ensure_bucket(target: StoreTarget, config: dict) -> None:
-    """Create bucket if missing (reuse existing MinIO; no Compose volume changes)."""
+    """Create bucket if missing (reuse existing MinIO; no Compose volume changes).
+
+    Shared by Matter vault put_bytes and Library put_library_bytes so a missing
+    bucket does not surface as NoSuchBucket / confusing Postgres wording.
+    """
     try:
         client = _client(target, config)
         try:
@@ -190,7 +204,7 @@ def ensure_bucket(target: StoreTarget, config: dict) -> None:
     except EgressDenied:
         raise
     except (BotoCoreError, ClientError, OSError) as exc:
-        raise ObjectStoreError(f"could not ensure library bucket {target.bucket!r}: {exc}") from exc
+        raise ObjectStoreError(f"could not ensure object-store bucket {target.bucket!r}: {exc}") from exc
 
 
 def put_library_bytes(
