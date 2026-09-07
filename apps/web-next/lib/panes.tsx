@@ -1,6 +1,9 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { CitationChips } from "./citations";
+import { AssistantMarkdown } from "./markdown";
+import type { CitationPin } from "./stream";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -609,7 +612,7 @@ function AssistantHistoryPane({
   const messagesQuery = useQuery({
     queryKey: queryKeys.conversations.messages(selected),
     queryFn: async () => {
-      const r = await api<{ messages: { id: string; role: string; content: string }[] }>(
+      const r = await api<{ messages: { id: string; role: string; content: string; citations?: CitationPin[] }[] }>(
         `/conversations/${selected}/messages`,
       );
       return r.messages || [];
@@ -738,7 +741,8 @@ function AssistantHistoryPane({
               {messages.length === 0 && !msgError ? <p className="muted">No messages</p> : null}
               {messages.map((m) => (
                 <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
-                  <p>{m.content}</p>
+                  {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
+                  {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
                 </div>
               ))}
             </div>

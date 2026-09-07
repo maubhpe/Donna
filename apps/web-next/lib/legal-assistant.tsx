@@ -4,10 +4,12 @@ import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } fr
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { api } from "./api";
+import { CitationChips } from "./citations";
+import { AssistantMarkdown } from "./markdown";
 import { queryKeys } from "./query";
 import * as Icon from "./icons";
 import { type MatterRow, touchRecent } from "./recents";
-import { streamChat, type ChatEvent } from "./stream";
+import { streamChat, type ChatEvent, type CitationPin } from "./stream";
 
 type AgentRow = {
   id: string;
@@ -15,20 +17,6 @@ type AgentRow = {
   kind: string;
   model_name?: string;
   enabled?: boolean;
-};
-
-type CitationPin = {
-  file_id?: string | null;
-  chunk_id?: string | null;
-  filename?: string;
-  locator?: string;
-  ordinal?: number;
-  start?: number | null;
-  end?: number | null;
-  snippet?: string;
-  quote?: string;
-  score?: number;
-  source?: string;
 };
 
 type Msg = { id: string; role: string; content: string; citations?: CitationPin[] };
@@ -100,71 +88,6 @@ function isRunning(status: string): boolean {
 
 function isTerminalPlan(status: string): boolean {
   return status === "completed" || status === "failed" || status === "cancelled" || status === "rejected";
-}
-
-function pinLabel(c: CitationPin): string {
-  const name = (c.filename || "vault").trim();
-  const loc = (c.locator || "").trim();
-  const span =
-    c.start != null && c.end != null ? ` [${c.start}:${c.end}]` : c.ordinal != null ? ` · chunk ${c.ordinal}` : "";
-  return `${name}${loc ? ` ${loc}` : ""}${span}`.trim();
-}
-
-function normCite(s: string): string {
-  return s.toLowerCase().replace(/\s+/g, " ").trim();
-}
-
-/** Keep cite chips that clearly relate to the assistant text; drop uncorrelated noise. */
-function correlatedCitations(content: string, citations: CitationPin[] | undefined): CitationPin[] {
-  if (!citations?.length) return [];
-  const body = normCite(content);
-  const usable = citations.filter((c) => c && (c.file_id || c.snippet || c.quote));
-  if (!body) return [];
-  const correlated = usable.filter((c) => {
-    const quote = normCite(c.snippet || c.quote || "");
-    if (quote.length >= 12) {
-      const head = quote.slice(0, Math.min(72, quote.length));
-      if (body.includes(head)) return true;
-      if (quote.length > 40 && body.includes(quote.slice(8, 48))) return true;
-    }
-    const name = (c.filename || "").trim().toLowerCase();
-    if (name.length >= 3 && body.includes(name)) return true;
-    return false;
-  });
-  return correlated.slice(0, 6);
-}
-
-async function openCitationPin(pin: CitationPin, setPreview: (v: { label: string; text: string } | null) => void) {
-  if (!pin.file_id) {
-    setPreview({ label: pinLabel(pin), text: pin.snippet || pin.quote || "No vault file on this pin." });
-    return;
-  }
-  const qs = new URLSearchParams();
-  if (pin.chunk_id) qs.set("chunk_id", pin.chunk_id);
-  if (pin.ordinal != null) qs.set("ordinal", String(pin.ordinal));
-  if (pin.locator) qs.set("locator", pin.locator);
-  if (pin.start != null) qs.set("start", String(pin.start));
-  if (pin.end != null) qs.set("end", String(pin.end));
-  try {
-    const r = await api<{
-      filename?: string;
-      locator?: string;
-      span?: string;
-      text?: string;
-      start?: number | null;
-      end?: number | null;
-    }>(`/files/${pin.file_id}/span?${qs.toString()}`);
-    const body = (r.span || r.text || pin.snippet || pin.quote || "").trim();
-    setPreview({
-      label: `${r.filename || pin.filename || "vault"}${r.locator ? ` · ${r.locator}` : ""}`,
-      text: body || "No Postgres chunk text for this pin.",
-    });
-  } catch (err) {
-    setPreview({
-      label: pinLabel(pin),
-      text: err instanceof Error ? err.message : "Could not load citation span",
-    });
-  }
 }
 
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
@@ -267,7 +190,6 @@ export function LegalAssistant({
   const [workforceMode, setWorkforceMode] = useState(false);
   const [libraryOn, setLibraryOn] = useState(false);
   const [debugOn, setDebugOn] = useState(false);
-  const [expandedCite, setExpandedCite] = useState<string | null>(null);
   const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteTitle, setPromoteTitle] = useState("");
@@ -277,7 +199,6 @@ export function LegalAssistant({
   const [promoteProposals, setPromoteProposals] = useState<PromoteProposal[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadNote, setUploadNote] = useState("");
-  const [pinPreview, setPinPreview] = useState<{ label: string; text: string } | null>(null);
   const [showVaultHint, setShowVaultHint] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -328,7 +249,7 @@ export function LegalAssistant({
     const el = threadRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, pending, planSteps, planStatus, uploadNote, error, pinPreview, promoteProposals, promoteOpen]);
+  }, [messages, pending, planSteps, planStatus, uploadNote, error, promoteProposals, promoteOpen]);
 
   function dismissVaultHint() {
     setShowVaultHint(false);
@@ -353,8 +274,6 @@ export function LegalAssistant({
     setRunSource("");
     setRunWorkforce(false);
     setUploadNote("");
-    setPinPreview(null);
-    setExpandedCite(null);
     setPromoteOpen(false);
     setPromotePreview("");
     setWorkflowId("");
@@ -398,9 +317,7 @@ export function LegalAssistant({
       setRunSource("");
       setRunWorkforce(false);
       setUploadNote("");
-      setPinPreview(null);
-      setExpandedCite(null);
-      setWorkflowId("");
+          setWorkflowId("");
       setPlaybookKey("");
       setPromoteOpen(false);
       setPromoteProposals([]);
@@ -1026,65 +943,12 @@ export function LegalAssistant({
             ) : null}
           </div>
         ) : null}
-        {messages.map((m) => {
-          const cites = m.role === "user" ? [] : correlatedCitations(m.content, m.citations);
-          return (
+        {messages.map((m) => (
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
-            <p>{m.content}</p>
-            {cites.length ? (
-              <div className="chat-cites" aria-label="Citations">
-                {cites.map((c, i) => {
-                  const citeKey = `${m.id}-cite-${c.chunk_id || c.file_id || i}`;
-                  const open = expandedCite === citeKey;
-                  return (
-                    <div key={citeKey} className="chat-cite-pin">
-                      <button
-                        type="button"
-                        className="chat-cite-toggle"
-                        aria-expanded={open}
-                        title={c.snippet || c.quote || pinLabel(c)}
-                        onClick={() => setExpandedCite(open ? null : citeKey)}
-                      >
-                        <span className="chat-cite-label">
-                          [{i + 1}] {pinLabel(c)}
-                        </span>
-                        <span className="muted chat-cite-hint">{open ? "Hide" : "Show quote"}</span>
-                      </button>
-                      {open ? (
-                        <div className="chat-cite-body">
-                          {c.snippet || c.quote ? (
-                            <span className="chat-cite-snippet muted">{(c.snippet || c.quote || "").slice(0, 240)}</span>
-                          ) : (
-                            <span className="chat-cite-snippet muted">No quote on this pin.</span>
-                          )}
-                          <button
-                            type="button"
-                            className="text-btn"
-                            onClick={() => void openCitationPin(c, setPinPreview)}
-                          >
-                            Open source span
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
+            {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
+            {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
           </div>
-          );
-        })}
-        {pinPreview ? (
-          <div className="chat-pin-preview" role="region" aria-label="Citation preview">
-            <div className="chat-pin-preview-head">
-              <strong>{pinPreview.label}</strong>
-              <button type="button" className="text-btn" onClick={() => setPinPreview(null)}>
-                Close
-              </button>
-            </div>
-            <pre className="chat-pin-preview-body">{pinPreview.text}</pre>
-          </div>
-        ) : null}
+        ))}
         {planSteps.length && (isRunning(planStatus) || debugOn) ? (
           <div className="chat-plan" aria-live="polite">
             <div className="chat-plan-head">
