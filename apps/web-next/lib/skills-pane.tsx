@@ -63,7 +63,6 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
   const [pending, setPending] = useState(false);
 
   const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
   const [enabled, setEnabled] = useState(true);
@@ -87,7 +86,6 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
 
   function resetForm() {
     setName("");
-    setSlug("");
     setDescription("");
     setBody("");
     setEnabled(true);
@@ -114,7 +112,6 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
     setNote("");
     setEditing(skill);
     setName(skill.name || "");
-    setSlug(skill.slug || "");
     setDescription(skill.description || "");
     setBody(instructionsOnly(skill.body || ""));
     setEnabled(skill.enabled !== false);
@@ -134,7 +131,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
     setError("");
     setNote("");
     try {
-      const nextSlug = slugify(slug || name);
+      const nextSlug = slugify(name);
       const r = await api<{ skill: SkillRow }>("/skills", {
         method: "POST",
         body: JSON.stringify({
@@ -174,15 +171,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
         setPending(false);
         return;
       }
-      const payload: { markdown: string; slug?: string; name?: string; enabled?: boolean } = {
-        markdown,
-        enabled,
-      };
-      if (slug.trim()) payload.slug = slugify(slug);
-      if (name.trim()) payload.name = name.trim();
       const r = await api<{ skill: SkillRow }>("/skills/import", {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ markdown, enabled }),
       });
       setNote(`Imported skill “${r.skill?.name || r.skill?.slug || "skill"}”`);
       backToList();
@@ -269,11 +260,13 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
           onClick={() => setOpenId(open ? "" : skill.id)}
         >
           <span className="skills-card-title">{skill.name}</span>
-          <span className="skills-card-meta">
-            {skill.enabled === false ? "disabled" : ""}
-            {skill.enabled === false && skill.requires_egress ? " · " : ""}
-            {skill.requires_egress ? "egress" : ""}
-          </span>
+          {skill.enabled === false || skill.requires_egress ? (
+            <span className="skills-card-meta">
+              {[skill.enabled === false ? "disabled" : null, skill.requires_egress ? "egress" : null]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          ) : null}
         </button>
         {open ? (
           <div className="skills-card-body">
@@ -311,11 +304,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
             Name
             <input
               value={name}
-              onChange={(e) => {
-                const v = e.target.value;
-                setName(v);
-                if (!slug || slug === slugify(name)) setSlug(slugify(v));
-              }}
+              onChange={(e) => setName(e.target.value)}
               required
               placeholder="My review checklist"
               autoComplete="off"
