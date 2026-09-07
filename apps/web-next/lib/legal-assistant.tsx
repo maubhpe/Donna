@@ -1019,24 +1019,25 @@ export function LegalAssistant({
             </label>
             <label className="field">
               Collection
-              <select
-                value={promoteCollection}
-                onChange={(e) => setPromoteCollection(e.target.value)}
-                aria-label="Library collection"
-              >
-                {(libraryCollections.length
-                  ? libraryCollections
-                  : [
-                      { key: "legislation", name: "Legislation" },
-                      { key: "forms", name: "Forms" },
-                      { key: "precedents", name: "Precedents" },
-                    ]
-                ).map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <Select value={promoteCollection} onValueChange={setPromoteCollection}>
+                <SelectTrigger className="w-full" aria-label="Library collection">
+                  <SelectValue placeholder="Collection" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(libraryCollections.length
+                    ? libraryCollections
+                    : [
+                        { key: "legislation", name: "Legislation" },
+                        { key: "forms", name: "Forms" },
+                        { key: "precedents", name: "Precedents" },
+                      ]
+                  ).map((c) => (
+                    <SelectItem key={c.key} value={c.key}>
+                      {c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="field">
               Scrub preview
