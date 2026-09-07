@@ -544,9 +544,6 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         ) : tables.length === 0 ? (
           <div className="empty-state">
             <p className="empty-title">No review tables yet</p>
-            <p className="muted">
-              Start a review to line up the same questions across a set of documents.
-            </p>
             <Button type="button" onClick={() => setCreating(true)}>
               Create your first table
             </Button>

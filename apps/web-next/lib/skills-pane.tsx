@@ -457,7 +457,6 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
       {showSystem ? (
         <section className="skills-section">
           <h2 className="workflows-section-title">System Tools</h2>
-          <Note>Built-in skills. Expand to view contents. Modify or Revert to Default — not deletable.</Note>
           {systemSkills.length === 0 ? (
             <Note>No system tools seeded yet.</Note>
           ) : (

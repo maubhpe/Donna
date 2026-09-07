@@ -250,7 +250,6 @@ export function UsersPane() {
   return (
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
-        <p className="provider-lead">Create and edit users and groups (existing /v1 identity endpoints)</p>
         <div className="row">
           <Button variant="secondary" type="button" onClick={openCreateGroup} disabled={creatingGroup}>
             New group
