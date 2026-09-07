@@ -661,6 +661,20 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   .history-detail { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 1rem; }
 }
 
+/* Assistant History — U5: conversation list/detail fill remaining width to stage scrollbar */
+.assistant-history-layout {
+  width: 100%;
+  min-width: 0;
+}
+.assistant-history-layout > .history-list,
+.assistant-history-layout > .history-detail {
+  max-width: none;
+}
+.assistant-history-layout > .history-detail {
+  width: 100%;
+  min-width: 0;
+}
+
 /* Workflows */
 .workflows-layout { min-height: 55vh; }
 .workflows-section-title {
