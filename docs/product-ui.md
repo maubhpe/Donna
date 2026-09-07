@@ -4,7 +4,7 @@ Human-facing overview stays in the root [README](../README.md). Developer HTTP d
 
 ## Surfaces
 
-- **Legal Assistant:** Empty home greets **Hello, $user** (Display Name). New chat (keeps matter); **Library** Off/On (default Off — Off = chat + Matter files only; On = run may use Library + chat + Matter); Single/Team (Team = specialist steps; Single default); compose and **Send** to run on the open matter (playbooks included — no Approve & run / Cancel gate); **Promote** → scrub → one human Approve/Reject lands a firm-only Library copy with no Matter link / Matter metadata (User/Group — no partner theatre); matter vault uploads; citation pins; local model gateway; closed-tool quick actions. Product agent name in docs/UI copy: **Legal Assistant** (not “Chief of Staff”).
+- **Legal Assistant:** Empty home greets **Hello, $user** (Display Name). New chat (keeps matter); **Library** Off/On (default Off — Off = chat + Matter files only; On = run may use Library + chat + Matter); Single/Team (Team = specialist steps; Single default); compose and **Send** to run on the open matter (playbooks included — no Approve & run / Cancel gate); **Promote** → scrub → one human Approve/Reject lands a firm-only Library copy with no Matter link / Matter metadata (User/Group — no partner theatre); matter vault uploads; answers as GFM markdown; **citation chips** open a right Sheet with quote/span; local model gateway; closed-tool quick actions (at most four composer chips: Cite / Libraries / Draft / Promote). Product agent name in docs/UI copy: **Legal Assistant** (not “Chief of Staff”).
 - **Matters:** client case vault (matter-scoped files); search, create, edit, delete; rail is collection buttons — expand for Title, Client, Description, vault Files, Created/uploaded outputs. Empty sections: None. Library is a separate firm shelf — not Matter-linked and not a second vault; open Libraries to browse firm copies. Open into Legal Assistant or Matter Home (Overview · Docs · Assistant · Runs).
 - **Libraries:** firm shelf in a separate store (not a second matter vault); create/open libraries; direct upload into a Library (firm-only — no Matter link) or publish title/body text; browse/view/delete files inside; modify/delete a library. **Promote** still needs one human Approve/Reject and lands a firm-only copy with no Matter link / Matter metadata. Published items stay shelf-only (not silent firm RAG).
 - **Workflows:** list and run published workflows on a matter. Playbooks start from Legal Assistant with **Send** (no second approve; not a second chat).
@@ -14,6 +14,16 @@ Human-facing overview stays in the root [README](../README.md). Developer HTTP d
 - **Profile / User:** **Display Name** and **Change Password** are expandables under Profile. Profile no longer hosts Agents / Skills / Settings shortcuts. **Settings** = theme/font only; Privacy removed from the User menu. **User Skills** stay under **User → Skills** (Create New Skill / Import New Skill).
 - **Skills / Tools:** **System Tools** (was System Skills) live under **Administration** — expand for contents; **Modify** / **Revert to Default** (not deletable). **User Skills** start empty under User → Skills; **Create New Skill** or **Import New Skill** (.md); **Modify** / **Delete** / **Revert** when a default exists. Per-owner user skills; local-only.
 - **Recent Matters / Assistant History:** browser-local recents; conversation list and detail consume remaining width to the scrollbar; continue into Legal Assistant. History **Debug** (Off by default; `localStorage` `donna.assistantDebug`) shows journal Run / tool timeline; Off is queries + responses only. Legal Assistant hides completed Run chrome unless Debug is On; live Run progress still shows while running.
+
+
+## Visual (V1)
+
+- **Foundation:** Design tokens, refined controls, and lucide icons on the shell and lawyer nav. Primary nav stays lawyer-only; Administration is a separate bottom door.
+- **Canvas:** Soft continuous layout on Legal Assistant, Matters, Libraries, Workflows, and Review Tables — less blocky panes; shared field/button/card language.
+- **Lists:** Matter/Library/Review Tables/Assistant History lists refresh in place on the lawyer surfaces (no full-page reload for those reads).
+- **Citations:** Assistant and History answers render as readable markdown (including code fences). Citation chips open a right-hand panel with the snippet and location on the matter file.
+- **Motion:** Light CSS motion for rail collapse, admin/user open, and pane/Sheet enter. Honors reduced-motion. No heavy animation library required for V1.
+- **Gates held:** Composer still ≤4 visible action chips in the input; Administration items stay out of primary lawyer nav.
 
 ## Installer / API quick check
 
