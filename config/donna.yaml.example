@@ -65,6 +65,11 @@ s3:
   secret_key: ""
   path_style: true
   prefix: ""
+  # L1 Library store isolation (reuse same MinIO; no Compose recreate).
+  # Empty library_bucket → same bucket as s3.bucket with library_prefix only.
+  # Set library_bucket (e.g. donna-library) for a dedicated bucket; created on first write.
+  library_bucket: ""
+  library_prefix: "library"
   sse: ""
   secure: false
   verify_tls: false

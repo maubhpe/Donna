@@ -14,8 +14,11 @@ from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
-from donna_api.deps import Actor, get_actor
+from donna_api.deps import Actor, get_actor, settings_dep
+from donna_api.library_store import persist_library_item_bytes
 from donna_api.models import LibraryCollection, LibraryItem
+from donna_api.s3store import ObjectStoreError
+from donna_shared.egress import EgressDenied
 from donna_api.promote import (
     PromoteError,
     approve_promote,
@@ -252,8 +255,13 @@ def create_item(
     body: ItemIn,
     db: Session = Depends(get_db),
     actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    """Publish a text shelf entry directly into a library (local; rag_indexed=false)."""
+    """Publish a text shelf entry into a library (local; rag_indexed=false).
+
+    L1: item body bytes are written to the Library object store (s3.library_*),
+    never into the Matter vault prefix/paths.
+    """
     _require_lawyer(actor)
     coll = _get_org_collection(db, actor, key)
     title = (body.title or "").strip()
@@ -273,6 +281,20 @@ def create_item(
     )
     db.add(item)
     db.flush()
+    if cleaned:
+        try:
+            persist_library_item_bytes(
+                db,
+                config,
+                item,
+                cleaned.encode("utf-8"),
+                mime="text/plain; charset=utf-8",
+                filename="body.txt",
+            )
+        except EgressDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ObjectStoreError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
     audit(
         db,
         actor.id,
@@ -280,7 +302,7 @@ def create_item(
         "library.item.create",
         "library_item",
         item.id,
-        detail=f"collection={key}",
+        detail=f"collection={key};object_bucket={item.object_bucket or ''}",
     )
     db.commit()
     db.refresh(item)
@@ -418,8 +440,13 @@ def approve_promote_proposal(
     body: ReviewIn | None = None,
     db: Session = Depends(get_db),
     actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
 ) -> dict:
-    """T1/T3: Human Approve & publish — only then lands in Libraries (T2, rag_indexed=false)."""
+    """T1/T3: Human Approve & publish — only then lands in Libraries (T2, rag_indexed=false).
+
+    L1: landed LibraryItem body bytes go to the Library store (not Matter vault).
+    Promote Matter-unlink remains L2 — this only places new Library writes.
+    """
     row, matter = _require_proposal(db, actor, proposal_id)
     body = body or ReviewIn()
     try:
@@ -433,6 +460,22 @@ def approve_promote_proposal(
         )
     except PromoteError as exc:
         _raise(exc)
+    if row.library_item_id:
+        item = db.get(LibraryItem, row.library_item_id)
+        if item is not None and (item.body_text or "").strip():
+            try:
+                persist_library_item_bytes(
+                    db,
+                    config,
+                    item,
+                    (item.body_text or "").encode("utf-8"),
+                    mime="text/plain; charset=utf-8",
+                    filename="body.txt",
+                )
+            except EgressDenied as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from exc
+            except ObjectStoreError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
     audit(
         db,
         actor.id,

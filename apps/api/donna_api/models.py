@@ -484,7 +484,11 @@ class LibraryCollection(Base):
 
 
 class LibraryItem(Base):
-    """Published firm-library entry. Never auto-indexed to firm RAG in cw-5."""
+    """Published firm-library entry. Never auto-indexed to firm RAG in cw-5.
+
+    L1: optional object_key/object_bucket hold Library-store bytes (s3.library_*).
+    Those paths are never Matter vault keys (matter_id/… under vault prefix).
+    """
 
     __tablename__ = "library_items"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -493,6 +497,12 @@ class LibraryItem(Base):
     title: Mapped[str] = mapped_column(String(300), default="")
     summary: Mapped[str] = mapped_column(Text, default="")  # scrubbed preview only
     body_text: Mapped[str] = mapped_column(Text, default="")  # scrubbed land text; not vault bytes
+    # L1 Library object store (separate bucket/prefix from Matter vault)
+    object_key: Mapped[str] = mapped_column(String(600), default="")
+    object_bucket: Mapped[str] = mapped_column(String(200), default="")
+    filename: Mapped[str] = mapped_column(String(400), default="")
+    mime: Mapped[str] = mapped_column(String(200), default="")
+    byte_size: Mapped[int] = mapped_column(Integer, default=0)
     source_matter_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     source_file_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     source_kind: Mapped[str] = mapped_column(String(32), default="knowledge")  # file | knowledge | output
