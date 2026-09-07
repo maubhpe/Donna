@@ -88,6 +88,8 @@ s3:
   secret_key: ""
   path_style: true
   prefix: ""
+  library_bucket: ""
+  library_prefix: "library"
   sse: ""
   secure: false
   verify_tls: false

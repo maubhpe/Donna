@@ -120,3 +120,128 @@ def connectivity_test(target: StoreTarget, config: dict) -> dict:
         return {"ok": False, "error": str(exc)}
     except (BotoCoreError, ClientError, OSError, ObjectStoreError) as exc:
         return {"ok": False, "error": f"object store connectivity failed: {exc}"}
+
+
+# --- Library store (L1): isolated from Matter vault ---
+
+DEFAULT_LIBRARY_PREFIX = "library"
+
+
+def library_target_from_config(
+    config: dict,
+    matter_row: ObjectStoreConfig | None = None,
+) -> StoreTarget:
+    """StoreTarget for Library objects — never matter vault prefix/paths.
+
+    Reuses the same MinIO/S3 endpoint and credentials as the Matter store
+    (from config and optional org ObjectStoreConfig), but forces a distinct
+    bucket and/or key prefix via s3.library_bucket / s3.library_prefix so
+    Library bytes never land under Matter object paths.
+
+    Compose/infra recreate is not required: same MinIO service; optional
+    library_bucket is created on first write when missing.
+    """
+    s3 = config.get("s3") or {}
+    base = target_from_row(matter_row, config)
+    lib_bucket = str(s3.get("library_bucket") or "").strip() or base.bucket
+    # Explicit empty string in yaml still means "use default isolation prefix"
+    # when sharing the matter bucket.
+    if "library_prefix" in s3:
+        raw_prefix = s3.get("library_prefix")
+        lib_prefix = str(raw_prefix if raw_prefix is not None else DEFAULT_LIBRARY_PREFIX).strip()
+    else:
+        lib_prefix = DEFAULT_LIBRARY_PREFIX
+    matter_prefix = (base.prefix or "").rstrip("/")
+    same_bucket = lib_bucket == base.bucket
+    if same_bucket and (not lib_prefix or lib_prefix == matter_prefix):
+        # Fail closed on accidental overlap with Matter vault layout.
+        lib_prefix = DEFAULT_LIBRARY_PREFIX if matter_prefix != DEFAULT_LIBRARY_PREFIX else "library-store"
+    if not lib_prefix:
+        # Dedicated bucket may use empty prefix; same-bucket already forced above.
+        lib_prefix = "" if not same_bucket else DEFAULT_LIBRARY_PREFIX
+    return StoreTarget(
+        endpoint=base.endpoint,
+        region=base.region,
+        bucket=lib_bucket,
+        access_key=base.access_key,
+        secret_key=base.secret_key,
+        secure=base.secure,
+        prefix=lib_prefix,
+    )
+
+
+def library_object_key(org_id: str, collection_id: str, item_id: str, filename: str = "body.txt") -> str:
+    """Relative key (prefix applied by put_bytes). Never matter_id-scoped."""
+    safe = (filename or "body.txt").replace("/", "_").replace("\\", "_").strip() or "body.txt"
+    oid = (org_id or "org").strip() or "org"
+    cid = (collection_id or "collection").strip() or "collection"
+    iid = (item_id or "item").strip() or "item"
+    return f"{oid}/{cid}/{iid}-{safe}"
+
+
+def ensure_bucket(target: StoreTarget, config: dict) -> None:
+    """Create bucket if missing (reuse existing MinIO; no Compose volume changes)."""
+    try:
+        client = _client(target, config)
+        try:
+            client.head_bucket(Bucket=target.bucket)
+        except ClientError:
+            client.create_bucket(Bucket=target.bucket)
+    except EgressDenied:
+        raise
+    except (BotoCoreError, ClientError, OSError) as exc:
+        raise ObjectStoreError(f"could not ensure library bucket {target.bucket!r}: {exc}") from exc
+
+
+def put_library_bytes(
+    target: StoreTarget,
+    config: dict,
+    *,
+    org_id: str,
+    collection_id: str,
+    item_id: str,
+    data: bytes,
+    mime: str = "text/plain; charset=utf-8",
+    filename: str = "body.txt",
+    matter_row: ObjectStoreConfig | None = None,
+) -> str:
+    """Write Library item bytes into the Library store (not Matter vault)."""
+    if not is_library_target(target, config, matter_row):
+        raise ObjectStoreError("refusing to write Library bytes to a Matter-scoped store target")
+    ensure_bucket(target, config)
+    key = library_object_key(org_id, collection_id, item_id, filename)
+    full = put_bytes(target, config, key, data, mime)
+    assert_library_object_key(full, target)
+    return full
+
+
+def is_library_target(target: StoreTarget, config: dict, matter_row: ObjectStoreConfig | None = None) -> bool:
+    """True when target differs from the Matter vault bucket+prefix pair."""
+    matter = target_from_row(matter_row, config)
+    matter_bucket = matter.bucket
+    matter_prefix = (matter.prefix or "").rstrip("/")
+    lib_prefix = (target.prefix or "").rstrip("/")
+    if target.bucket != matter_bucket:
+        return True
+    return bool(lib_prefix) and lib_prefix != matter_prefix
+
+
+def assert_library_object_key(object_key: str, target: StoreTarget) -> None:
+    """Ensure stored key is under the Library prefix (when set) and org/collection shaped."""
+    key = (object_key or "").lstrip("/")
+    if not key:
+        raise ObjectStoreError("Library object_key is empty")
+    prefix = (target.prefix or "").rstrip("/")
+    if prefix:
+        if key != prefix and not key.startswith(prefix + "/"):
+            raise ObjectStoreError(
+                f"Library object_key {key!r} is not under library prefix {prefix!r}"
+            )
+        rest = key[len(prefix) + 1 :] if key.startswith(prefix + "/") else ""
+    else:
+        rest = key
+    parts = [p for p in rest.split("/") if p]
+    if len(parts) < 3:
+        raise ObjectStoreError(
+            "Library object_key must be org_id/collection_id/item-file (not Matter-scoped)"
+        )
