@@ -220,11 +220,6 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
 
   return (
     <div className="stack cc-shell">
-      <p className="muted">
-        See how the firm is using Donna. Usage, active matters, and who&apos;s busy — for admins
-        only. Download a CSV anytime; nothing leaves this host.
-      </p>
-
       <div className="cc-filters row">
         <label className="field">
           Window

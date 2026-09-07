@@ -236,7 +236,6 @@ export function StoragePane() {
   return (
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
-        <p className="provider-lead">Configure local object store</p>
         <Button type="button" onClick={openCreate} disabled={creating}>
           New
         </Button>
@@ -497,7 +496,6 @@ export function KnowledgePane() {
   return (
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
-        <p className="provider-lead">Configure local Qdrant</p>
         <Button type="button" onClick={openCreate} disabled={creating}>
           New
         </Button>

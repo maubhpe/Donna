@@ -358,7 +358,6 @@ export function ProvidersPane() {
   return (
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
-        <p className="provider-lead">Configure local model providers</p>
         <Button type="button" onClick={openCreate} disabled={creating}>
           New
         </Button>
