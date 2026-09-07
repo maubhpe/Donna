@@ -8,13 +8,21 @@ embed_model) which must be allowlisted and non-empty. Empty vector URL, empty
 inference.base_url, or empty embed_model skips vector and returns FTS-only
 results. Donna does not call a public embed API, does not invent a Qdrant host,
 and does not use pgvector.
+
+L4: optional Library shelf retrieval is gated by library_retrieval / library_on.
+When off, only matter vault hits are returned. When on, approved org Library
+items (title/summary/body_text) are merged with matter hits. Chat history is
+supplied by the chat/tool loop separately — not by this module.
 """
 
 from __future__ import annotations
 
+import re
+
 from sqlalchemy.orm import Session
 
-from donna_api.models import Chunk, File, VectorStoreConfig
+from donna_api.memory import library_retrievable
+from donna_api.models import Chunk, File, LibraryItem, VectorStoreConfig
 from donna_api.citations import enrich_hits
 from donna_api.retrieval import fts_search, get_vector_driver, rrf_merge
 from donna_api.runtime import vector_url
@@ -88,7 +96,61 @@ def maybe_index_vectors(
         return
 
 
-def hybrid_retrieve(db: Session, config: dict, matter_id: str, query: str, k: int = 8) -> list[dict]:
+def library_retrieve(
+    db: Session,
+    org_id: str,
+    query: str,
+    *,
+    library_on: bool,
+    k: int = 8,
+) -> list[dict]:
+    """Opt-in firm Library shelf search (L4). No-op when library_on is false.
+
+    Keyword match over approved LibraryItem title/summary/body_text for the org.
+    Does not touch Matter vault chunks or object-store bytes.
+    """
+    if not library_on:
+        return []
+    q = (query or "").strip()
+    if not q or not (org_id or "").strip():
+        return []
+    tokens = [t for t in re.split(r"\W+", q.lower()) if t]
+    if not tokens:
+        return []
+    items = db.query(LibraryItem).filter(LibraryItem.org_id == org_id).all()
+    scored: list[tuple[float, LibraryItem]] = []
+    for item in items:
+        if not library_retrievable(item, library_on=True):
+            continue
+        hay = f"{item.title or ''} {item.summary or ''} {item.body_text or ''}".lower()
+        score = sum(1.0 for t in tokens if t in hay)
+        if score:
+            scored.append((score, item))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    out: list[dict] = []
+    for score, item in scored[: max(1, int(k or 8))]:
+        snippet = (item.body_text or item.summary or item.title or "")[:400]
+        fname = (item.filename or "").strip() or (item.title or "library-item")
+        out.append(
+            {
+                "chunk_id": None,
+                "file_id": None,
+                "library_item_id": item.id,
+                "filename": fname,
+                "locator": f"library:{item.id}",
+                "ordinal": 0,
+                "quote": snippet,
+                "snippet": snippet,
+                "start": None,
+                "end": None,
+                "score": float(score),
+                "source": "library",
+            }
+        )
+    return out
+
+
+def _matter_hybrid(db: Session, config: dict, matter_id: str, query: str, k: int) -> list[dict]:
     fts_hits = fts_search(db, matter_id, query, limit=k)
     embed_url, embed_model, api_key = _embed_cfg(config)
     row = _active_vector_row(db)
@@ -108,3 +170,38 @@ def hybrid_retrieve(db: Session, config: dict, matter_id: str, query: str, k: in
     if vec_hits:
         return enrich_hits(db, rrf_merge(fts_hits, vec_hits, k=k), matter_id)
     return enrich_hits(db, fts_hits, matter_id)
+
+
+def hybrid_retrieve(
+    db: Session,
+    config: dict,
+    matter_id: str,
+    query: str,
+    k: int = 8,
+    *,
+    org_id: str = "",
+    library_retrieval: bool = False,
+    library_on: bool | None = None,
+) -> list[dict]:
+    """Matter vault hybrid retrieve; optionally merge Library shelf when opted in (L4).
+
+    library_retrieval / library_on default false — Library is never queried unless
+    the Legal Assistant Library chip (or equivalent chat body flag) is on.
+    """
+    use_library = bool(library_retrieval if library_on is None else library_on)
+    matter_hits = _matter_hybrid(db, config, matter_id, query, k)
+    if not use_library:
+        return matter_hits
+    lib_hits = library_retrieve(
+        db,
+        org_id or "",
+        query,
+        library_on=True,
+        k=k,
+    )
+    if not lib_hits:
+        return matter_hits
+    # Matter + Library: keep both sources, prefer higher score, cap at 2k.
+    combined = list(matter_hits) + list(lib_hits)
+    combined.sort(key=lambda h: float(h.get("score") or 0), reverse=True)
+    return combined[: max(int(k or 8) * 2, int(k or 8))]

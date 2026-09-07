@@ -473,6 +473,8 @@ export function LegalAssistant({
           run: true,
           // Single (default) → Counsel tool loop with skill-slug tools; Team → specialist plan.
           workforce: workforceMode === true,
+          // L4: Library On/Off chip → backend retrieve gate (Library + Matter + chat when on).
+          library_retrieval: libraryOn === true,
           ...extra,
         },
         (ev: ChatEvent) => {
@@ -1180,11 +1182,7 @@ export function LegalAssistant({
               key={action.id}
               className="chat-chip"
               type="button"
-              disabled={
-                !canCompose ||
-                !matterId ||
-                (action.id === "search_vault" && !libraryOn)
-              }
+              disabled={!canCompose || !matterId}
               onClick={() => applyQuickAction(action, empty && action.id !== "search_vault")}
             >
               {action.label}

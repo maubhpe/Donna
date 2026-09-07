@@ -26,11 +26,23 @@ class ToolResult:
 
 
 class Sandbox:
-    def __init__(self, db: Session, config: dict, matter_id: str, actor_id: str = ""):
+    def __init__(
+        self,
+        db: Session,
+        config: dict,
+        matter_id: str,
+        actor_id: str = "",
+        *,
+        org_id: str = "",
+        library_retrieval: bool = False,
+    ):
         self.db = db
         self.config = config
         self.matter_id = matter_id
         self.actor_id = actor_id
+        self.org_id = org_id or ""
+        # L4: Library shelf opt-in for this run (default off).
+        self.library_retrieval = bool(library_retrieval)
         self.citations: list[dict] = []
         self._slugs = enabled_slugs(db)
 
@@ -79,9 +91,25 @@ class Sandbox:
         )
 
     def vault_search(self, query: str = "", k: int = 8, **_kwargs) -> ToolResult:
-        hits = hybrid_retrieve(self.db, self.config, self.matter_id, query, k=k)
+        # Matter vault always; Library shelf only when library_retrieval is on (L4).
+        hits = hybrid_retrieve(
+            self.db,
+            self.config,
+            self.matter_id,
+            query,
+            k=k,
+            org_id=self.org_id,
+            library_retrieval=self.library_retrieval,
+        )
         self.citations.extend(hits)
-        return ToolResult(ok=True, data={"hits": hits})
+        return ToolResult(
+            ok=True,
+            data={
+                "hits": hits,
+                "library_retrieval": self.library_retrieval,
+                "sources": sorted({str(h.get("source") or "") for h in hits if h.get("source")}),
+            },
+        )
 
     def grep_files(self, pattern: str = "", k: int = 20, **_kwargs) -> ToolResult:
         try:

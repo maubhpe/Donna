@@ -67,6 +67,13 @@ class ChatIn(BaseModel):
     steps: list[PlanStepIn] = []
     # cw-6 / B5: Team = specialist plan path; Single (default) = Counsel tool loop
     workforce: bool = False
+    # L4: Library shelf opt-in for this run (Legal Assistant Library On/Off chip).
+    # Prefer library_retrieval; use_libraries is an accepted alias.
+    library_retrieval: bool = False
+    use_libraries: bool = False
+
+    def wants_library(self) -> bool:
+        return bool(self.library_retrieval or self.use_libraries)
 
 
 class PlanIn(BaseModel):
@@ -89,6 +96,11 @@ class RejectIn(BaseModel):
 class RetrieveIn(BaseModel):
     query: str
     k: int = 8
+    library_retrieval: bool = False
+    use_libraries: bool = False
+
+    def wants_library(self) -> bool:
+        return bool(self.library_retrieval or self.use_libraries)
 
 
 class ToolIn(BaseModel):
@@ -106,6 +118,11 @@ class ToolIn(BaseModel):
     ordinal: int | None = None
     start: int | None = None
     end: int | None = None
+    library_retrieval: bool = False
+    use_libraries: bool = False
+
+    def wants_library(self) -> bool:
+        return bool(self.library_retrieval or self.use_libraries)
 
 
 def _inf(config: dict) -> dict:
@@ -223,8 +240,30 @@ def invoke_closed_tool(
         raise HTTPException(status_code=400, detail="matter_id required")
     matter = _get_matter(db, actor, body.matter_id)
     if name == "vault_search":
-        hits = hybrid_retrieve(db, config, matter.id, body.query or "", 8)
-        return {"tool": name, "hits": hits, "mode": "hybrid" if hits and hits[0].get("source") == "hybrid" else "fts"}
+        hits = hybrid_retrieve(
+            db,
+            config,
+            matter.id,
+            body.query or "",
+            8,
+            org_id=actor.org_id,
+            library_retrieval=body.wants_library(),
+        )
+        mode = "fts"
+        if hits:
+            src = hits[0].get("source")
+            if src == "hybrid":
+                mode = "hybrid"
+            elif src == "library":
+                mode = "library"
+            elif any(h.get("source") == "library" for h in hits):
+                mode = "matter+library"
+        return {
+            "tool": name,
+            "hits": hits,
+            "mode": mode,
+            "library_retrieval": body.wants_library(),
+        }
     if name == "list_files":
         files = db.query(File).filter(File.matter_id == matter.id, File.deleted_at.is_(None)).all()
         return {"tool": name, "files": [{"id": f.id, "filename": f.filename} for f in files]}
@@ -291,9 +330,21 @@ def retrieve(
     config: dict = Depends(settings_dep),
 ) -> dict:
     _get_matter(db, actor, matter_id)
-    hits = hybrid_retrieve(db, config, matter_id, body.query, body.k)
-    mode = "hybrid" if any(h.get("source") == "hybrid" for h in hits) else "fts"
-    return {"hits": hits, "mode": mode}
+    hits = hybrid_retrieve(
+        db,
+        config,
+        matter_id,
+        body.query,
+        body.k,
+        org_id=actor.org_id,
+        library_retrieval=body.wants_library(),
+    )
+    mode = "fts"
+    if any(h.get("source") == "hybrid" for h in hits):
+        mode = "hybrid"
+    elif any(h.get("source") == "library" for h in hits):
+        mode = "matter+library" if any(h.get("source") != "library" for h in hits) else "library"
+    return {"hits": hits, "mode": mode, "library_retrieval": body.wants_library()}
 
 
 @router.get("/conversations")
@@ -621,6 +672,7 @@ def chat_stream(
                 query=body.text,
                 conversation_id=convo.id,
                 require_approve_writes=False,
+                library_retrieval=body.wants_library(),
             )
         except (InferenceNotConfigured, EgressDenied) as exc:
             counsel_view = {
@@ -712,7 +764,16 @@ def chat_stream(
     if counsel_view and counsel_view.get("citations"):
         hits = list(counsel_view.get("citations") or [])
     else:
-        hits = hybrid_retrieve(db, config, matter.id, body.text, 6)
+        # Fallback retrieve: Matter always; Library only when Library chip is on (L4).
+        hits = hybrid_retrieve(
+            db,
+            config,
+            matter.id,
+            body.text,
+            6,
+            org_id=actor.org_id,
+            library_retrieval=body.wants_library(),
+        )
     prior = (
         db.query(Message)
         .filter(Message.conversation_id == convo.id)

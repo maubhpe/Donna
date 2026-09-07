@@ -83,4 +83,17 @@ def index_library_item(db: Session, item: LibraryItem, *, allow: bool) -> Librar
 
 
 def library_retrievable(item: LibraryItem, *, library_on: bool) -> bool:
-    return bool(library_on and item.rag_indexed and item.approved_by)
+    """L4: Library shelf is opt-in per run.
+
+    Requires the lawyer's Library On toggle and a human-approved shelf row.
+    Phase 6 vector RAG may additionally set rag_indexed; until then approved
+    shelf text (title/summary/body_text) is searchable when library_on.
+    """
+    if not library_on:
+        return False
+    if not (item.approved_by or "").strip():
+        return False
+    # Prefer rag_indexed when Phase 6 has marked the row; otherwise approved shelf text.
+    if item.rag_indexed:
+        return True
+    return bool((item.title or "").strip() or (item.summary or "").strip() or (item.body_text or "").strip())
