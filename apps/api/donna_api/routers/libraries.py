@@ -1,6 +1,8 @@
-"""Libraries CRUD + governed promote-to-library API (cw-5 / B6).
+"""Libraries CRUD + governed promote-to-library API (cw-5 / B6) + L3 upload/browse.
 
 Libraries shelves are local org knowledge (not matter vault). Promote stays human-gated.
+L3: direct multipart upload lands bytes in the L1 Library object store (not Matter vault);
+browse lists/views shelf files. Firm uploads keep L2 rules (no Matter link on items).
 Local-only; no vault upload; no cloud DMS; no firm RAG auto-index.
 """
 
@@ -8,14 +10,15 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File as FileUpload, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, settings_dep
-from donna_api.library_store import persist_library_item_bytes
+from donna_api.library_store import persist_library_item_bytes, read_library_item_bytes, store_configured
 from donna_api.models import LibraryCollection, LibraryItem
 from donna_api.s3store import ObjectStoreError
 from donna_shared.egress import EgressDenied
@@ -274,6 +277,9 @@ def create_item(
         title=title[:300],
         summary=cleaned[:800],
         body_text=cleaned,
+        # L2 firm-only: text publish also has no Matter link
+        source_matter_id=None,
+        source_file_id=None,
         source_kind="knowledge",
         created_by=actor.id,
         approved_by=actor.id,
@@ -307,6 +313,137 @@ def create_item(
     db.commit()
     db.refresh(item)
     return {"item": item_out(item, coll)}
+
+
+
+@router.post("/libraries/collections/{key}/files")
+async def upload_library_file(
+    key: str,
+    upload: UploadFile = FileUpload(...),
+    title: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> dict:
+    """L3: Direct file upload into a Library (bytes → L1 library store, not Matter vault).
+
+    Firm-wide (L2): source_matter_id / source_file_id stay null — no Matter link on the shelf row.
+    """
+    _require_lawyer(actor)
+    coll = _get_org_collection(db, actor, key)
+    data = await upload.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="empty upload")
+    fname = (upload.filename or "upload").replace("/", "_").replace("\\", "_").strip() or "upload"
+    mime = (upload.content_type or "application/octet-stream").strip() or "application/octet-stream"
+    display = (title or "").strip() or fname
+    body_text = ""
+    summary = f"{fname} ({mime}, {len(data)} bytes)"
+    if mime.startswith("text/") or fname.lower().endswith((".txt", ".md", ".csv", ".json", ".xml", ".html", ".htm")):
+        try:
+            body_text = scrub_text(data.decode("utf-8", errors="replace"), max_len=20000)
+            summary = body_text[:800] if body_text else summary
+        except Exception:
+            body_text = ""
+    item = LibraryItem(
+        org_id=actor.org_id,
+        collection_id=coll.id,
+        title=display[:300],
+        summary=summary[:800],
+        body_text=body_text,
+        # L2 firm-only: never link Matter on direct Library uploads
+        source_matter_id=None,
+        source_file_id=None,
+        source_kind="upload",
+        created_by=actor.id,
+        approved_by=actor.id,
+        rag_indexed=False,
+        filename=fname[:400],
+        mime=mime[:200],
+        byte_size=len(data),
+    )
+    db.add(item)
+    db.flush()
+    if not store_configured(config):
+        # Without an object-store endpoint, text shelf still works; binary needs the library store.
+        if not body_text:
+            raise HTTPException(
+                status_code=503,
+                detail="library object store is not configured; cannot store binary upload",
+            )
+    else:
+        try:
+            persist_library_item_bytes(
+                db,
+                config,
+                item,
+                data,
+                mime=mime,
+                filename=fname,
+            )
+        except EgressDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ObjectStoreError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    audit(
+        db,
+        actor.id,
+        actor.org_id,
+        "library.file.upload",
+        "library_item",
+        item.id,
+        detail=f"collection={key};filename={fname};object_bucket={item.object_bucket or ''};object_key={item.object_key or ''}",
+    )
+    db.commit()
+    db.refresh(item)
+    return {"item": item_out(item, coll)}
+
+
+@router.get("/libraries/collections/{key}/files")
+def list_library_files(
+    key: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    """L3: Browse files inside a Library (same shelf rows as /libraries/items?collection_key=)."""
+    _get_org_collection(db, actor, key)
+    rows = list_library_items(db, org_id=actor.org_id, collection_key=key)
+    db.commit()
+    return {
+        "files": [item_out(item, coll) for item, coll in rows],
+        "collection_key": key,
+        "firm_rag": "opt-in-later",
+    }
+
+
+@router.get("/libraries/items/{item_id}/content")
+def library_item_content(
+    item_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+):
+    """L3: Read Library item bytes from the library store (or body_text fallback). Not Matter vault."""
+    item = db.get(LibraryItem, item_id)
+    if item is None or item.org_id != actor.org_id:
+        raise HTTPException(status_code=404, detail="item not found")
+    data: bytes | None = None
+    if (item.object_key or "").strip():
+        try:
+            data = read_library_item_bytes(db, config, item)
+        except EgressDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ObjectStoreError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if data is None and (item.body_text or "").strip():
+        data = (item.body_text or "").encode("utf-8")
+    if data is None:
+        raise HTTPException(status_code=404, detail="no content for item")
+    mime = (item.mime or "application/octet-stream").split(";")[0].strip() or "application/octet-stream"
+    headers = {}
+    if item.filename:
+        headers["Content-Disposition"] = f'attachment; filename="{item.filename}"'
+    return Response(content=data, media_type=mime, headers=headers)
 
 
 @router.get("/libraries/items/{item_id}")

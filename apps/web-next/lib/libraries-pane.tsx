@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { Pane } from "./panes";
 
@@ -17,6 +17,14 @@ type LibraryItem = {
   summary?: string;
   collection_key?: string;
   rag_indexed?: boolean;
+  filename?: string;
+  mime?: string;
+  byte_size?: number;
+  object_key?: string;
+  object_bucket?: string;
+  source_matter_id?: string | null;
+  source_file_id?: string | null;
+  source_kind?: string;
 };
 
 function Err({ text }: { text: string }) {
@@ -25,6 +33,18 @@ function Err({ text }: { text: string }) {
       {text}
     </p>
   ) : null;
+}
+
+function fileMeta(item: LibraryItem): string {
+  const parts: string[] = [];
+  if (item.filename) parts.push(item.filename);
+  if (typeof item.byte_size === "number" && item.byte_size > 0) {
+    parts.push(`${item.byte_size} bytes`);
+  }
+  if (item.mime) parts.push(item.mime);
+  if (item.object_key) parts.push("library store");
+  else if (item.summary) parts.push(item.summary.slice(0, 80));
+  return parts.join(" · ") || "Library item";
 }
 
 export function LibrariesPane({
@@ -46,22 +66,39 @@ export function LibrariesPane({
   const [uploadBody, setUploadBody] = useState("");
   const [viewingItemId, setViewingItemId] = useState("");
   const [viewBody, setViewBody] = useState("");
+  const [viewMeta, setViewMeta] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  async function reload() {
-    const [cols, listed] = await Promise.all([
-      api<{ collections: LibraryCollection[] }>("/libraries/collections"),
-      api<{ items: LibraryItem[] }>("/libraries/items"),
-    ]);
+  async function reloadCollections() {
+    const cols = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
     setCollections(cols.collections || []);
-    setItems(listed.items || []);
+  }
+
+  async function reloadOpenFiles(key: string) {
+    if (!key) {
+      const listed = await api<{ items: LibraryItem[] }>("/libraries/items");
+      setItems(listed.items || []);
+      return;
+    }
+    const listed = await api<{ files: LibraryItem[] }>(`/libraries/collections/${encodeURIComponent(key)}/files`);
+    setItems(listed.files || []);
   }
 
   useEffect(() => {
-    reload().catch((err) => setError(err instanceof Error ? err.message : "load failed"));
+    reloadCollections()
+      .then(() => reloadOpenFiles(""))
+      .catch((err) => setError(err instanceof Error ? err.message : "load failed"));
   }, []);
 
+  useEffect(() => {
+    if (!openKey) return;
+    setPending(true);
+    reloadOpenFiles(openKey)
+      .catch((err) => setError(err instanceof Error ? err.message : "load failed"))
+      .finally(() => setPending(false));
+  }, [openKey]);
+
   const open = collections.find((c) => c.key === openKey) || null;
-  const openItems = items.filter((i) => !openKey || i.collection_key === openKey);
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -75,7 +112,7 @@ export function LibrariesPane({
       setCreating(false);
       setName("");
       setDescription("");
-      await reload();
+      await reloadCollections();
       if (r.collection?.key) setOpenKey(r.collection.key);
     } catch (err) {
       setError(err instanceof Error ? err.message : "create failed");
@@ -96,7 +133,7 @@ export function LibrariesPane({
           description: editDescription.trim(),
         }),
       });
-      await reload();
+      await reloadCollections();
     } catch (err) {
       setError(err instanceof Error ? err.message : "save failed");
     } finally {
@@ -112,11 +149,37 @@ export function LibrariesPane({
     try {
       await api(`/libraries/collections/${open.key}`, { method: "DELETE" });
       setOpenKey("");
-      await reload();
+      await reloadCollections();
+      await reloadOpenFiles("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "delete failed");
     } finally {
       setPending(false);
+    }
+  }
+
+  async function onUploadFile(fileList: FileList | null) {
+    if (!open || !fileList?.length) return;
+    setPending(true);
+    setError("");
+    try {
+      for (const file of Array.from(fileList)) {
+        const fd = new FormData();
+        fd.append("upload", file);
+        if (uploadTitle.trim()) fd.append("title", uploadTitle.trim());
+        await api<{ item: LibraryItem }>(`/libraries/collections/${open.key}/files`, {
+          method: "POST",
+          body: fd,
+        });
+      }
+      setUploadTitle("");
+      await reloadOpenFiles(open.key);
+      await reloadCollections();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "upload failed");
+    } finally {
+      setPending(false);
+      if (fileInput.current) fileInput.current.value = "";
     }
   }
 
@@ -132,7 +195,7 @@ export function LibrariesPane({
       });
       setUploadTitle("");
       setUploadBody("");
-      await reload();
+      await reloadOpenFiles(open.key);
     } catch (err) {
       setError(err instanceof Error ? err.message : "add failed");
     } finally {
@@ -146,7 +209,20 @@ export function LibrariesPane({
     try {
       const r = await api<{ item: LibraryItem & { body_text?: string } }>(`/libraries/items/${id}`);
       setViewingItemId(id);
-      setViewBody(r.item.body_text || r.item.summary || "");
+      setViewMeta(fileMeta(r.item));
+      let body = r.item.body_text || "";
+      if (!body && (r.item.mime || "").startsWith("text/")) {
+        try {
+          const res = await fetch(`/v1/libraries/items/${id}/content`, { credentials: "include" });
+          if (res.ok) body = await res.text();
+        } catch {
+          /* keep empty */
+        }
+      }
+      if (!body) {
+        body = r.item.summary || (r.item.filename ? `(binary file: ${r.item.filename})` : "(empty)");
+      }
+      setViewBody(body);
     } catch (err) {
       setError(err instanceof Error ? err.message : "view failed");
     } finally {
@@ -162,8 +238,10 @@ export function LibrariesPane({
       if (viewingItemId === id) {
         setViewingItemId("");
         setViewBody("");
+        setViewMeta("");
       }
-      await reload();
+      if (openKey) await reloadOpenFiles(openKey);
+      else await reloadOpenFiles("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "delete failed");
     } finally {
@@ -207,6 +285,8 @@ export function LibrariesPane({
             setError("");
             setViewingItemId("");
             setViewBody("");
+            setViewMeta("");
+            void reloadOpenFiles("").catch(() => undefined);
           }}
         >
           ← All libraries
@@ -230,15 +310,15 @@ export function LibrariesPane({
         </div>
         <Err text={error} />
         <h2 className="workflows-section-title">Files</h2>
-        {openItems.length === 0 ? (
-          <p className="muted">No files in this library yet.</p>
+        {items.length === 0 ? (
+          <p className="muted">No files in this library yet. Upload a file below.</p>
         ) : (
           <ul className="matter-list">
-            {openItems.map((item) => (
+            {items.map((item) => (
               <li key={item.id} className="matter-row">
                 <div className="matter-card matter-card-main">
                   <span className="matter-card-title">{item.title}</span>
-                  <span className="matter-card-meta">{item.summary || "Library item"}</span>
+                  <span className="matter-card-meta">{fileMeta(item)}</span>
                 </div>
                 <div className="row matters-toolbar">
                   <button className="btn" type="button" disabled={pending} onClick={() => void onViewItem(item.id)}>
@@ -255,6 +335,7 @@ export function LibrariesPane({
         {viewingItemId ? (
           <div className="stack">
             <h2 className="workflows-section-title">View file</h2>
+            {viewMeta ? <p className="muted">{viewMeta}</p> : null}
             <pre className="muted" style={{ whiteSpace: "pre-wrap", margin: 0 }}>
               {viewBody || "(empty)"}
             </pre>
@@ -264,14 +345,36 @@ export function LibrariesPane({
               onClick={() => {
                 setViewingItemId("");
                 setViewBody("");
+                setViewMeta("");
               }}
             >
               Close view
             </button>
           </div>
         ) : null}
+        <div className="stack">
+          <h2 className="workflows-section-title">Upload file</h2>
+          <p className="muted">
+            Files land in this Library object store (not the Matter vault). Uploaded items are firm-wide with no Matter
+            link.
+          </p>
+          <label className="field">
+            Title (optional)
+            <input
+              value={uploadTitle}
+              onChange={(e) => setUploadTitle(e.target.value)}
+              placeholder="Defaults to filename"
+            />
+          </label>
+          <input
+            ref={fileInput}
+            type="file"
+            disabled={pending}
+            onChange={(e) => void onUploadFile(e.target.files)}
+          />
+        </div>
         <form className="stack" onSubmit={(e) => void onAddItem(e)}>
-          <h2 className="workflows-section-title">Upload / Publish</h2>
+          <h2 className="workflows-section-title">Or publish text</h2>
           <label className="field">
             Title
             <input value={uploadTitle} onChange={(e) => setUploadTitle(e.target.value)} required />
@@ -281,7 +384,7 @@ export function LibrariesPane({
             <textarea value={uploadBody} onChange={(e) => setUploadBody(e.target.value)} rows={4} />
           </label>
           <button className="btn primary" type="submit" disabled={pending || !uploadTitle.trim()}>
-            {pending ? "Saving…" : "Publish"}
+            {pending ? "Saving…" : "Publish text"}
           </button>
         </form>
         {onGo ? (

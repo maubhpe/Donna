@@ -72,16 +72,19 @@ Human install and product overview live in the root [README](../README.md). This
 - Playbook start may tag `workforce_mode` but keeps the playbook step graph; promote/vault upload unchanged.
 - Responses expose `workforce_mode` on journal run JSON (ids + titles only; no prompts/secrets). No Electron, no cloud, no AGPL deps.
 
-## Libraries + promote (cw-5)
+## Libraries + promote (cw-5) + L3 upload/browse
 
 - `GET /v1/libraries/collections` — org shelves (legislation / forms / precedents); seeded on first visit.
 - `GET /v1/libraries/items` — published firm-library entries (`rag_indexed` always false in this cut — no silent firm RAG).
+- `POST /v1/libraries/collections/{key}/files` — **L3** multipart direct upload (`upload` file + optional `title`); bytes go to the L1 Library object store (`s3.library_*`), never Matter vault. Shelf row is firm-only (`source_matter_id` / `source_file_id` null — L2).
+- `GET /v1/libraries/collections/{key}/files` — **L3** browse files inside one Library (same rows as items filtered by collection).
+- `GET /v1/libraries/items/{id}/content` — **L3** read Library store bytes (or body_text fallback); not Matter vault.
 - `GET /v1/libraries/proposals?matter_id=` — promote proposal journal (ids/status + scrub preview; no secrets).
 - `POST /v1/matters/{id}/promote` — lawyer proposes (file / knowledge / output); creates `proposed` only.
 - `GET /v1/promote/{id}` — scrub preview for human review.
 - `POST /v1/promote/{id}/approve` — **app_admin or matter owner** only → lands `LibraryItem`; never auto-indexes RAG.
 - `POST /v1/promote/{id}/reject` | `/cancel` — fail-closed; no Library write.
-- No vault upload / cloud DMS / new egress in this surface.
+- No Matter-vault upload / cloud DMS / new egress in this surface; Library uploads reuse existing MinIO via library prefix/bucket.
 
 ## Quick health check
 
