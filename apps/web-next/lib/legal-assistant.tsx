@@ -876,8 +876,8 @@ export function LegalAssistant({
   return (
     <div className="chat">
       <div className="chat-matter-bar">
-        <div className="chat-matter-chip flex items-center gap-2">
-          <span className="text-sm text-[var(--muted)]">Matter</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm text-[var(--muted)] shrink-0">Matter</span>
           <Select
             value={matterId || undefined}
             disabled={!ready}
@@ -885,7 +885,7 @@ export function LegalAssistant({
           >
             <SelectTrigger
               id="la-matter-vault"
-              className="h-9 w-[min(16rem,42vw)]"
+              className="h-9 w-[min(16rem,42vw)] max-w-full"
               aria-label="Matter"
             >
               <SelectValue placeholder="Choose a matter" />
@@ -960,7 +960,7 @@ export function LegalAssistant({
           </div>
         ) : null}
         {messages.map((m) => (
-          <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
+          <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-msg"}>
             {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
             {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
           </div>
@@ -1235,25 +1235,23 @@ export function LegalAssistant({
               <Icon.Plus />
             </Button>
 
-            <div className="chat-composer-model">
-              <span className="sr-only">Model</span>
-              <Select
-                value={model || undefined}
-                disabled={!models.length}
-                onValueChange={(value) => setModel(value)}
-              >
-                <SelectTrigger className="h-9 min-w-[8rem]" aria-label="Model">
-                  <SelectValue placeholder="Model" />
-                </SelectTrigger>
-                <SelectContent>
-                  {models.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <span className="sr-only">Model</span>
+            <Select
+              value={model || undefined}
+              disabled={!models.length}
+              onValueChange={(value) => setModel(value)}
+            >
+              <SelectTrigger className="h-9 min-w-[8rem]" aria-label="Model">
+                <SelectValue placeholder="Model" />
+              </SelectTrigger>
+              <SelectContent>
+                {models.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             <span className="chat-composer-toolbar-spacer" aria-hidden />
 

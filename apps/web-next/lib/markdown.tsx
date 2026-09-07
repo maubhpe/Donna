@@ -78,6 +78,11 @@ export function AssistantMarkdown({ content, className }: { content: string; cla
         remarkPlugins={[remarkGfm]}
         components={{
           code: ShikiCode,
+          table: ({ children }) => (
+            <div className="chat-md-table-wrap">
+              <table>{children}</table>
+            </div>
+          ),
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noreferrer noopener">
               {children}
