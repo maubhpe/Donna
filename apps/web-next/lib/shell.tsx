@@ -1,12 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api, type DonnaUser } from "./api";
 import { queryKeys } from "./query";
 import {
-  Bell,
   BookOpen,
   ChevronRight,
   Clock3,
@@ -15,7 +14,6 @@ import {
   History,
   MessageSquare,
   PanelLeft,
-  Search,
   Settings,
   Shield,
   Table2,
@@ -23,7 +21,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Input } from "@/components/ui/input";
 import { applyPrefs, loadPrefs } from "./prefs";
 import { touchRecent, type MatterRow } from "./recents";
 import { PANE_TITLE, RightPane, type Pane } from "./panes";
@@ -77,8 +74,6 @@ export function AppShell({ me }: Props) {
   });
   const [userOpen, setUserOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(Boolean(query) || pane === "matters");
-  const [searchDraft, setSearchDraft] = useState(query);
   const [matterTitle, setMatterTitle] = useState("");
   const [railCollapsed, setRailCollapsed] = useState(false);
 
@@ -102,7 +97,6 @@ export function AppShell({ me }: Props) {
     if (!railCollapsed) return;
     setAdminOpen(false);
     setUserOpen(false);
-    setSearchOpen(false);
   }, [railCollapsed]);
 
   useEffect(() => {
@@ -137,11 +131,6 @@ export function AppShell({ me }: Props) {
   useEffect(() => {
     if (admin && adminPaneActive) setAdminOpen(true);
   }, [admin, adminPaneActive]);
-
-  useEffect(() => {
-    setSearchDraft(query);
-    if (query) setSearchOpen(true);
-  }, [query]);
 
   // Refresh list when entering Matters / Recent Matters so creates elsewhere show up.
   useEffect(() => {
@@ -201,11 +190,6 @@ export function AppShell({ me }: Props) {
     router.replace("/login");
   }
 
-  function runSearch(e: FormEvent) {
-    e.preventDefault();
-    go("matters", { q: searchDraft });
-  }
-
   return (
     <div className={railCollapsed ? "shell rail-is-collapsed" : "shell"}>
       <aside className="rail" data-collapsed={railCollapsed ? "true" : "false"}>
@@ -235,46 +219,8 @@ export function AppShell({ me }: Props) {
             >
               <PanelLeft aria-hidden className="rail-lucide" />
             </Button>
-            <Button variant="ghost" size="icon" type="button" aria-label="Notifications" className="text-[var(--muted)]">
-              <Bell aria-hidden className="rail-lucide" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              type="button"
-              aria-label="Search"
-              aria-pressed={searchOpen}
-              onClick={() => {
-                if (railCollapsed) {
-                  setRailCollapsed(false);
-                  try {
-                    window.localStorage.setItem(RAIL_COLLAPSE_KEY, "0");
-                  } catch {
-                    /* ignore */
-                  }
-                  setSearchOpen(true);
-                  return;
-                }
-                setSearchOpen((v) => !v);
-              }}
-              className="text-[var(--muted)]"
-            >
-              <Search aria-hidden className="rail-lucide" />
-            </Button>
           </div>
         </div>
-        {searchOpen ? (
-          <form className="rail-search" onSubmit={runSearch}>
-            <Input
-              value={searchDraft}
-              onChange={(e) => setSearchDraft(e.target.value)}
-              placeholder="Search matters"
-              aria-label="Search matters"
-              autoFocus
-              className="h-9"
-            />
-          </form>
-        ) : null}
         <nav className="rail-nav">
           <RailBtn
             icon={<MessageSquare aria-hidden className="rail-lucide" />}
