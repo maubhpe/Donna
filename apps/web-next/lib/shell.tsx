@@ -332,9 +332,6 @@ export function AppShell({ me }: Props) {
               <button type="button" onClick={() => go("skills")}>
                 Skills
               </button>
-              <button type="button" onClick={() => go("privacy")}>
-                Privacy
-              </button>
               <button type="button" onClick={signOut}>
                 Log out
               </button>
