@@ -41,6 +41,15 @@ function slugify(raw: string): string {
     .slice(0, 118);
 }
 
+
+/** UI-only: strip `# Description` so Contract shows Instructions. */
+function instructionsOnly(raw: string): string {
+  const text = raw || "";
+  const stripped = text.replace(/^#\s*Description\b[^\n]*\n[\s\S]*?(?=^#\s|$)/gim, "");
+  return stripped.replace(/^#\s*Description\b[^\n]*\n?/gim, "").trim();
+}
+
+
 type Mode = "list" | "create" | "import" | "edit";
 
 export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "all" }) {
@@ -107,7 +116,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
     setName(skill.name || "");
     setSlug(skill.slug || "");
     setDescription(skill.description || "");
-    setBody(skill.body || "");
+    setBody(instructionsOnly(skill.body || ""));
     setEnabled(skill.enabled !== false);
     setMode("edit");
   }
@@ -197,7 +206,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
         method: "PATCH",
         body: JSON.stringify({
           name: name.trim() || editing.name,
-          description: description.trim(),
+          description: editing.description ?? description.trim(),
           body,
           enabled,
         }),
@@ -261,15 +270,14 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
         >
           <span className="skills-card-title">{skill.name}</span>
           <span className="skills-card-meta">
-            {skill.slug}
-            {skill.enabled === false ? " · disabled" : ""}
-            {skill.requires_egress ? " · egress" : ""}
+            {skill.enabled === false ? "disabled" : ""}
+            {skill.enabled === false && skill.requires_egress ? " · " : ""}
+            {skill.requires_egress ? "egress" : ""}
           </span>
         </button>
         {open ? (
           <div className="skills-card-body">
-            {skill.description ? <p className="skills-desc">{skill.description}</p> : null}
-            <pre className="skills-contents">{skill.body || "(empty)"}</pre>
+            <pre className="skills-contents">{instructionsOnly(skill.body || "") || "(empty)"}</pre>
             <div className="row matters-toolbar skills-actions">
               <Button variant="secondary" type="button" disabled={pending} onClick={() => openEdit(skill)}>
                 Modify
@@ -314,26 +322,12 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
             />
           </label>
           <label className="field">
-            Slug
-            <input
-              value={slug}
-              onChange={(e) => setSlug(slugify(e.target.value))}
-              required
-              placeholder="my_review_checklist"
-              autoComplete="off"
-            />
-          </label>
-          <label className="field">
-            Description
-            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
-          </label>
-          <label className="field">
-            Contents (markdown)
+            Contract
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               rows={12}
-              placeholder={"# My skill\n\nInstructions for Donna…"}
+              placeholder={"Instructions for Donna…"}
             />
           </label>
           <label className="check-row">
@@ -374,10 +368,6 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
             Override name (optional)
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
           </label>
-          <label className="field">
-            Override slug (optional)
-            <input value={slug} onChange={(e) => setSlug(slugify(e.target.value))} autoComplete="off" />
-          </label>
           <label className="check-row">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
             Enabled
@@ -398,19 +388,19 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
           ← Back to skills
         </Button>
         <h2 className="matter-workspace-section">Modify {editing.builtin ? "System" : "User"} Skill</h2>
-        <p className="muted">Slug: {editing.slug}</p>
         <form className="stack" onSubmit={(e) => void onSaveEdit(e)}>
           <label className="field">
             Name
             <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="off" />
           </label>
           <label className="field">
-            Description
-            <input value={description} onChange={(e) => setDescription(e.target.value)} />
-          </label>
-          <label className="field">
-            Contents (markdown)
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={14} />
+            Contract
+            <textarea
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={14}
+              aria-label="Contract"
+            />
           </label>
           <label className="check-row">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
