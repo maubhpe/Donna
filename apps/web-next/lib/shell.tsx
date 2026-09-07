@@ -3,7 +3,22 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, type DonnaUser } from "./api";
-import * as Icon from "./icons";
+import {
+  Bell,
+  BookOpen,
+  ChevronRight,
+  Clock3,
+  FolderKanban,
+  GitBranch,
+  History,
+  MessageSquare,
+  Search,
+  Settings,
+  Shield,
+  Table2,
+  UserRound,
+} from "lucide-react";
+import { Separator } from "@/components/ui/separator";
 import { applyPrefs, loadPrefs } from "./prefs";
 import { touchRecent, type MatterRow } from "./recents";
 import { PANE_TITLE, RightPane, type Pane } from "./panes";
@@ -165,7 +180,7 @@ export function AppShell({ me }: Props) {
           </button>
           <div className="rail-tools">
             <button className="icon-btn" type="button" aria-label="Notifications">
-              <Icon.Bell />
+              <Bell aria-hidden className="rail-lucide" />
             </button>
             <button
               className="icon-btn"
@@ -174,7 +189,7 @@ export function AppShell({ me }: Props) {
               aria-pressed={searchOpen}
               onClick={() => setSearchOpen((v) => !v)}
             >
-              <Icon.Search />
+              <Search aria-hidden className="rail-lucide" />
             </button>
           </div>
         </div>
@@ -191,47 +206,49 @@ export function AppShell({ me }: Props) {
         ) : null}
         <nav className="rail-nav">
           <RailBtn
-            icon={<Icon.Chat />}
+            icon={<MessageSquare aria-hidden className="rail-lucide" />}
             label="Legal Assistant"
             on={pane === "home"}
             onClick={() => go("home")}
           />
           <RailBtn
-            icon={<Icon.Folder />}
+            icon={<FolderKanban aria-hidden className="rail-lucide" />}
             label="Matters"
             title="Case workspaces for documents, chats, and reviews"
             on={pane === "matters" || pane === "matter"}
             onClick={() => go("matters")}
           />
           <RailBtn
-            icon={<Icon.Library />}
+            icon={<BookOpen aria-hidden className="rail-lucide" />}
             label="Libraries"
             title="Firm knowledge you can reuse"
             on={pane === "libraries" || pane === "vaults"}
             onClick={() => go("libraries")}
           />
           <RailBtn
-            icon={<Icon.Workflow />}
+            icon={<GitBranch aria-hidden className="rail-lucide" />}
             label="Workflows"
             on={pane === "workflows"}
             onClick={() => go("workflows")}
           />
           <RailBtn
-            icon={<Icon.Chart />}
+            icon={<Table2 aria-hidden className="rail-lucide" />}
             label="Review Tables"
             title="Compare documents side by side in a table"
             on={pane === "review-tables"}
             onClick={() => go("review-tables")}
           />
-          <div className="rail-spacer" aria-hidden />
+          <div className="rail-divider" aria-hidden>
+            <Separator className="rail-sep" />
+          </div>
           <RailBtn
-            icon={<Icon.Clock />}
+            icon={<Clock3 aria-hidden className="rail-lucide" />}
             label="Recent Matters"
             on={pane === "recent-matters"}
             onClick={() => go("recent-matters")}
           />
           <RailBtn
-            icon={<Icon.Chat />}
+            icon={<History aria-hidden className="rail-lucide" />}
             label="Assistant History"
             on={pane === "assistant-history"}
             onClick={() => go("assistant-history")}
@@ -250,9 +267,9 @@ export function AppShell({ me }: Props) {
                   setAdminOpen((v) => !v);
                 }}
               >
-                <Icon.Shield />
+                <Shield aria-hidden className="rail-lucide" />
                 <span>Administration</span>
-                <Icon.Chevron open={adminOpen} />
+                <ChevronRight aria-hidden className={adminOpen ? "rail-lucide rail-chevron-open" : "rail-lucide"} />
               </button>
               {adminOpen ? (
                 <div className="rail-admin-menu" role="menu">
@@ -318,7 +335,7 @@ export function AppShell({ me }: Props) {
               setUserOpen((v) => !v);
             }}
           >
-            <Icon.User />
+            <UserRound aria-hidden className="rail-lucide" />
             <span>{displayName || me.email}</span>
           </button>
           {userOpen ? (
@@ -343,7 +360,7 @@ export function AppShell({ me }: Props) {
         <header className="stage-bar">
           <h1>{title}</h1>
           <button className="icon-btn" type="button" aria-label="Settings" onClick={() => go("settings")}>
-            <Icon.Cog />
+            <Settings aria-hidden className="rail-lucide" />
           </button>
         </header>
         <div className={pane === "home" ? "stage-body chat-fill" : "stage-body"}>
