@@ -79,7 +79,7 @@ fi
 HEALTH_URL="http://${BIND}:${API_PORT}/health"
 
 export DONNA_CONFIG_FILE="${CONFIG_PATH}"
-"${COMPOSE[@]}" -f "${FILE}" --env-file "${ENV_FILE}" up --build -d --force-recreate web api worker
+"${COMPOSE[@]}" -f "${FILE}" --env-file "${ENV_FILE}" up --build -d --no-deps --force-recreate web api worker
 
 echo "Waiting for ${HEALTH_URL}"
 ok=0
