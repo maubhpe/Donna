@@ -50,3 +50,18 @@ docker compose -f deploy/compose.yml config
 ## Open the UI
 
 After a healthy stack, open **http://127.0.0.1:3000** (or `APP__BIND` / `APP__WEB_PORT`). The `web` image is Next.js from `apps/web-next` — no separate Node process on the host.
+
+## App-only refresh (existing stack)
+
+After a full install, rebuild and recreate only **web**, **api**, and **worker**
+without touching postgres/redis/minio/qdrant or data volumes:
+
+```bash
+./deploy/update-docker.sh
+```
+
+Requires an existing instance config (`donna.yaml`) and the Compose network
+`donna_default` from a prior `./deploy/install-docker.sh` run. Use the full
+installer for first-time setup; use `update-docker.sh` when you only need to
+refresh the application containers.
+

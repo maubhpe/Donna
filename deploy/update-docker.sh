@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# App-only Docker refresh: rebuild/recreate web, api, worker against an
+# existing Donna stack (infra left running). Requires prior install-docker.sh.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# Live instance config lives beside the repo by default: ../donna-run
+# Override with DONNA_RUN or --config PATH. Example templates stay in the repo.
+RUN_ROOT="${DONNA_RUN:-$(cd "${ROOT}/.." && pwd)/donna-run}"
+FILE="${ROOT}/deploy/update-3-donna.yaml"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --config)
+      DONNA_CONFIG_OVERRIDE="$2"
+      shift 2
+      ;;
+    *)
+      echo "Unknown flag: $1" >&2
+      echo "Usage: deploy/update-docker.sh [--config PATH]" >&2
+      exit 1
+      ;;
+  esac
+done
+
+command -v docker >/dev/null 2>&1 || { echo "docker is required" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 1; }
+python3 -c "import yaml" >/dev/null 2>&1 || { echo "python3-yaml is required" >&2; exit 1; }
+
+if docker compose version >/dev/null 2>&1; then
+  COMPOSE=(docker compose)
+elif command -v docker-compose >/dev/null 2>&1; then
+  COMPOSE=(docker-compose)
+else
+  echo "Docker Compose is required" >&2
+  exit 1
+fi
+
+if [[ -n "${DONNA_CONFIG_OVERRIDE:-}" ]]; then
+  CONFIG_PATH="${DONNA_CONFIG_OVERRIDE}"
+else
+  CONFIG_PATH="${RUN_ROOT}/config/donna.yaml"
+fi
+
+if [[ ! -f "${CONFIG_PATH}" ]]; then
+  echo "Missing ${CONFIG_PATH}. Run deploy/install-docker.sh first (full install)." >&2
+  exit 1
+fi
+
+if ! docker network inspect donna_default >/dev/null 2>&1; then
+  echo "Docker network donna_default not found. Run deploy/install-docker.sh first (full install)." >&2
+  exit 1
+fi
+
+echo "Keeping existing ${CONFIG_PATH} (never overwrite)."
+python3 "${ROOT}/deploy/seed_secrets.py" --config "${CONFIG_PATH}"
+ENV_FILE="$(dirname "${CONFIG_PATH}")/compose.env"
+python3 "${ROOT}/deploy/render_env.py" --config "${CONFIG_PATH}" --out "${ENV_FILE}"
+
+read_cfg() {
+  python3 - "${CONFIG_PATH}" "$1" << 'PY'
+import sys, yaml
+cfg = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+path = sys.argv[2].split(".")
+cur = cfg
+for part in path:
+    cur = (cur or {}).get(part)
+print("" if cur is None else cur)
+PY
+}
+
+BIND="$(read_cfg app.bind)"
+WEB_PORT="$(read_cfg app.web_port)"
+API_PORT="$(read_cfg app.api_port)"
+PUBLIC_URL="$(read_cfg app.public_url)"
+if [[ -z "${PUBLIC_URL}" ]]; then
+  PUBLIC_URL="http://${BIND}:${WEB_PORT}"
+fi
+HEALTH_URL="http://${BIND}:${API_PORT}/health"
+
+export DONNA_CONFIG_FILE="${CONFIG_PATH}"
+"${COMPOSE[@]}" -f "${FILE}" --env-file "${ENV_FILE}" up --build -d --no-deps --force-recreate web api worker
+
+echo "Waiting for ${HEALTH_URL}"
+ok=0
+for _ in $(seq 1 60); do
+  if python3 - "${HEALTH_URL}" << 'PY'
+import sys, urllib.request
+urllib.request.urlopen(sys.argv[1], timeout=3)
+PY
+  then
+    ok=1
+    break
+  fi
+  sleep 2
+done
+
+if [[ "${ok}" -ne 1 ]]; then
+  echo "Timed out waiting for API /health at ${HEALTH_URL}" >&2
+  exit 1
+fi
+
+echo "Donna API health is ok."
+echo "Web URL from config: ${PUBLIC_URL}"
