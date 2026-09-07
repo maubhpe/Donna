@@ -4,6 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -482,22 +489,26 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       <div className="stack history-list">
         <label className="field">
           Matter
-          <select
-            value={matterId}
-            onChange={(e) => {
-              setMatterId(e.target.value);
+          <Select
+            value={matterId || undefined}
+            onValueChange={(value) => {
+              setMatterId(value);
               setSelected("");
               setCreating(false);
             }}
-            aria-label="Matter for review tables"
           >
-            {matters.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title}
-                {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Matter for review tables">
+              <SelectValue placeholder="Choose a matter" />
+            </SelectTrigger>
+            <SelectContent>
+              {matters.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.title}
+                  {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <div className="row matters-toolbar">
           <Button
@@ -782,18 +793,24 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                           </label>
                           <label className="field">
                             Skill (optional)
-                            <select
-                              value={col.skill_id || ""}
-                              onChange={(e) => setColAt(index, { skill_id: e.target.value })}
-                              aria-label={`Column ${index + 1} skill`}
+                            <Select
+                              value={col.skill_id ? col.skill_id : "__none__"}
+                              onValueChange={(value) =>
+                                setColAt(index, { skill_id: value === "__none__" ? "" : value })
+                              }
                             >
-                              <option value="">None — ad-hoc only</option>
-                              {enabledSkills.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.name || s.slug}
-                                </option>
-                              ))}
-                            </select>
+                              <SelectTrigger aria-label={`Column ${index + 1} skill`}>
+                                <SelectValue placeholder="None — ad-hoc only" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__none__">None — ad-hoc only</SelectItem>
+                                {enabledSkills.map((s) => (
+                                  <SelectItem key={s.id} value={s.id}>
+                                    {s.name || s.slug}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </label>
                         </li>
                       ))}
