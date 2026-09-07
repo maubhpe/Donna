@@ -10,8 +10,8 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 | **Matters** | Client case vaults — collection buttons; expand for Title/Client/Description, vault Files, Created/uploaded; Library is a separate firm shelf (not Matter-linked); search, edit, delete, and **Matter Home** (Overview · Docs · Assistant · Runs) |
 | **Libraries** | Firm shelf in a separate store — create/open libraries; **upload files** or publish text; browse/view/delete files; modify/delete a library; **Promote** copies land firm-only (no Matter link) after human Approve/Reject — not a second matter vault |
 | **Workflows** | Saved multi-step work you can run on a matter |
-| **Review Tables** | Pick matter file(s) or All Files; add/edit/delete columns (ad-hoc or skill-tied), Save, then Run a cited review into an exportable grid |
-| **Command Center** | Admins only — see how the firm is using Donna (usage, active matters, who’s busy) |
+| **Review Tables** | Pick matter file(s) or All Files; collapsible columns; Save, then Run a cited review into an exportable grid that fills remaining width beside Export / Run Review |
+| **Command Center** | Admins only (under Administration) — see how the firm is using Donna (usage, active matters, who’s busy) |
 | **Word add-in** | Local Office.js task pane (no M365 cloud) |
 | **Deploy** | Docker Compose, native installers, Helm/PCAI recipes |
 
@@ -52,21 +52,21 @@ After install, open **http://127.0.0.1:3000** (or your configured `app.bind` / `
 
 Optional for UI contributors: local Node on `127.0.0.1:3001` is documented in `apps/web-next/README.md`.
 
-**Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. Admins also see Administration (Model Providers, Storage, Knowledge, Users/Groups, Command Center). Agents and **Skills** (System and User panes) live under the profile / Settings menu.
+**Left navigation (lawyer):** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. **Administration** is a separate expandable door at the bottom left (above **User**), not part of the primary lawyer nav — it holds Model Providers, Object Storage, Vector DB, Users/Groups, Command Center, System Tools, and Agents. **User** (below Administration) opens Profile, Settings, Skills, and sign-out — not Agents/System Tools (those are under Administration).
 
 | Surface | What it’s for |
 |---------|----------------|
-| **Legal Assistant** | Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team**. **Library Off** → the run uses chat + Matter files only; **Library On** → the run may also use Library shelf files with chat + Matter. Compose and **Send** to run on the open matter (playbooks included) — no plan-interrupt gate. **Promote** copies into Libraries as a firm-only item (no Matter link / Matter metadata on the Library copy) after one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
+| **Legal Assistant** | Empty home greets **Hello, $user** (your Display Name). Compose and chat. **New chat** clears the thread and keeps the matter. Use **Library** (off by default) and **Single** / **Team**. **Library Off** → the run uses chat + Matter files only; **Library On** → the run may also use Library shelf files with chat + Matter. Compose and **Send** to run on the open matter (playbooks included) — no plan-interrupt gate. **Promote** copies into Libraries as a firm-only item (no Matter link / Matter metadata on the Library copy) after one human **Approve** or **Reject** — no partner hand-off. Uploads land in the matter vault; answers can show citation pins. |
 | **Matters** | Search, create, edit, or delete cases. New empty firms start with a case stub titled **Your First Matter**. Rail lists collection buttons — expand for Title, Client, Description, vault **Files**, and **Created / uploaded** outputs (matter-scoped case vault); empty sections say **None**. Library is a separate firm shelf — not Matter-linked and not a second vault; open **Libraries** to browse firm copies. Open into Legal Assistant or **Matter Home** (Overview · Docs · Assistant · Runs). |
 | **Libraries** | Create and open libraries; **upload a file** directly into a Library (firm-only shelf in a separate store — no Matter link) or publish title/body text; browse, view, or delete files inside; modify or delete a library. **Promote** from a matter still needs one human **Approve** or **Reject** and lands a firm-only copy with no Matter link / Matter metadata. Case files stay in the Matter vault — Libraries are shared firm knowledge, not that vault. |
 | **Workflows** | List enabled workflows and run one on a matter. Playbooks (like the NDA starter) start from Legal Assistant with **Send** (no second approve). |
-| **Review Tables** | Pick matter file(s) or **All Files**; add, edit, or delete columns (ad-hoc or skill-tied) and **Save**. **Run** fills a cited grid you can export — file pick is for that run only. |
+| **Review Tables** | Dense layout: pick matter file(s) or **All Files**; add, edit, or delete columns (ad-hoc or skill-tied; columns collapsible) and **Save**. The results table fills the remaining width beside **Export** / **Run Review** — no instructional copy walls. File pick is for that run only. |
 | **Recent Matters** | Matters you recently opened in this browser. |
-| **Assistant History** | Past chat threads — continue one in Legal Assistant. |
-| **Command Center** | Admins only. Usage, active matters, and who’s busy — download CSV on this host only. |
-| **Administration** | Providers, storage, knowledge, users and groups (default role Lawyer). Inference routes stay local and fail closed until configured. |
-| **Profile** | Display name and password change (local auth). |
-| **Skills** | Under Settings — **System Skills**: expand contents; **Modify** / **Revert to Default** (not deletable). **User Skills**: start empty; **Create New Skill** or **Import New Skill** (.md); **Modify** / **Delete** / **Revert** when a default exists. Each person’s user skills; local-only. |
+| **Assistant History** | Past chat threads — conversation list and detail fill the remaining width to the scrollbar; continue one in Legal Assistant. |
+| **Command Center** | Admins only (under **Administration**). Usage, active matters, and who’s busy — download CSV on this host only. |
+| **Administration** | Bottom-left door above **User** (not primary lawyer nav): Model Providers, Object Storage, Vector DB, Users/Groups, Command Center, System Tools, Agents. Default role Lawyer. Inference routes stay local and fail closed until configured. |
+| **Profile** | Under **User**: **Display Name** and **Change Password** as expandables (local auth). Profile no longer hosts Agents / Skills / Settings shortcuts. |
+| **Skills** | **System Tools** (was System Skills) live under **Administration**. **User Skills** stay under **User → Skills**: start empty; **Create New Skill** or **Import New Skill** (.md); **Modify** / **Delete** / **Revert** when a default exists. Each person’s user skills; local-only. **Settings** (under User) is theme/font only — Privacy is removed from the User menu. |
 
 More product notes for operators: [docs/product-ui.md](docs/product-ui.md). Developer HTTP surface reference (relocated from older README dumps): [docs/api-surfaces.md](docs/api-surfaces.md).
 
