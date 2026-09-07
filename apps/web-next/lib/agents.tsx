@@ -233,7 +233,7 @@ export function AgentsPane() {
 
   return (
     <div className="provider-split">
-      {card("Legal Assistant", "Chief of Staff", cosDraft, setCosDraft, "cos", Boolean(cos))}
+      {card("Legal Assistant", "Matter chat agent", cosDraft, setCosDraft, "cos", Boolean(cos))}
       {card("Legal Worker", "Specialist worker", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
       <div className="provider-col" style={{ gridColumn: "1 / -1" }}>
         <Err text={error} />

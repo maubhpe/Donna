@@ -37,6 +37,7 @@ export type Pane =
   | "admin-storage"
   | "admin-knowledge"
   | "admin-users"
+  | "admin-system-tools"
   | "profile"
   | "privacy"
   | "settings";
@@ -58,9 +59,10 @@ export const PANE_TITLE: Record<Pane, string> = {
   history: "History",
   matter: "Matter",
   "admin-providers": "Model Providers",
-  "admin-storage": "Storage",
-  "admin-knowledge": "Knowledge",
+  "admin-storage": "Object Storage",
+  "admin-knowledge": "Vector DB",
   "admin-users": "Users/Groups",
+  "admin-system-tools": "System Tools",
   profile: "Profile",
   privacy: "Privacy",
   settings: "Settings",
@@ -137,7 +139,9 @@ export function RightPane(props: {
     case "command-center":
       return <CommandCenterPane admin={props.admin} />;
     case "skills":
-      return <SkillsPane />;
+      return <SkillsPane scope="user" />;
+    case "admin-system-tools":
+      return <SkillsPane scope="system" />;
     case "more":
       return <Note>Placeholder</Note>;
     case "history":
@@ -1729,18 +1733,15 @@ function SettingsPane({ admin, onGo }: { admin: boolean; onGo?: (pane: Pane) => 
       </label>
       {onGo ? (
         <div className="row">
-          <button className="btn" type="button" onClick={() => onGo("agents")}>
-            Agents
-          </button>
           <button className="btn" type="button" onClick={() => onGo("skills")}>
             Skills
           </button>
         </div>
       ) : null}
       {admin ? (
-        <Note>Administration tools remain in the left rail for admins.</Note>
+        <Note>Administration tools are under Administration above your profile menu.</Note>
       ) : (
-        <Note>Agents and skills are available from Settings or your profile menu.</Note>
+        <Note>User skills are available from Settings or your profile menu.</Note>
       )}
     </div>
   );

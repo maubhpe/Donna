@@ -401,7 +401,7 @@ export function LegalAssistant({
         agents = (await api<{ agents: AgentRow[] }>("/agents")).agents || [];
         cos = agents.find((a) => a.kind === "chief_of_staff");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Chief of Staff is not configured");
+        setError(err instanceof Error ? err.message : "Legal Assistant is not configured");
       }
     }
     const names = Array.from(
