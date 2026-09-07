@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { api } from "./api";
 
 type Mode = "login" | "register";
@@ -54,9 +55,9 @@ export function AuthScreen({ mode }: { mode: Mode }) {
             {error}
           </p>
         ) : null}
-        <button className="btn primary auth-btn" type="submit" disabled={pending}>
+        <Button className="auth-btn" type="submit" disabled={pending}>
           Continue
-        </button>
+        </Button>
       </form>
       {mode === "login" ? (
         <p className="auth-foot">

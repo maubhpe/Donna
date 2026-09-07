@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { api } from "../api";
 
 type MemoryItem = {
@@ -100,18 +101,18 @@ export function MemoryTab({ matterId }: { matterId: string }) {
             placeholder='e.g. never use "shall" in client emails'
           />
         </label>
-        <button className="btn primary" type="button" disabled={busy || !content.trim()} onClick={addItem}>
+        <Button type="button" disabled={busy || !content.trim()} onClick={addItem}>
           Save Memory
-        </button>
+        </Button>
       </div>
       <ul className="matter-list">
         {items.map((it) => (
           <li key={it.id}>
             <strong>[{it.scope}]</strong> {it.title || "Untitled"}
             <p className="muted">{it.content}</p>
-            <button className="btn" type="button" disabled={busy} onClick={() => remove(it.id)}>
+            <Button variant="secondary" type="button" disabled={busy} onClick={() => remove(it.id)}>
               Delete
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
