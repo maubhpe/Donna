@@ -6,8 +6,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { queryKeys } from "./query";
 import type { Pane } from "./panes";
 
 type LibraryCollection = {
@@ -58,8 +60,7 @@ export function LibrariesPane({
 }: {
   onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
 }) {
-  const [collections, setCollections] = useState<LibraryCollection[]>([]);
-  const [items, setItems] = useState<LibraryItem[]>([]);
+  const queryClient = useQueryClient();
   const [openKey, setOpenKey] = useState("");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -75,34 +76,47 @@ export function LibrariesPane({
   const [viewMeta, setViewMeta] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const collectionsQuery = useQuery({
+    queryKey: queryKeys.libraries.collections,
+    queryFn: async () => {
+      const cols = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
+      return cols.collections || [];
+    },
+  });
+
+  const itemsQuery = useQuery({
+    queryKey: openKey ? queryKeys.libraries.files(openKey) : queryKeys.libraries.items,
+    queryFn: async () => {
+      if (!openKey) {
+        const listed = await api<{ items: LibraryItem[] }>("/libraries/items");
+        return listed.items || [];
+      }
+      const listed = await api<{ files: LibraryItem[] }>(
+        `/libraries/collections/${encodeURIComponent(openKey)}/files`,
+      );
+      return listed.files || [];
+    },
+  });
+
+  const collections = collectionsQuery.data || [];
+  const items = itemsQuery.data || [];
+  const loadError =
+    (collectionsQuery.error instanceof Error && collectionsQuery.error.message) ||
+    (itemsQuery.error instanceof Error && itemsQuery.error.message) ||
+    "";
+  const displayError = error || loadError;
+
   async function reloadCollections() {
-    const cols = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
-    setCollections(cols.collections || []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.libraries.collections });
   }
 
   async function reloadOpenFiles(key: string) {
     if (!key) {
-      const listed = await api<{ items: LibraryItem[] }>("/libraries/items");
-      setItems(listed.items || []);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.libraries.items });
       return;
     }
-    const listed = await api<{ files: LibraryItem[] }>(`/libraries/collections/${encodeURIComponent(key)}/files`);
-    setItems(listed.files || []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.libraries.files(key) });
   }
-
-  useEffect(() => {
-    reloadCollections()
-      .then(() => reloadOpenFiles(""))
-      .catch((err) => setError(err instanceof Error ? err.message : "load failed"));
-  }, []);
-
-  useEffect(() => {
-    if (!openKey) return;
-    setPending(true);
-    reloadOpenFiles(openKey)
-      .catch((err) => setError(err instanceof Error ? err.message : "load failed"))
-      .finally(() => setPending(false));
-  }, [openKey]);
 
   const open = collections.find((c) => c.key === openKey) || null;
 
@@ -271,7 +285,7 @@ export function LibrariesPane({
             Description
             <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
           </label>
-          <Err text={error} />
+          <Err text={displayError} />
           <Button type="submit" disabled={pending || !name.trim()}>
             {pending ? "Creating…" : "Create library"}
           </Button>
@@ -314,7 +328,7 @@ export function LibrariesPane({
             Delete library
           </Button>
         </div>
-        <Err text={error} />
+        <Err text={displayError} />
         <h2 className="workflows-section-title">Files</h2>
         {items.length === 0 ? (
           <p className="muted">No files in this library yet. Upload a file below.</p>
@@ -419,7 +433,7 @@ export function LibrariesPane({
         </Button>
         <Badge variant="muted">{collections.length} librar{collections.length === 1 ? "y" : "ies"}</Badge>
       </div>
-      <Err text={error} />
+      <Err text={displayError} />
       {collections.length === 0 ? (
         <div className="empty-state">
           <p className="empty-title">No libraries</p>

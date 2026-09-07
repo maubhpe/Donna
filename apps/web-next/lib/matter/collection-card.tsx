@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
+import { queryKeys } from "../query";
 import type { MatterRow } from "../recents";
 
 type MatterFile = {
@@ -64,57 +66,27 @@ export function MatterCollectionCard({
   onToggle: () => void;
   menu?: ReactNode;
 }) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [title, setTitle] = useState(matter.title);
-  const [client, setClient] = useState(matter.client_name || "");
-  const [description, setDescription] = useState(matter.description || "");
-  const [status, setStatus] = useState(matter.status || "");
-  const [files, setFiles] = useState<MatterFile[] | null>(null);
-  const [outputs, setOutputs] = useState<MatterOutput[] | null>(null);
-  const [loadedFor, setLoadedFor] = useState("");
+  const detailQuery = useQuery({
+    queryKey: queryKeys.matters.detail(matter.id),
+    queryFn: async () => api<DetailPayload>(`/matters/${matter.id}`),
+    enabled: open,
+  });
 
-  useEffect(() => {
-    setTitle(matter.title);
-    setClient(matter.client_name || "");
-    setDescription(matter.description || "");
-    setStatus(matter.status || "");
-  }, [matter.id, matter.title, matter.client_name, matter.description, matter.status]);
-
-  useEffect(() => {
-    if (!open) return;
-    if (loadedFor === matter.id) return;
-    let cancelled = false;
-    setLoading(true);
-    setError("");
-    api<DetailPayload>(`/matters/${matter.id}`)
-      .then((detail) => {
-        if (cancelled) return;
-        const m = detail.matter;
-        if (m) {
-          setTitle(m.title || matter.title);
-          setClient(m.client_name || "");
-          setDescription(m.description || "");
-          setStatus(m.status || "");
-        }
-        setFiles(detail.files || []);
-        setOutputs(detail.outputs || []);
-        setLoadedFor(matter.id);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : "load failed");
-        setFiles([]);
-        setOutputs([]);
-        setLoadedFor(matter.id);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, matter.id, matter.title, loadedFor]);
+  const detail = detailQuery.data;
+  const title = detail?.matter?.title || matter.title;
+  const client = detail?.matter?.client_name ?? matter.client_name ?? "";
+  const description = detail?.matter?.description ?? matter.description ?? "";
+  const status = detail?.matter?.status ?? matter.status ?? "";
+  const files = open ? (detail ? detail.files || [] : null) : null;
+  const outputs = open ? (detail ? detail.outputs || [] : null) : null;
+  const loading = detailQuery.isPending;
+  const error =
+    detailQuery.error instanceof Error
+      ? detailQuery.error.message
+      : detailQuery.error
+        ? "load failed"
+        : "";
+  const loadedFor = detailQuery.isSuccess || detailQuery.isError ? matter.id : "";
 
   const clientLine = client.trim() || "No client";
   const descLine = description.trim();

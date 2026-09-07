@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { api, type DonnaUser } from "./api";
+import { queryKeys } from "./query";
 import {
   Bell,
   BookOpen,
@@ -55,7 +57,13 @@ export function AppShell({ me }: Props) {
   const query = sp.get("q") || "";
   const admin = isAdmin(me);
   const [displayName, setDisplayName] = useState(me.display_name || "");
-  const [matters, setMatters] = useState<MatterRow[]>([]);
+  const { data: matters = [], refetch: refetchMatters } = useQuery({
+    queryKey: queryKeys.matters.all,
+    queryFn: async () => {
+      const r = await api<{ matters: MatterRow[] }>("/matters");
+      return r.matters || [];
+    },
+  });
   const [userOpen, setUserOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(Boolean(query) || pane === "matters");
@@ -100,20 +108,10 @@ export function AppShell({ me }: Props) {
     if (query) setSearchOpen(true);
   }, [query]);
 
-  const loadMatters = useCallback(() => {
-    return api<{ matters: MatterRow[] }>("/matters")
-      .then((r) => setMatters(r.matters || []))
-      .catch(() => setMatters([]));
-  }, []);
-
-  useEffect(() => {
-    void loadMatters();
-  }, [loadMatters]);
-
   // Refresh list when entering Matters / Recent Matters so creates elsewhere show up.
   useEffect(() => {
-    if (pane === "matters" || pane === "recent-matters") void loadMatters();
-  }, [pane, loadMatters]);
+    if (pane === "matters" || pane === "recent-matters") void refetchMatters();
+  }, [pane, refetchMatters]);
 
   const go = useCallback(
     (next: Pane, extra?: { matter?: string; q?: string; convo?: string }) => {
@@ -379,7 +377,6 @@ export function AppShell({ me }: Props) {
             email={me.email}
             onDisplayName={setDisplayName}
             matters={matters}
-            onMatters={setMatters}
             onOpenMatter={openMatter}
             onOpenMatterHome={openMatterHome}
             onMatterMeta={setMatterMeta}
