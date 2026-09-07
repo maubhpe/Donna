@@ -192,7 +192,7 @@ export function StoragePane() {
         method: "PUT",
         body: JSON.stringify(s3Payload(draft)),
       });
-      setNote("Storage saved");
+      setNote("Object storage saved");
       setCreating(false);
       setExpanded(true);
       await reload();
@@ -213,7 +213,7 @@ export function StoragePane() {
         method: "PUT",
         body: JSON.stringify(s3Payload(edit)),
       });
-      setNote("Storage updated");
+      setNote("Object storage updated");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "modify failed");
@@ -247,7 +247,7 @@ export function StoragePane() {
         <article className="admin-card admin-card-open">
           <div className="admin-card-head">
             <div className="admin-card-titleblock">
-              <span className="admin-card-name">New storage</span>
+              <span className="admin-card-name">New object storage</span>
               <span className="admin-card-status">Test uses fail-closed allowlist</span>
             </div>
             <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
@@ -306,19 +306,19 @@ export function StoragePane() {
       ) : null}
 
       {!row || !edit ? (
-        !creating ? <p className="muted">None yet — use New to configure storage.</p> : null
+        !creating ? <p className="muted">None yet — use New to configure object storage.</p> : null
       ) : (
         <div className="admin-card-list">
           <article className={`admin-card${expanded ? " admin-card-open" : ""}`}>
             <div className="admin-card-head">
               <div className="admin-card-titleblock">
-                <span className="admin-card-name">{row.name || "Storage"}</span>
+                <span className="admin-card-name">{row.name || "Object Storage"}</span>
                 <span className="admin-card-status">{s3Status(row)}</span>
               </div>
               <button
                 className="icon-btn"
                 type="button"
-                aria-label={expanded ? "Collapse editor" : "Edit storage"}
+                aria-label={expanded ? "Collapse editor" : "Edit object storage"}
                 aria-expanded={expanded}
                 onClick={() => {
                   setExpanded((v) => !v);
@@ -458,7 +458,7 @@ export function KnowledgePane() {
         method: "PUT",
         body: JSON.stringify(vectorPayload(draft)),
       });
-      setNote("Knowledge saved");
+      setNote("Vector DB saved");
       setCreating(false);
       setExpanded(true);
       await reload();
@@ -479,7 +479,7 @@ export function KnowledgePane() {
         method: "PUT",
         body: JSON.stringify(vectorPayload(edit)),
       });
-      setNote("Knowledge updated");
+      setNote("Vector DB updated");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "modify failed");
@@ -513,7 +513,7 @@ export function KnowledgePane() {
         <article className="admin-card admin-card-open">
           <div className="admin-card-head">
             <div className="admin-card-titleblock">
-              <span className="admin-card-name">New knowledge store</span>
+              <span className="admin-card-name">New vector DB</span>
               <span className="admin-card-status">Test uses fail-closed allowlist</span>
             </div>
             <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
@@ -554,19 +554,19 @@ export function KnowledgePane() {
       ) : null}
 
       {!row || !edit ? (
-        !creating ? <p className="muted">None yet — use New to configure knowledge.</p> : null
+        !creating ? <p className="muted">None yet — use New to configure vector DB.</p> : null
       ) : (
         <div className="admin-card-list">
           <article className={`admin-card${expanded ? " admin-card-open" : ""}`}>
             <div className="admin-card-head">
               <div className="admin-card-titleblock">
-                <span className="admin-card-name">{row.name || "Knowledge"}</span>
+                <span className="admin-card-name">{row.name || "Vector DB"}</span>
                 <span className="admin-card-status">{vectorStatus(row)}</span>
               </div>
               <button
                 className="icon-btn"
                 type="button"
-                aria-label={expanded ? "Collapse editor" : "Edit knowledge"}
+                aria-label={expanded ? "Collapse editor" : "Edit vector DB"}
                 aria-expanded={expanded}
                 onClick={() => {
                   setExpanded((v) => !v);

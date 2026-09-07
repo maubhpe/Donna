@@ -42,7 +42,7 @@ function slugify(raw: string): string {
 
 type Mode = "list" | "create" | "import" | "edit";
 
-export function SkillsPane() {
+export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "all" }) {
   const [systemSkills, setSystemSkills] = useState<SkillRow[]>([]);
   const [userSkills, setUserSkills] = useState<SkillRow[]>([]);
   const [openId, setOpenId] = useState("");
@@ -449,39 +449,46 @@ export function SkillsPane() {
     );
   }
 
+  const showSystem = scope === "system" || scope === "all";
+  const showUser = scope === "user" || scope === "all";
+
   return (
     <div className="stack skills-pane">
       <Err text={error} />
       {note ? <p className="ok">{note}</p> : null}
 
-      <section className="skills-section">
-        <h2 className="workflows-section-title">System Skills</h2>
-        <Note>Built-in skills. Expand to view contents. Modify or Revert to Default — not deletable.</Note>
-        {systemSkills.length === 0 ? (
-          <Note>No system skills seeded yet.</Note>
-        ) : (
-          <ul className="skills-list">{systemSkills.map((s) => skillCard(s, "system"))}</ul>
-        )}
-      </section>
+      {showSystem ? (
+        <section className="skills-section">
+          <h2 className="workflows-section-title">System Tools</h2>
+          <Note>Built-in skills. Expand to view contents. Modify or Revert to Default — not deletable.</Note>
+          {systemSkills.length === 0 ? (
+            <Note>No system tools seeded yet.</Note>
+          ) : (
+            <ul className="skills-list">{systemSkills.map((s) => skillCard(s, "system"))}</ul>
+          )}
+        </section>
+      ) : null}
 
-      <section className="skills-section">
-        <div className="row matters-toolbar skills-section-head">
-          <h2 className="workflows-section-title">User Skills</h2>
-          <div className="row matters-toolbar">
-            <button className="btn" type="button" onClick={openCreate}>
-              Create New Skill
-            </button>
-            <button className="btn" type="button" onClick={openImport}>
-              Import New Skill
-            </button>
+      {showUser ? (
+        <section className="skills-section">
+          <div className="row matters-toolbar skills-section-head">
+            <h2 className="workflows-section-title">User Skills</h2>
+            <div className="row matters-toolbar">
+              <button className="btn" type="button" onClick={openCreate}>
+                Create New Skill
+              </button>
+              <button className="btn" type="button" onClick={openImport}>
+                Import New Skill
+              </button>
+            </div>
           </div>
-        </div>
-        {userSkills.length === 0 ? (
-          <Note>No user skills yet. Create or import a .md skill pack.</Note>
-        ) : (
-          <ul className="skills-list">{userSkills.map((s) => skillCard(s, "user"))}</ul>
-        )}
-      </section>
+          {userSkills.length === 0 ? (
+            <Note>No user skills yet. Create or import a .md skill pack.</Note>
+          ) : (
+            <ul className="skills-list">{userSkills.map((s) => skillCard(s, "user"))}</ul>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

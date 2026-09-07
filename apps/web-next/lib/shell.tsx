@@ -40,6 +40,7 @@ export function AppShell({ me }: Props) {
   const [displayName, setDisplayName] = useState(me.display_name || "");
   const [matters, setMatters] = useState<MatterRow[]>([]);
   const [userOpen, setUserOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(Boolean(query) || pane === "matters");
   const [searchDraft, setSearchDraft] = useState(query);
   const [matterTitle, setMatterTitle] = useState("");
@@ -48,12 +49,34 @@ export function AppShell({ me }: Props) {
     applyPrefs(loadPrefs());
   }, []);
 
-  // Fail-closed: non-admins cannot keep Command Center open via ?pane=
+  // Fail-closed: non-admins cannot keep admin panes open via ?pane=
   useEffect(() => {
-    if (pane === "command-center" && !admin) {
+    const adminPanes = new Set<Pane>([
+      "command-center",
+      "admin-providers",
+      "admin-storage",
+      "admin-knowledge",
+      "admin-users",
+      "admin-system-tools",
+      "agents",
+    ]);
+    if (adminPanes.has(pane) && !admin) {
       router.replace("/");
     }
   }, [pane, admin, router]);
+
+  const adminPaneActive =
+    pane === "admin-providers" ||
+    pane === "admin-storage" ||
+    pane === "admin-knowledge" ||
+    pane === "admin-users" ||
+    pane === "admin-system-tools" ||
+    pane === "command-center" ||
+    pane === "agents";
+
+  useEffect(() => {
+    if (admin && adminPaneActive) setAdminOpen(true);
+  }, [admin, adminPaneActive]);
 
   useEffect(() => {
     setSearchDraft(query);
@@ -213,33 +236,88 @@ export function AppShell({ me }: Props) {
             on={pane === "assistant-history"}
             onClick={() => go("assistant-history")}
           />
-          {admin ? (
-            <>
-              <p className="rail-group">Administration</p>
-              <RailBtn
-                label="Model Providers"
-                on={pane === "admin-providers"}
-                onClick={() => go("admin-providers")}
-              />
-              <RailBtn label="Storage" on={pane === "admin-storage"} onClick={() => go("admin-storage")} />
-              <RailBtn
-                label="Knowledge"
-                on={pane === "admin-knowledge"}
-                onClick={() => go("admin-knowledge")}
-              />
-              <RailBtn label="Users/Groups" on={pane === "admin-users"} onClick={() => go("admin-users")} />
-              <RailBtn
-                icon={<Icon.Chart />}
-                label="Command Center"
-                title="See how the firm is using Donna"
-                on={pane === "command-center"}
-                onClick={() => go("command-center")}
-              />
-            </>
-          ) : null}
         </nav>
         <div className="rail-foot">
-          <button className="rail-user" type="button" onClick={() => setUserOpen((v) => !v)}>
+          {admin ? (
+            <div className="rail-admin">
+              <button
+                className={adminOpen || adminPaneActive ? "rail-user on" : "rail-user"}
+                type="button"
+                aria-expanded={adminOpen}
+                aria-label="Administration"
+                onClick={() => {
+                  setUserOpen(false);
+                  setAdminOpen((v) => !v);
+                }}
+              >
+                <Icon.Shield />
+                <span>Administration</span>
+                <Icon.Chevron open={adminOpen} />
+              </button>
+              {adminOpen ? (
+                <div className="rail-admin-menu" role="menu">
+                  <button
+                    type="button"
+                    className={pane === "admin-providers" ? "on" : undefined}
+                    onClick={() => go("admin-providers")}
+                  >
+                    Model Providers
+                  </button>
+                  <button
+                    type="button"
+                    className={pane === "admin-storage" ? "on" : undefined}
+                    onClick={() => go("admin-storage")}
+                  >
+                    Object Storage
+                  </button>
+                  <button
+                    type="button"
+                    className={pane === "admin-knowledge" ? "on" : undefined}
+                    onClick={() => go("admin-knowledge")}
+                  >
+                    Vector DB
+                  </button>
+                  <button
+                    type="button"
+                    className={pane === "admin-users" ? "on" : undefined}
+                    onClick={() => go("admin-users")}
+                  >
+                    Users/Groups
+                  </button>
+                  <button
+                    type="button"
+                    className={pane === "command-center" ? "on" : undefined}
+                    title="See how the firm is using Donna"
+                    onClick={() => go("command-center")}
+                  >
+                    Command Center
+                  </button>
+                  <button
+                    type="button"
+                    className={pane === "admin-system-tools" ? "on" : undefined}
+                    onClick={() => go("admin-system-tools")}
+                  >
+                    System Tools
+                  </button>
+                  <button
+                    type="button"
+                    className={pane === "agents" ? "on" : undefined}
+                    onClick={() => go("agents")}
+                  >
+                    Agents
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <button
+            className="rail-user"
+            type="button"
+            onClick={() => {
+              setAdminOpen(false);
+              setUserOpen((v) => !v);
+            }}
+          >
             <Icon.User />
             <span>{displayName || me.email}</span>
           </button>
@@ -250,9 +328,6 @@ export function AppShell({ me }: Props) {
               </button>
               <button type="button" onClick={() => go("settings")}>
                 Settings
-              </button>
-              <button type="button" onClick={() => go("agents")}>
-                Agents
               </button>
               <button type="button" onClick={() => go("skills")}>
                 Skills

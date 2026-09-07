@@ -147,3 +147,24 @@ export function Mic(p: P) {
     </svg>
   );
 }
+
+export function Shield(p: P) {
+  return (
+    <svg {...s} className={p.className} aria-hidden>
+      <path d="M12 3 5 6v6c0 5 3.5 8.5 7 9 3.5-.5 7-4 7-9V6z" />
+    </svg>
+  );
+}
+
+export function Chevron(p: P & { open?: boolean }) {
+  return (
+    <svg
+      {...s}
+      className={p.className}
+      aria-hidden
+      style={p.open ? { transform: "rotate(90deg)" } : undefined}
+    >
+      <path d="m9 6 6 6-6 6" />
+    </svg>
+  );
+}
