@@ -180,13 +180,12 @@ export function RightPane(props: {
           displayName={props.displayName}
           email={props.email}
           onDisplayName={props.onDisplayName}
-          onGo={props.onGo}
         />
       );
     case "privacy":
       return <Note>Placeholder</Note>;
     case "settings":
-      return <SettingsPane admin={props.admin} onGo={props.onGo} />;
+      return <SettingsPane />;
     default:
       return null;
   }
@@ -1546,13 +1545,13 @@ function ProfilePane({
   displayName,
   email,
   onDisplayName,
-  onGo,
 }: {
   displayName: string;
   email: string;
   onDisplayName?: (name: string) => void;
-  onGo?: (pane: Pane) => void;
 }) {
+  const [nameOpen, setNameOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   const [name, setName] = useState(displayName || "");
   const [nameNote, setNameNote] = useState("");
   const [nameError, setNameError] = useState("");
@@ -1632,77 +1631,105 @@ function ProfilePane({
         <dt>Email</dt>
         <dd>{email}</dd>
       </dl>
-      <form className="stack profile-block" onSubmit={(e) => void saveName(e)}>
-        <h2 className="workflows-section-title">Display name</h2>
-        <label className="field">
-          Name
-          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" />
-        </label>
-        <Err text={nameError} />
-        {nameNote ? <p className="muted">{nameNote}</p> : null}
-        <button className="btn primary" type="submit" disabled={namePending}>
-          Save name
-        </button>
-      </form>
-      <form className="stack profile-block" onSubmit={(e) => void changePassword(e)}>
-        <h2 className="workflows-section-title">Change password</h2>
-        <p className="muted">Local account only — no identity provider.</p>
-        <label className="field">
-          Current password
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
-        </label>
-        <label className="field">
-          New password
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            autoComplete="new-password"
-            minLength={8}
-            required
-          />
-        </label>
-        <label className="field">
-          Confirm new password
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            autoComplete="new-password"
-            minLength={8}
-            required
-          />
-        </label>
-        <Err text={pwError} />
-        {pwNote ? <p className="muted">{pwNote}</p> : null}
-        <button className="btn primary" type="submit" disabled={pwPending}>
-          Change password
-        </button>
-      </form>
-      {onGo ? (
-        <div className="row">
-          <button className="btn" type="button" onClick={() => onGo("agents")}>
-            Agents
-          </button>
-          <button className="btn" type="button" onClick={() => onGo("skills")}>
-            Skills
-          </button>
-          <button className="btn" type="button" onClick={() => onGo("settings")}>
-            Settings
-          </button>
-        </div>
-      ) : null}
+      <div className="admin-card-list">
+        <article className={`admin-card${nameOpen ? " admin-card-open" : ""}`}>
+          <div className="admin-card-head">
+            <div className="admin-card-titleblock">
+              <span className="admin-card-name">Display Name</span>
+              <span className="admin-card-status">{displayName || name || "—"}</span>
+            </div>
+            <button
+              className="icon-btn"
+              type="button"
+              aria-label={nameOpen ? "Collapse display name" : "Edit display name"}
+              aria-expanded={nameOpen}
+              onClick={() => setNameOpen((v) => !v)}
+            >
+              <Icon.Chevron open={nameOpen} />
+            </button>
+          </div>
+          {nameOpen ? (
+            <form className="admin-card-body" onSubmit={(e) => void saveName(e)}>
+              <label className="field">
+                <span className="sr-only">Display name</span>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  autoComplete="nickname"
+                  aria-label="Display name"
+                />
+              </label>
+              <Err text={nameError} />
+              {nameNote ? <p className="muted">{nameNote}</p> : null}
+              <button className="btn primary" type="submit" disabled={namePending}>
+                Save
+              </button>
+            </form>
+          ) : null}
+        </article>
+        <article className={`admin-card${pwOpen ? " admin-card-open" : ""}`}>
+          <div className="admin-card-head">
+            <div className="admin-card-titleblock">
+              <span className="admin-card-name">Change Password</span>
+            </div>
+            <button
+              className="icon-btn"
+              type="button"
+              aria-label={pwOpen ? "Collapse change password" : "Change password"}
+              aria-expanded={pwOpen}
+              onClick={() => setPwOpen((v) => !v)}
+            >
+              <Icon.Chevron open={pwOpen} />
+            </button>
+          </div>
+          {pwOpen ? (
+            <form className="admin-card-body" onSubmit={(e) => void changePassword(e)}>
+              <label className="field">
+                Current password
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+              </label>
+              <label className="field">
+                New password
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+              </label>
+              <label className="field">
+                Confirm new password
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+              </label>
+              <Err text={pwError} />
+              {pwNote ? <p className="muted">{pwNote}</p> : null}
+              <button className="btn primary" type="submit" disabled={pwPending}>
+                Change password
+              </button>
+            </form>
+          ) : null}
+        </article>
+      </div>
     </div>
   );
 }
 
-function SettingsPane({ admin, onGo }: { admin: boolean; onGo?: (pane: Pane) => void }) {
+function SettingsPane() {
   const [prefs, setPrefs] = useState<Prefs>({ theme: "dark", fontPx: 16 });
   useEffect(() => setPrefs(loadPrefs()), []);
   function patch(next: Prefs) {
@@ -1731,18 +1758,6 @@ function SettingsPane({ admin, onGo }: { admin: boolean; onGo?: (pane: Pane) => 
           onChange={(e) => patch({ ...prefs, fontPx: Number(e.target.value) || 16 })}
         />
       </label>
-      {onGo ? (
-        <div className="row">
-          <button className="btn" type="button" onClick={() => onGo("skills")}>
-            Skills
-          </button>
-        </div>
-      ) : null}
-      {admin ? (
-        <Note>Administration tools are under Administration above your profile menu.</Note>
-      ) : (
-        <Note>User skills are available from Settings or your profile menu.</Note>
-      )}
     </div>
   );
 }
