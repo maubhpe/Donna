@@ -287,7 +287,9 @@ class Skill(Base):
     requires_egress: Mapped[bool] = mapped_column(Boolean, default=False)
     tools_json: Mapped[str] = mapped_column(Text, default="[]")
     builtin: Mapped[bool] = mapped_column(Boolean, default=False)
-    # User skills are per-owner; system/builtin skills leave this null.
+    # system | user | firm — firm = Administration Skills catalog (org-wide stubs).
+    scope: Mapped[str] = mapped_column(String(16), default="user")
+    # User skills are per-owner; system/builtin and firm skills leave this null.
     owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
 
 

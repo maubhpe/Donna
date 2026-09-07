@@ -14,7 +14,8 @@ export type SkillRow = {
   closed?: boolean;
   requires_egress?: boolean;
   builtin?: boolean;
-  kind?: "system" | "user" | string;
+  kind?: "system" | "user" | "firm" | string;
+  scope?: "system" | "user" | "firm" | string;
   owner_user_id?: string | null;
   revertible?: boolean;
   deletable?: boolean;
@@ -52,8 +53,9 @@ function instructionsOnly(raw: string): string {
 
 type Mode = "list" | "create" | "import" | "edit";
 
-export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "all" }) {
+export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "firm" | "all" }) {
   const [systemSkills, setSystemSkills] = useState<SkillRow[]>([]);
+  const [firmSkills, setFirmSkills] = useState<SkillRow[]>([]);
   const [userSkills, setUserSkills] = useState<SkillRow[]>([]);
   const [openId, setOpenId] = useState("");
   const [mode, setMode] = useState<Mode>("list");
@@ -71,12 +73,21 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
   async function reload() {
     const r = await api<{
       system_skills?: SkillRow[];
+      firm_skills?: SkillRow[];
       user_skills?: SkillRow[];
       skills?: SkillRow[];
     }>("/skills");
-    const system = r.system_skills || (r.skills || []).filter((s) => s.builtin || s.kind === "system");
-    const user = r.user_skills || (r.skills || []).filter((s) => !s.builtin && s.kind !== "system");
+    const system = r.system_skills || (r.skills || []).filter((s) => s.builtin || s.kind === "system" || s.scope === "system");
+    const firm =
+      r.firm_skills ||
+      (r.skills || []).filter((s) => !s.builtin && (s.kind === "firm" || s.scope === "firm"));
+    const user =
+      r.user_skills ||
+      (r.skills || []).filter(
+        (s) => !s.builtin && s.kind !== "system" && s.kind !== "firm" && s.scope !== "firm" && s.scope !== "system",
+      );
     setSystemSkills(system);
+    setFirmSkills(firm);
     setUserSkills(user);
   }
 
@@ -132,16 +143,18 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
     setNote("");
     try {
       const nextSlug = slugify(name);
+      const createScope = scope === "firm" ? "firm" : "user";
       const r = await api<{ skill: SkillRow }>("/skills", {
         method: "POST",
         body: JSON.stringify({
-          slug: nextSlug,
+          slug: createScope === "firm" ? (nextSlug.startsWith("firm_") || nextSlug.startsWith("firm-") ? nextSlug : `firm-${nextSlug}`) : nextSlug,
           name: name.trim() || nextSlug,
           description: description.trim(),
           body: body,
           enabled,
           closed: true,
           requires_egress: false,
+          scope: createScope,
         }),
       });
       setNote(`Created skill “${r.skill?.name || nextSlug}”`);
@@ -233,7 +246,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
 
   async function onDelete(skill: SkillRow) {
     if (skill.builtin || skill.deletable === false) return;
-    if (!window.confirm(`Delete user skill “${skill.name}”?`)) return;
+    if (!window.confirm(`Delete ${skill.kind === "firm" || skill.scope === "firm" ? "firm" : "user"} skill “${skill.name}”?`)) return;
     setPending(true);
     setError("");
     setNote("");
@@ -249,7 +262,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
     }
   }
 
-  function skillCard(skill: SkillRow, pane: "system" | "user") {
+  function skillCard(skill: SkillRow, pane: "system" | "user" | "firm") {
     const open = openId === skill.id;
     return (
       <li key={skill.id} className={`skills-card${open ? " is-open" : ""}`}>
@@ -280,7 +293,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
                   Revert to Default
                 </Button>
               ) : null}
-              {pane === "user" && skill.deletable !== false && !skill.builtin ? (
+              {(pane === "user" || pane === "firm") && skill.deletable !== false && !skill.builtin ? (
                 <Button variant="destructive" type="button" disabled={pending} onClick={() => void onDelete(skill)}>
                   Delete
                 </Button>
@@ -376,7 +389,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
         <Button variant="secondary" className="text-btn" type="button" onClick={backToList}>
           ← Back to skills
         </Button>
-        <h2 className="matter-workspace-section">Modify {editing.builtin ? "System" : "User"} Skill</h2>
+        <h2 className="matter-workspace-section">Modify {editing.builtin || editing.kind === "system" || editing.scope === "system" ? "System" : editing.kind === "firm" || editing.scope === "firm" ? "Firm" : "User"} Skill</h2>
         <form className="stack" onSubmit={(e) => void onSaveEdit(e)}>
           <label className="field">
             Name
@@ -426,6 +439,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
   }
 
   const showSystem = scope === "system" || scope === "all";
+  const showFirm = scope === "firm" || scope === "all";
   const showUser = scope === "user" || scope === "all";
 
   return (
@@ -440,6 +454,24 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
             <Note>No system tools seeded yet.</Note>
           ) : (
             <ul className="skills-list">{systemSkills.map((s) => skillCard(s, "system"))}</ul>
+          )}
+        </section>
+      ) : null}
+
+      {showFirm ? (
+        <section className="skills-section">
+          <div className="row matters-toolbar skills-section-head">
+            <h2 className="workflows-section-title">Firm Skills</h2>
+            <div className="row matters-toolbar">
+              <Button variant="secondary" type="button" onClick={openCreate}>
+                Create New Skill
+              </Button>
+            </div>
+          </div>
+          {firmSkills.length === 0 ? (
+            <Note>No firm skills seeded yet.</Note>
+          ) : (
+            <ul className="skills-list">{firmSkills.map((s) => skillCard(s, "firm"))}</ul>
           )}
         </section>
       ) : null}

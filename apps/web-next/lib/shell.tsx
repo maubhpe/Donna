@@ -112,6 +112,7 @@ export function AppShell({ me }: Props) {
       "admin-knowledge",
       "admin-users",
       "admin-system-tools",
+      "admin-skills",
       "agents",
     ]);
     if (adminPanes.has(pane) && !admin) {
@@ -125,6 +126,7 @@ export function AppShell({ me }: Props) {
     pane === "admin-knowledge" ||
     pane === "admin-users" ||
     pane === "admin-system-tools" ||
+    pane === "admin-skills" ||
     pane === "command-center" ||
     pane === "agents";
 
@@ -352,6 +354,14 @@ export function AppShell({ me }: Props) {
                       onClick={() => go("admin-system-tools")}
                     >
                       System Tools
+                    </button>
+                    <button
+                      type="button"
+                      className={pane === "admin-skills" ? "on" : undefined}
+                      tabIndex={adminOpen ? 0 : -1}
+                      onClick={() => go("admin-skills")}
+                    >
+                      Skills
                     </button>
                     <button
                       type="button"

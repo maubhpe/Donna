@@ -30,6 +30,12 @@ def parse_skill_md(raw: str) -> dict[str, Any]:
     enabled_default = bool(meta.get("enabled_default", slug in CLOSED_DEFAULTS))
     if slug in OFF_DEFAULTS:
         enabled_default = False
+    scope_raw = str(meta.get("scope") or "").strip().lower()
+    if scope_raw not in {"system", "user", "firm"}:
+        if slug.startswith("firm-") or slug.startswith("firm_"):
+            scope_raw = "firm"
+        else:
+            scope_raw = "system" if slug in CLOSED_DEFAULTS or slug in OFF_DEFAULTS else "user"
     return {
         "slug": slug,
         "name": name,
@@ -40,6 +46,7 @@ def parse_skill_md(raw: str) -> dict[str, Any]:
         "body": body.strip() + "\n",
         "description": body.strip().split("\n", 1)[0][:400] if body.strip() else name,
         "closed": slug in CLOSED_DEFAULTS or not bool(meta.get("requires_egress")),
+        "scope": scope_raw,
     }
 
 
@@ -53,6 +60,9 @@ def render_skill_md(row: dict[str, Any]) -> str:
         "requires_egress": bool(row.get("requires_egress")),
         "tools": tools,
     }
+    scope = str(row.get("scope") or "").strip().lower()
+    if scope in {"system", "user", "firm"}:
+        fm["scope"] = scope
     return "---\n" + yaml.safe_dump(fm, sort_keys=False) + "---\n\n" + (row.get("body") or "").lstrip()
 
 

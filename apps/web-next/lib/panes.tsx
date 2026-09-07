@@ -50,6 +50,7 @@ export type Pane =
   | "admin-knowledge"
   | "admin-users"
   | "admin-system-tools"
+  | "admin-skills"
   | "profile"
   | "privacy"
   | "settings";
@@ -75,6 +76,7 @@ export const PANE_TITLE: Record<Pane, string> = {
   "admin-knowledge": "Vector DB",
   "admin-users": "Users/Groups",
   "admin-system-tools": "System Tools",
+  "admin-skills": "Skills",
   profile: "Profile",
   privacy: "Privacy",
   settings: "Settings",
@@ -157,6 +159,8 @@ export function RightPane(props: {
       return <SkillsPane scope="user" />;
     case "admin-system-tools":
       return <SkillsPane scope="system" />;
+    case "admin-skills":
+      return <SkillsPane scope="firm" />;
     case "more":
       return <Note>Placeholder</Note>;
     case "history":

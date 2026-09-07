@@ -29,6 +29,7 @@ class SkillIn(BaseModel):
     enabled: bool = False
     closed: bool = True
     requires_egress: bool = False
+    scope: str = "user"  # user | firm (system only via seed/builtin)
 
 
 class SkillPatch(BaseModel):
@@ -53,13 +54,25 @@ class ExecuteIn(BaseModel):
     file_id: str | None = None
 
 
+def _scope_of(s: Skill) -> str:
+    raw = str(getattr(s, "scope", "") or "").strip().lower()
+    if raw in {"system", "user", "firm"}:
+        return raw
+    if bool(s.builtin):
+        return "system"
+    return "user"
+
+
 def _kind(s: Skill) -> str:
-    return "system" if bool(s.builtin) else "user"
+    return _scope_of(s)
 
 
 def _can_see(s: Skill, actor: Actor) -> bool:
-    if s.builtin:
+    if s.builtin or _scope_of(s) == "system":
         return True
+    if _scope_of(s) == "firm":
+        # Firm catalog is org-visible locally (admin UI manages; lawyers may use when enabled).
+        return actor.has("lawyer") or actor.has("app_admin")
     if s.owner_user_id is None:
         # Legacy / shared user skill — visible to org lawyers locally.
         return True
@@ -67,16 +80,24 @@ def _can_see(s: Skill, actor: Actor) -> bool:
 
 
 def _can_edit(s: Skill, actor: Actor) -> bool:
-    if s.builtin:
+    if s.builtin or _scope_of(s) == "system":
         return actor.has("lawyer")
+    if _scope_of(s) == "firm":
+        # Administration Skills catalog — admins (and lawyers) may modify locally.
+        return actor.has("app_admin") or actor.has("lawyer")
     if s.owner_user_id is None:
         return actor.has("lawyer")
     return s.owner_user_id == actor.id and actor.has("lawyer")
 
 
-def _can_delete(s: Skill, actor: Actor) -> bool:
-    if s.builtin:
+def _can_delete(s: Skill, actor: Actor, config: dict | None = None) -> bool:
+    if s.builtin or _scope_of(s) == "system":
         return False
+    if _scope_of(s) == "firm":
+        # Seeded firm packs with disk defaults stay; custom firm rows removable by admin.
+        if load_disk_pack(s.slug, config or {}) is not None:
+            return False
+        return actor.has("app_admin")
     if actor.has("app_admin"):
         return True
     if not actor.has("lawyer"):
@@ -93,6 +114,13 @@ def _has_disk_default(s: Skill, config: dict) -> bool:
 def _out(s: Skill, config: dict | None = None) -> dict:
     conf = config or {}
     revertible = _has_disk_default(s, conf)
+    kind = _kind(s)
+    if bool(s.builtin) or kind == "system":
+        deletable = False
+    elif kind == "firm":
+        deletable = not revertible
+    else:
+        deletable = True
     return {
         "id": s.id,
         "slug": s.slug,
@@ -103,10 +131,11 @@ def _out(s: Skill, config: dict | None = None) -> dict:
         "body": s.body,
         "requires_egress": s.requires_egress,
         "builtin": bool(s.builtin),
-        "kind": _kind(s),
+        "kind": kind,
+        "scope": kind,
         "owner_user_id": s.owner_user_id,
         "revertible": revertible,
-        "deletable": not bool(s.builtin),
+        "deletable": deletable,
     }
 
 
@@ -128,11 +157,17 @@ def list_skills(
     config: dict = Depends(settings_dep),
 ) -> dict:
     rows = [s for s in db.query(Skill).order_by(Skill.name).all() if _can_see(s, actor)]
-    system_skills = [_out(s, config) for s in rows if s.builtin]
-    user_skills = [_out(s, config) for s in rows if not s.builtin]
+    system_skills = [_out(s, config) for s in rows if _scope_of(s) == "system" or s.builtin]
+    firm_skills = [_out(s, config) for s in rows if _scope_of(s) == "firm" and not s.builtin]
+    user_skills = [
+        _out(s, config)
+        for s in rows
+        if _scope_of(s) == "user" and not s.builtin
+    ]
     return {
         "skills": [_out(s, config) for s in rows],
         "system_skills": system_skills,
+        "firm_skills": firm_skills,
         "user_skills": user_skills,
     }
 
@@ -147,6 +182,11 @@ def create_skill(
     slug = _normalize_slug(body.slug)
     if db.query(Skill).filter(Skill.slug == slug).first():
         raise HTTPException(status_code=409, detail="slug already exists")
+    scope = str(body.scope or "user").strip().lower()
+    if scope not in {"user", "firm"}:
+        raise HTTPException(status_code=400, detail="scope must be user or firm")
+    if scope == "firm" and not (actor.has("app_admin") or actor.has("lawyer")):
+        raise HTTPException(status_code=403, detail="not allowed to create firm skills")
     if body.enabled:
         try:
             refuse_restricted_enable(slug)
@@ -168,7 +208,8 @@ def create_skill(
         closed=closed,
         requires_egress=requires,
         builtin=False,
-        owner_user_id=actor.id,
+        scope=scope,
+        owner_user_id=None if scope == "firm" else actor.id,
     )
     db.add(s)
     audit(db, actor.id, actor.org_id, "skill.create", "skill")
@@ -322,13 +363,14 @@ def delete_skill(
     skill_id: str,
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("lawyer")),
+    config: dict = Depends(settings_dep),
 ) -> dict:
     s = _get_skill(db, skill_id)
     if s is None or not _can_see(s, actor):
         raise HTTPException(status_code=404, detail="skill not found")
-    if s.builtin:
+    if s.builtin or _scope_of(s) == "system":
         raise HTTPException(status_code=403, detail="system skills cannot be deleted")
-    if not _can_delete(s, actor):
+    if not _can_delete(s, actor, config):
         raise HTTPException(status_code=403, detail="not allowed to delete this skill")
     db.query(AgentBinding).filter(AgentBinding.skill_id == s.id).delete()
     db.delete(s)
@@ -370,7 +412,7 @@ def revert_skill(
     s.body = default_body_markdown(pack)
     s.requires_egress = bool(pack.get("requires_egress"))
     s.tools_json = json.dumps(pack.get("tools") or [])
-    if s.builtin:
+    if s.builtin or _scope_of(s) in {"system", "firm"}:
         # Keep closed defaults for known closed tools; restricted stay off.
         if s.slug in RESTRICTED_SLUGS:
             s.enabled = False
@@ -379,6 +421,10 @@ def revert_skill(
         elif pack.get("enabled_default") is not None:
             s.enabled = bool(pack.get("enabled_default"))
             s.closed = bool(pack.get("closed", s.closed))
+        if _scope_of(s) == "firm" or str(pack.get("scope") or "").lower() == "firm":
+            s.scope = "firm"
+            s.builtin = False
+            s.owner_user_id = None
     audit(db, actor.id, actor.org_id, "skill.revert", "skill", s.id)
     db.commit()
     db.refresh(s)
