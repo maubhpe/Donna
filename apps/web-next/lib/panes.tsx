@@ -741,7 +741,7 @@ function AssistantHistoryPane({
             <div className="history-messages">
               {messages.length === 0 && !msgError ? <p className="muted">No messages</p> : null}
               {messages.map((m) => (
-                <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
+                <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-msg"}>
                   {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
                   {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
                 </div>

@@ -866,7 +866,6 @@ export function LegalAssistant({
   const helloName = helloUserLabel(sessionDisplayName, sessionEmail);
   const canCompose = ready && !pending;
   const canUpload = canCompose && !uploading && Boolean(matterId);
-  const chipLabel = matterTitle || "Choose a matter";
   const placeholder = !ready
     ? "Loading"
     : matterId
@@ -876,8 +875,8 @@ export function LegalAssistant({
   return (
     <div className="chat">
       <div className="chat-matter-bar">
-        <div className="chat-matter-chip flex items-center gap-2">
-          <span className="text-sm text-[var(--muted)]">Matter</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm text-[var(--muted)] shrink-0">Matter</span>
           <Select
             value={matterId || undefined}
             disabled={!ready}
@@ -885,7 +884,7 @@ export function LegalAssistant({
           >
             <SelectTrigger
               id="la-matter-vault"
-              className="h-9 w-[min(16rem,42vw)]"
+              className="h-9 w-[min(16rem,42vw)] max-w-full"
               aria-label="Matter"
             >
               <SelectValue placeholder="Choose a matter" />
@@ -960,7 +959,7 @@ export function LegalAssistant({
           </div>
         ) : null}
         {messages.map((m) => (
-          <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-bubble"}>
+          <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-msg"}>
             {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
             {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
           </div>
@@ -1113,7 +1112,9 @@ export function LegalAssistant({
 
       <form className="chat-composer" onSubmit={onSubmit}>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
-          {QUICK_ACTIONS.filter((action) => action.id !== "read_matter_files").map((action) => (
+          {QUICK_ACTIONS.filter(
+            (action) => action.id === "cite_sources" || action.id === "search_vault",
+          ).map((action) => (
             <Button
               key={action.id}
               variant="secondary"
@@ -1125,22 +1126,20 @@ export function LegalAssistant({
               {action.label}
             </Button>
           ))}
-          <Button
-            variant="secondary"
-            size="sm"
-            type="button"
-            disabled={!canCompose || !matterId || pending}
-            onClick={() => void openPromoteForm()}
-            title="Add to firm library"
-          >
-            Promote
-          </Button>
           <Select
             key={moreSelectKey}
             disabled={!canCompose || !matterId}
             onValueChange={(value) => {
-              const action = QUICK_ACTIONS.find((a) => a.id === value);
               setMoreSelectKey((k) => k + 1);
+              if (value === "promote") {
+                void openPromoteForm();
+                return;
+              }
+              if (value.startsWith("workflow:")) {
+                onPickWorkflow(value.slice("workflow:".length));
+                return;
+              }
+              const action = QUICK_ACTIONS.find((a) => a.id === value);
               if (!action) return;
               applyQuickAction(action, empty && action.id !== "search_vault");
             }}
@@ -1152,9 +1151,18 @@ export function LegalAssistant({
               <SelectValue placeholder="More…" />
             </SelectTrigger>
             <SelectContent>
-              {QUICK_ACTIONS.filter((action) => action.id === "read_matter_files").map((action) => (
-                <SelectItem key={action.id} value={action.id}>
-                  {action.label}
+              {(["write_deliverable", "read_matter_files"] as const).map((id) => {
+                const action = QUICK_ACTIONS.find((a) => a.id === id)!;
+                return (
+                  <SelectItem key={action.id} value={action.id}>
+                    {action.label}
+                  </SelectItem>
+                );
+              })}
+              <SelectItem value="promote">Promote</SelectItem>
+              {workflows.map((w) => (
+                <SelectItem key={w.id} value={`workflow:${w.id}`}>
+                  {w.name}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1172,24 +1180,6 @@ export function LegalAssistant({
                 {playbooks.map((p) => (
                   <SelectItem key={p.key} value={p.key}>
                     {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-          {workflows.length ? (
-            <Select
-              value={workflowId || undefined}
-              disabled={!canCompose || !matterId}
-              onValueChange={(value) => onPickWorkflow(value)}
-            >
-              <SelectTrigger className="donna-select-chip" aria-label="Workflow">
-                <SelectValue placeholder="Workflow…" />
-              </SelectTrigger>
-              <SelectContent>
-                {workflows.map((w) => (
-                  <SelectItem key={w.id} value={w.id}>
-                    {w.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1235,25 +1225,23 @@ export function LegalAssistant({
               <Icon.Plus />
             </Button>
 
-            <div className="chat-composer-model">
-              <span className="sr-only">Model</span>
-              <Select
-                value={model || undefined}
-                disabled={!models.length}
-                onValueChange={(value) => setModel(value)}
-              >
-                <SelectTrigger className="h-9 min-w-[8rem]" aria-label="Model">
-                  <SelectValue placeholder="Model" />
-                </SelectTrigger>
-                <SelectContent>
-                  {models.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <span className="sr-only">Model</span>
+            <Select
+              value={model || undefined}
+              disabled={!models.length}
+              onValueChange={(value) => setModel(value)}
+            >
+              <SelectTrigger className="h-9 min-w-[8rem] max-w-full" aria-label="Model">
+                <SelectValue placeholder="Model" />
+              </SelectTrigger>
+              <SelectContent>
+                {models.map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             <span className="chat-composer-toolbar-spacer" aria-hidden />
 
