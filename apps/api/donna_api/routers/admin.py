@@ -79,6 +79,7 @@ def replace_provider_models(
     chosen = (embed_model or "").strip()
     preserve = preserve_embeds or set()
     db.query(ProviderModel).filter(ProviderModel.provider_id == provider_id).delete()
+    seen: set[str] = set()
     for name in names:
         if not name:
             continue
@@ -87,6 +88,10 @@ def replace_provider_models(
         else:
             kind = "embed" if name in preserve else "chat"
         db.add(ProviderModel(provider_id=provider_id, name=name, kind=kind))
+        seen.add(name)
+    # Discover sometimes omits the sticky embed name — keep it as kind=embed.
+    if chosen and chosen not in seen:
+        db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
 
 
 def apply_embed_choice(db: Session, provider_id: str, embed_model: str) -> None:
@@ -96,6 +101,8 @@ def apply_embed_choice(db: Session, provider_id: str, embed_model: str) -> None:
         return
     rows = db.query(ProviderModel).filter(ProviderModel.provider_id == provider_id).all()
     if not rows:
+        # Create path: no discovered models yet — still persist the sticky embed name.
+        db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
         return
     found = False
     for m in rows:
@@ -168,6 +175,9 @@ def create_provider(
     audit(db, actor.id, actor.org_id, "provider.create", "provider")
     db.commit()
     db.refresh(p)
+    if (body.embed_model or "").strip():
+        apply_embed_choice(db, p.id, body.embed_model)
+        db.commit()
     return {"provider": {"id": p.id, "name": p.name, "base_url": p.base_url}}
 
 
