@@ -1,5 +1,12 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { ASSISTANT_DEBUG_KEY, LegalAssistant } from "./legal-assistant";
@@ -335,7 +342,7 @@ function MattersPane({
         <form className="stack" onSubmit={(e) => void saveEdit(e)}>
           <label className="field">
             Title
-            <input
+            <Input
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
               required
@@ -344,7 +351,7 @@ function MattersPane({
           </label>
           <label className="field">
             Client
-            <input
+            <Input
               value={editClient}
               onChange={(e) => setEditClient(e.target.value)}
               placeholder="Client name"
@@ -352,7 +359,7 @@ function MattersPane({
           </label>
           <label className="field">
             Description
-            <input
+            <Input
               value={editDescription}
               onChange={(e) => setEditDescription(e.target.value)}
               placeholder="Optional"
@@ -360,12 +367,12 @@ function MattersPane({
           </label>
           <Err text={editError} />
           <div className="row matters-toolbar">
-            <button className="btn primary" type="submit" disabled={editPending || !editTitle.trim()}>
+            <Button type="submit" disabled={editPending || !editTitle.trim()}>
               {editPending ? "Saving…" : "Save"}
-            </button>
-            <button className="btn" type="button" onClick={() => setEditing(null)} disabled={editPending}>
+            </Button>
+            <Button variant="secondary" type="button" onClick={() => setEditing(null)} disabled={editPending}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       </div>
@@ -375,10 +382,10 @@ function MattersPane({
   return (
     <div className="stack matters-pane">
       {!searchOnly ? (
-        <div className="row matters-toolbar">
-          <button className="btn primary" type="button" onClick={() => setCreating(true)}>
+        <div className="row matters-toolbar canvas-toolbar">
+          <Button type="button" onClick={() => setCreating(true)}>
             New matter
-          </button>
+          </Button>
           <p className="muted matters-count">
             {matters.length === 0
               ? "No matters"
@@ -388,44 +395,47 @@ function MattersPane({
           </p>
         </div>
       ) : null}
-      <label className="field">
-        Search matters
-        <input
+      <div className="field">
+        <Label htmlFor="matters-filter">Search matters</Label>
+        <Input
+          id="matters-filter"
           value={localQuery}
           onChange={(e) => applyQuery(e.target.value)}
           placeholder="Filter by title or client"
           aria-label="Filter matters"
         />
-      </label>
+      </div>
       <Err text={actionError} />
       {confirmDelete ? (
-        <div className="matter-confirm" role="alertdialog" aria-label="Confirm delete">
+        <Card className="matter-confirm border-none shadow-soft" role="alertdialog" aria-label="Confirm delete">
+          <CardContent className="flex flex-col gap-2 p-0 pt-0">
           <p className="empty-title" style={{ fontSize: "1.05rem" }}>
             Delete {confirmDelete.title}?
           </p>
           <p className="muted">This cannot be undone.</p>
           <div className="row matters-toolbar">
-            <button className="btn danger" type="button" disabled={deletePending} onClick={() => void doDelete()}>
+            <Button variant="destructive" type="button" disabled={deletePending} onClick={() => void doDelete()}>
               {deletePending ? "Deleting…" : "Delete"}
-            </button>
-            <button
-              className="btn"
+            </Button>
+            <Button
+              variant="secondary"
               type="button"
               disabled={deletePending}
               onClick={() => setConfirmDelete(null)}
             >
               Cancel
-            </button>
+            </Button>
           </div>
-        </div>
+          </CardContent>
+        </Card>
       ) : null}
       {matters.length === 0 ? (
         <div className="empty-state">
           <p className="empty-title">No matters</p>
           {!searchOnly ? (
-            <button className="btn primary" type="button" onClick={() => setCreating(true)}>
+            <Button type="button" onClick={() => setCreating(true)}>
               New matter
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : rows.length === 0 ? (
@@ -753,13 +763,12 @@ function AssistantHistoryPane({
             <div className="row history-actions">
               <p className="matter-card-title">{active?.title?.trim() || "Thread"}</p>
               {onContinue && active ? (
-                <button
-                  className="btn primary"
+                <Button
                   type="button"
                   onClick={() => onContinue(active.matter_id, active.id)}
                 >
                   Continue in Legal Assistant
-                </button>
+                </Button>
               ) : null}
             </div>
             <Err text={msgError} />
@@ -1012,33 +1021,24 @@ function MatterPane({
           ) : null}
         </div>
         <div className="row matter-workspace-actions">
-          <button className="btn primary" type="button" onClick={openInLA}>
+          <Button type="button" onClick={openInLA}>
             Open in Legal Assistant
-          </button>
+          </Button>
         </div>
       </header>
 
-      <div className="matter-segments" role="tablist" aria-label="Matter surfaces">
-        {(
-          [
-            ["overview", "Overview"],
-            ["docs", "Docs"],
-            ["assistant", "Assistant"],
-            ["runs", "Runs"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={surface === key}
-            className={surface === key ? "matter-seg on" : "matter-seg"}
-            onClick={() => setSurface(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        value={surface}
+        onValueChange={(v) => setSurface(v as typeof surface)}
+        aria-label="Matter surfaces"
+      >
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="docs">Docs</TabsTrigger>
+          <TabsTrigger value="assistant">Assistant</TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {surface === "overview" ? (
         <section className="matter-overview" aria-label="Matter overview">
@@ -1070,9 +1070,9 @@ function MatterPane({
             <div className="empty-state">
               <p className="empty-title">No runs yet</p>
               <p className="muted">Run a playbook from Legal Assistant.</p>
-              <button className="btn primary" type="button" onClick={openInLA}>
+              <Button type="button" onClick={openInLA}>
                 Open in Legal Assistant
-              </button>
+              </Button>
             </div>
           ) : (
             <ul className="matter-list">
@@ -1118,9 +1118,9 @@ function MatterPane({
             <div className="empty-state">
               <p className="empty-title">No files yet</p>
               <p className="muted">Upload from Legal Assistant on this matter.</p>
-              <button className="btn primary" type="button" onClick={openInLA}>
+              <Button type="button" onClick={openInLA}>
                 Open in Legal Assistant
-              </button>
+              </Button>
             </div>
           ) : (
             <ul className="matter-list file-list">
@@ -1176,9 +1176,9 @@ function MatterPane({
           <div className="empty-state">
             <p className="empty-title">Legal Assistant</p>
             <p className="muted">Ask about this matter with the chip set.</p>
-            <button className="btn primary" type="button" onClick={openInLA}>
+            <Button type="button" onClick={openInLA}>
               Open in Legal Assistant
-            </button>
+            </Button>
           </div>
           {convos.length ? (
             <ul className="matter-list">
@@ -1203,9 +1203,9 @@ function MatterPane({
         <section className="stack" aria-label="Playbook runs">
           <div className="row matters-toolbar">
             <h2 className="matter-workspace-section">Runs</h2>
-            <button className="btn primary" type="button" onClick={openInLA}>
+            <Button type="button" onClick={openInLA}>
               Run in Assistant
-            </button>
+            </Button>
           </div>
           {runs.length === 0 ? (
             <div className="empty-state">
@@ -1386,15 +1386,16 @@ function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
   return (
     <div className="history-layout workflows-layout">
       <div className="stack history-list">
-        <label className="field">
-          Filter
-          <input
+        <div className="field">
+          <Label htmlFor="workflows-filter">Filter</Label>
+          <Input
+            id="workflows-filter"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             aria-label="Filter workflows"
             placeholder="Name or enabled/disabled"
           />
-        </label>
+        </div>
         <p className="muted matters-count">
           {visible.length} workflow{visible.length === 1 ? "" : "s"}
           {needle ? ` matching “${filter.trim()}”` : ""}
@@ -1445,9 +1446,9 @@ function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
             <div className="row history-actions">
               <div>
                 <p className="matter-card-title">{detail.name}</p>
-                <p className="matter-card-meta">
-                  {enabled ? "Enabled" : "Disabled"}
-                  {` · ${steps.length} step${steps.length === 1 ? "" : "s"}`}
+                <p className="matter-card-meta row" style={{ gap: "0.45rem" }}>
+                  <Badge variant={enabled ? "secondary" : "muted"}>{enabled ? "Enabled" : "Disabled"}</Badge>
+                  <span>{steps.length} step{steps.length === 1 ? "" : "s"}</span>
                 </p>
               </div>
             </div>
@@ -1492,14 +1493,13 @@ function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
                     ))}
                   </select>
                 </label>
-                <button
-                  className="btn primary"
+                <Button
                   type="button"
                   disabled={runPending || !matterId}
                   onClick={() => void onRun()}
                 >
                   {runPending ? "Running…" : "Run workflow"}
-                </button>
+                </Button>
               </div>
             )}
             <Err text={runError} />

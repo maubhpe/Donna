@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { api } from "./api";
 import * as Icon from "./icons";
 import { type MatterRow, touchRecent } from "./recents";
@@ -978,9 +979,9 @@ export function LegalAssistant({
         >
           Debug: {debugOn ? "On" : "Off"}
         </button>
-        <button className="btn" type="button" disabled={!ready} onClick={newChat}>
+        <Button variant="secondary" size="sm" type="button" disabled={!ready} onClick={newChat}>
           New chat
-        </button>
+        </Button>
       </div>
 
       <div className="chat-thread" ref={threadRef}>
@@ -996,14 +997,13 @@ export function LegalAssistant({
                   </button>
                 </div>
                 <div className="row chat-plan-actions">
-                  <button
-                    className="btn primary"
+                  <Button
                     type="button"
                     disabled={pending}
                     onClick={() => void startPlaybook(playbooks.find((p) => p.key === "nda")?.key || playbooks[0].key)}
                   >
                     Run {playbooks.find((p) => p.key === "nda")?.name || playbooks[0].name}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}
@@ -1151,17 +1151,16 @@ export function LegalAssistant({
               />
             </label>
             <div className="row chat-plan-actions">
-              <button
-                className="btn primary"
+              <Button
                 type="button"
                 disabled={pending || !promoteTitle.trim() || !promotePreview.trim()}
                 onClick={() => void submitPromotePropose()}
               >
                 Promote
-              </button>
-              <button className="btn" type="button" disabled={pending} onClick={() => setPromoteOpen(false)}>
+              </Button>
+              <Button variant="secondary" type="button" disabled={pending} onClick={() => setPromoteOpen(false)}>
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -1183,22 +1182,21 @@ export function LegalAssistant({
               <div className="row chat-plan-actions">
                 {p.can_approve ? (
                   <>
-                    <button
-                      className="btn primary"
+                    <Button
                       type="button"
                       disabled={pending}
                       onClick={() => void approvePromote(p.id)}
                     >
                       Approve
-                    </button>
-                    <button
-                      className="btn"
+                    </Button>
+                    <Button
+                      variant="secondary"
                       type="button"
                       disabled={pending}
                       onClick={() => void rejectPromote(p.id)}
                     >
                       Reject
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <p className="muted">Needs approval</p>

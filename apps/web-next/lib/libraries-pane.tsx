@@ -1,5 +1,11 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { Pane } from "./panes";
@@ -259,16 +265,16 @@ export function LibrariesPane({
         <form className="stack" onSubmit={(e) => void onCreate(e)}>
           <label className="field">
             Name
-            <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Precedents" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Precedents" />
           </label>
           <label className="field">
             Description
-            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
+            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
           </label>
           <Err text={error} />
-          <button className="btn primary" type="submit" disabled={pending || !name.trim()}>
+          <Button type="submit" disabled={pending || !name.trim()}>
             {pending ? "Creating…" : "Create library"}
-          </button>
+          </Button>
         </form>
       </div>
     );
@@ -294,19 +300,19 @@ export function LibrariesPane({
         <h2 className="matter-workspace-section">{open.name}</h2>
         <label className="field">
           Name
-          <input value={editName} onChange={(e) => setEditName(e.target.value)} />
+          <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
         </label>
         <label className="field">
           Description
-          <input value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+          <Input value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
         </label>
         <div className="row matters-toolbar">
-          <button className="btn" type="button" disabled={pending} onClick={() => void onSaveCollection()}>
+          <Button variant="secondary" type="button" disabled={pending} onClick={() => void onSaveCollection()}>
             Modify
-          </button>
-          <button className="btn" type="button" disabled={pending} onClick={() => void onDeleteCollection()}>
+          </Button>
+          <Button variant="destructive" type="button" disabled={pending} onClick={() => void onDeleteCollection()}>
             Delete library
-          </button>
+          </Button>
         </div>
         <Err text={error} />
         <h2 className="workflows-section-title">Files</h2>
@@ -321,12 +327,12 @@ export function LibrariesPane({
                   <span className="matter-card-meta">{fileMeta(item)}</span>
                 </div>
                 <div className="row matters-toolbar">
-                  <button className="btn" type="button" disabled={pending} onClick={() => void onViewItem(item.id)}>
+                  <Button variant="secondary" size="sm" type="button" disabled={pending} onClick={() => void onViewItem(item.id)}>
                     View
-                  </button>
-                  <button className="btn" type="button" disabled={pending} onClick={() => void onDeleteItem(item.id)}>
+                  </Button>
+                  <Button variant="destructive" size="sm" type="button" disabled={pending} onClick={() => void onDeleteItem(item.id)}>
                     Delete
-                  </button>
+                  </Button>
                 </div>
               </li>
             ))}
@@ -377,15 +383,15 @@ export function LibrariesPane({
           <h2 className="workflows-section-title">Or publish text</h2>
           <label className="field">
             Title
-            <input value={uploadTitle} onChange={(e) => setUploadTitle(e.target.value)} required />
+            <Input value={uploadTitle} onChange={(e) => setUploadTitle(e.target.value)} required />
           </label>
           <label className="field">
             Text
-            <textarea value={uploadBody} onChange={(e) => setUploadBody(e.target.value)} rows={4} />
+            <Textarea value={uploadBody} onChange={(e) => setUploadBody(e.target.value)} rows={4} />
           </label>
-          <button className="btn primary" type="submit" disabled={pending || !uploadTitle.trim()}>
+          <Button type="submit" disabled={pending || !uploadTitle.trim()}>
             {pending ? "Saving…" : "Publish text"}
-          </button>
+          </Button>
         </form>
         {onGo ? (
           <p className="muted">
@@ -400,10 +406,9 @@ export function LibrariesPane({
   }
 
   return (
-    <div className="stack">
-      <div className="row matters-toolbar">
-        <button
-          className="btn primary"
+    <div className="stack libraries-pane">
+      <div className="row matters-toolbar canvas-toolbar">
+        <Button
           type="button"
           onClick={() => {
             setCreating(true);
@@ -411,10 +416,8 @@ export function LibrariesPane({
           }}
         >
           New library
-        </button>
-        <p className="muted matters-count">
-          {collections.length} librar{collections.length === 1 ? "y" : "ies"}
-        </p>
+        </Button>
+        <Badge variant="muted">{collections.length} librar{collections.length === 1 ? "y" : "ies"}</Badge>
       </div>
       <Err text={error} />
       {collections.length === 0 ? (

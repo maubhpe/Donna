@@ -1,5 +1,10 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import * as Icon from "./icons";
@@ -520,8 +525,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
           </select>
         </label>
         <div className="row matters-toolbar">
-          <button
-            className="btn primary"
+          <Button
             type="button"
             onClick={() => {
               setCreating(true);
@@ -530,7 +534,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             }}
           >
             New table
-          </button>
+          </Button>
           <p className="muted matters-count">
             {loading
               ? "Loading…"
@@ -541,7 +545,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         </div>
         <label className="field">
           Filter
-          <input
+          <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             aria-label="Filter review tables"
@@ -557,9 +561,9 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             <p className="muted">
               Start a review to line up the same questions across a set of documents.
             </p>
-            <button className="btn primary" type="button" onClick={() => setCreating(true)}>
+            <Button type="button" onClick={() => setCreating(true)}>
               Create your first table
-            </button>
+            </Button>
           </div>
         ) : visible.length === 0 ? (
           <div className="empty-state">
@@ -613,9 +617,9 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
               />
             </label>
             <Err text={createError} />
-            <button className="btn primary" type="submit" disabled={createPending || !matterId}>
+            <Button type="submit" disabled={createPending || !matterId}>
               {createPending ? "Creating…" : "Create table"}
-            </button>
+            </Button>
           </form>
         ) : !selected ? (
           <p className="muted">
@@ -639,26 +643,25 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   <p className="matter-card-meta">
                     {cols.length} column{cols.length === 1 ? "" : "s"}
                     {` · ${gridRows.length} row${gridRows.length === 1 ? "" : "s"}`}
-                    {colsDirty ? " · unsaved column edits" : ""}
+                    {colsDirty ? <> · <Badge variant="outline">Unsaved</Badge></> : null}
                   </p>
                 </div>
                 <div className="row file-actions">
-                  <button
-                    className="btn"
+                  <Button
+                    variant="secondary"
                     type="button"
                     disabled={exportPending}
                     onClick={() => void onExport()}
                   >
                     {exportPending ? "Exporting…" : "Export"}
-                  </button>
-                  <button
-                    className="btn primary"
+                  </Button>
+                  <Button
                     type="button"
                     disabled={runPending}
                     onClick={() => void onRun()}
                   >
                     {runPending ? "Running…" : "Run review"}
-                  </button>
+                  </Button>
                 </div>
               </div>
               <Err text={exportError} />
@@ -794,7 +797,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                           </label>
                           <label className="field">
                             Instruction (ad-hoc)
-                            <textarea
+                            <Textarea
                               value={col.prompt || ""}
                               onChange={(e) => setColAt(index, { prompt: e.target.value })}
                               rows={2}
@@ -822,17 +825,16 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                     </ul>
                   )}
                   <div className="row file-actions">
-                    <button className="btn" type="button" onClick={addColumn}>
+                    <Button variant="secondary" type="button" onClick={addColumn}>
                       Add column
-                    </button>
-                    <button
-                      className="btn primary"
-                      type="button"
+                    </Button>
+                    <Button
+                                            type="button"
                       disabled={colsPending || !colsDirty}
                       onClick={() => void onSaveColumns()}
                     >
                       {colsPending ? "Saving…" : "Save columns"}
-                    </button>
+                    </Button>
                   </div>
                   <Err text={colsError} />
                   {colsNote ? <p className="muted">{colsNote}</p> : null}
