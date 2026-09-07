@@ -28,6 +28,13 @@ export const queryKeys = {
     all: ["conversations"] as const,
     messages: (id: string) => ["conversations", id, "messages"] as const,
   },
+  workflows: {
+    all: ["workflows"] as const,
+    detail: (id: string) => ["workflows", id] as const,
+  },
+  auth: {
+    me: ["auth", "me"] as const,
+  },
 };
 
 function makeQueryClient() {

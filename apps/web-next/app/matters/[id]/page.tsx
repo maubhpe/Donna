@@ -1,35 +1,32 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { api, type DonnaUser } from "@/lib/api";
+import { queryKeys } from "@/lib/query";
 import { AppShell } from "@/lib/shell";
-import { MatterHome } from "@/lib/matter-home";
 
 function MatterRouteInner() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const [me, setMe] = useState<DonnaUser | null>(null);
-  const matterId = String(params?.id || "");
+  void params;
+
+  const meQuery = useQuery({
+    queryKey: queryKeys.auth.me,
+    queryFn: async () => {
+      const r = await api<{ user: DonnaUser }>("/auth/me");
+      return r.user;
+    },
+    retry: false,
+  });
 
   useEffect(() => {
-    let cancelled = false;
-    api<{ user: DonnaUser }>("/auth/me")
-      .then((r) => {
-        if (!cancelled) setMe(r.user);
-      })
-      .catch(() => {
-        if (!cancelled) router.replace("/login");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [router]);
+    if (meQuery.isError) router.replace("/login");
+  }, [meQuery.isError, router]);
 
-  if (!me) return null;
-  return (
-    <AppShell me={me} />
-  );
+  if (!meQuery.data) return null;
+  return <AppShell me={meQuery.data} />;
 }
 
 export default function MatterPage() {

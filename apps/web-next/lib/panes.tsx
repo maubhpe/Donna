@@ -1221,14 +1221,8 @@ function stepLabel(step: WorkflowStep): string {
 }
 
 function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
-  const [rows, setRows] = useState<WorkflowRow[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState("");
-  const [detail, setDetail] = useState<WorkflowRow | null>(null);
-  const [detailError, setDetailError] = useState("");
-  const [detailLoading, setDetailLoading] = useState(false);
   const [matterId, setMatterId] = useState("");
   const [runPending, setRunPending] = useState(false);
   const [runError, setRunError] = useState("");
@@ -1238,57 +1232,38 @@ function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
     if (!matterId && matters.length) setMatterId(matters[0].id);
   }, [matters, matterId]);
 
-  useEffect(() => {
-    let c = false;
-    setLoading(true);
-    setError("");
-    api<{ workflows: WorkflowRow[] }>("/workflows")
-      .then((r) => {
-        if (!c) setRows(r.workflows || []);
-      })
-      .catch((err) => {
-        if (!c) {
-          setError(err instanceof Error ? err.message : "load failed");
-          setRows([]);
-        }
-      })
-      .finally(() => {
-        if (!c) setLoading(false);
-      });
-    return () => {
-      c = true;
-    };
-  }, []);
+  const listQuery = useQuery({
+    queryKey: queryKeys.workflows.all,
+    queryFn: async () => {
+      const r = await api<{ workflows: WorkflowRow[] }>("/workflows");
+      return r.workflows || [];
+    },
+  });
+  const rows = listQuery.data || [];
+  const loading = listQuery.isPending;
+  const error =
+    listQuery.error instanceof Error ? listQuery.error.message : listQuery.error ? "load failed" : "";
+
+  const detailQuery = useQuery({
+    queryKey: queryKeys.workflows.detail(selected),
+    queryFn: async () => {
+      const r = await api<{ workflow: WorkflowRow }>(`/workflows/${selected}`);
+      return r.workflow || null;
+    },
+    enabled: Boolean(selected),
+  });
+  const detail = selected ? detailQuery.data || null : null;
+  const detailLoading = Boolean(selected) && detailQuery.isPending;
+  const detailError =
+    detailQuery.error instanceof Error
+      ? detailQuery.error.message
+      : detailQuery.error
+        ? "detail failed"
+        : "";
 
   useEffect(() => {
-    if (!selected) {
-      setDetail(null);
-      setDetailError("");
-      setRunError("");
-      setRunResult("");
-      return;
-    }
-    let c = false;
-    setDetailLoading(true);
-    setDetailError("");
     setRunError("");
     setRunResult("");
-    api<{ workflow: WorkflowRow }>(`/workflows/${selected}`)
-      .then((r) => {
-        if (!c) setDetail(r.workflow || null);
-      })
-      .catch((err) => {
-        if (!c) {
-          setDetail(null);
-          setDetailError(err instanceof Error ? err.message : "detail failed");
-        }
-      })
-      .finally(() => {
-        if (!c) setDetailLoading(false);
-      });
-    return () => {
-      c = true;
-    };
   }, [selected]);
 
   const needle = filter.trim().toLowerCase();
@@ -1517,6 +1492,7 @@ function ProfilePane({
   email: string;
   onDisplayName?: (name: string) => void;
 }) {
+  const queryClient = useQueryClient();
   const [nameOpen, setNameOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
   const [name, setName] = useState(displayName || "");
@@ -1552,6 +1528,7 @@ function ProfilePane({
       const next = r.user?.display_name || trimmed;
       setName(next);
       onDisplayName?.(next);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.auth.me });
       setNameNote("Display name updated");
     } catch (err) {
       setNameError(err instanceof Error ? err.message : "update failed");

@@ -235,22 +235,21 @@ export function LegalAssistant({
   }, [displayNameProp, emailProp]);
 
   // Fallback when not wired from shell (e.g. MatterHome embed).
+  const meQuery = useQuery({
+    queryKey: queryKeys.auth.me,
+    queryFn: async () => {
+      const r = await api<{ user: { display_name?: string; email?: string } }>("/auth/me");
+      return r.user;
+    },
+    enabled: !displayNameProp && !emailProp,
+    retry: false,
+  });
   useEffect(() => {
     if (displayNameProp || emailProp) return;
-    let cancelled = false;
-    api<{ user: { display_name?: string; email?: string } }>("/auth/me")
-      .then((r) => {
-        if (cancelled) return;
-        setSessionDisplayName(r.user?.display_name || "");
-        setSessionEmail(r.user?.email || "");
-      })
-      .catch(() => {
-        /* keep empty → "there" */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [displayNameProp, emailProp]);
+    if (!meQuery.data) return;
+    setSessionDisplayName(meQuery.data.display_name || "");
+    setSessionEmail(meQuery.data.email || "");
+  }, [displayNameProp, emailProp, meQuery.data]);
 
   // Scroll only the conversation thread — never ancestors via scrollIntoView.
   useEffect(() => {
