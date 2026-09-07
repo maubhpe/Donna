@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
+import * as Icon from "./icons";
 import type { MatterRow } from "./recents";
 
 type ReviewColumn = {
@@ -192,6 +193,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [colsPending, setColsPending] = useState(false);
   const [colsError, setColsError] = useState("");
   const [colsNote, setColsNote] = useState("");
+  const [colsOpen, setColsOpen] = useState(false);
   const [skills, setSkills] = useState<SkillRow[]>([]);
 
   useEffect(() => {
@@ -282,6 +284,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       setColsDirty(false);
       setColsError("");
       setColsNote("");
+      setColsOpen(false);
       return;
     }
     let c = false;
@@ -343,6 +346,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     ]);
     setColsDirty(true);
     setColsNote("");
+    setColsOpen(true);
   }
 
   function removeColumn(index: number) {
@@ -496,10 +500,6 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   return (
     <div className="history-layout workflows-layout review-tables-layout">
       <div className="stack history-list">
-        <p className="muted">
-          Pull answers from many files into one grid you can export. Pick files, edit columns, run
-          locally — citations still beat vibe.
-        </p>
         <label className="field">
           Matter
           <select
@@ -632,43 +632,80 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
           </div>
         ) : (
           <>
-            <div className="row history-actions">
-              <div>
-                <p className="matter-card-title">{detail.name || "Review"}</p>
-                <p className="matter-card-meta">
-                  {cols.length} column{cols.length === 1 ? "" : "s"}
-                  {` · ${gridRows.length} row${gridRows.length === 1 ? "" : "s"}`}
-                  {colsDirty ? " · unsaved column edits" : ""}
-                </p>
+            <div className="review-detail-top">
+              <div className="row history-actions review-detail-toolbar">
+                <div>
+                  <p className="matter-card-title">{detail.name || "Review"}</p>
+                  <p className="matter-card-meta">
+                    {cols.length} column{cols.length === 1 ? "" : "s"}
+                    {` · ${gridRows.length} row${gridRows.length === 1 ? "" : "s"}`}
+                    {colsDirty ? " · unsaved column edits" : ""}
+                  </p>
+                </div>
+                <div className="row file-actions">
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={exportPending}
+                    onClick={() => void onExport()}
+                  >
+                    {exportPending ? "Exporting…" : "Export"}
+                  </button>
+                  <button
+                    className="btn primary"
+                    type="button"
+                    disabled={runPending}
+                    onClick={() => void onRun()}
+                  >
+                    {runPending ? "Running…" : "Run review"}
+                  </button>
+                </div>
               </div>
-              <div className="row file-actions">
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={exportPending}
-                  onClick={() => void onExport()}
-                >
-                  {exportPending ? "Exporting…" : "Export"}
-                </button>
-                <button
-                  className="btn primary"
-                  type="button"
-                  disabled={runPending}
-                  onClick={() => void onRun()}
-                >
-                  {runPending ? "Running…" : "Run review"}
-                </button>
+              <Err text={exportError} />
+              <Err text={runError} />
+              {runNote ? <p className="muted">{runNote}</p> : null}
+
+              <div className="review-rows-panel" aria-label="Review rows">
+                {gridRows.length === 0 ? (
+                  <div className="empty-state">
+                    <p className="empty-title">No rows yet</p>
+                    <p className="muted">
+                      Pick files, save columns, then Run review. Extraction is local and citation-backed —
+                      not a free-form vibe answer. You can still export the empty table.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="review-table-wrap">
+                    <table className="review-grid">
+                      <thead>
+                        <tr>
+                          <th scope="col">Source</th>
+                          {tableColumns(detail).map((col) => (
+                            <th key={col.key} scope="col">
+                              {columnLabel(col)}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {gridRows.map((row) => (
+                          <tr key={row.rowIndex}>
+                            <td className="review-grid-source">
+                              {row.locator?.trim() || `Row ${row.rowIndex + 1}`}
+                            </td>
+                            {tableColumns(detail).map((col) => (
+                              <td key={col.key}>{row.values[col.key] || "—"}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </div>
-            <Err text={exportError} />
-            <Err text={runError} />
-            {runNote ? <p className="muted">{runNote}</p> : null}
 
             <h2 className="workflows-section-title">Files</h2>
-            <p className="muted">
-              Choose which matter documents to review. All Files is optional — you are not forced to
-              run the whole matter.
-            </p>
             {filesLoading ? (
               <p className="muted">Loading files…</p>
             ) : matterFiles.length === 0 ? (
@@ -712,118 +749,96 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
               </div>
             )}
 
-            <h2 className="workflows-section-title">Columns</h2>
-            <p className="muted">
-              Add, edit, or remove columns. Use an ad-hoc instruction, or tie a column to a local
-              skill (skill text is used when the prompt is empty).
-            </p>
-            {editCols.length === 0 ? (
-              <p className="muted">No columns yet. Add one to define what to extract.</p>
-            ) : (
-              <ul className="plain-list review-column-editor">
-                {editCols.map((col, index) => (
-                  <li key={`${col.key}-${index}`} className="stack review-column-card">
-                    <div className="row history-actions">
-                      <strong>{columnLabel(col) || `Column ${index + 1}`}</strong>
-                      <button
-                        className="text-btn"
-                        type="button"
-                        onClick={() => removeColumn(index)}
-                        aria-label={`Delete column ${columnLabel(col)}`}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                    <label className="field">
-                      Label
-                      <input
-                        value={col.label || col.name || ""}
-                        onChange={(e) => setColAt(index, { label: e.target.value })}
-                        aria-label={`Column ${index + 1} label`}
-                      />
-                    </label>
-                    <label className="field">
-                      Instruction (ad-hoc)
-                      <textarea
-                        value={col.prompt || ""}
-                        onChange={(e) => setColAt(index, { prompt: e.target.value })}
-                        rows={2}
-                        placeholder="What should local extract answer for each file?"
-                        aria-label={`Column ${index + 1} instruction`}
-                      />
-                    </label>
-                    <label className="field">
-                      Skill (optional)
-                      <select
-                        value={col.skill_id || ""}
-                        onChange={(e) => setColAt(index, { skill_id: e.target.value })}
-                        aria-label={`Column ${index + 1} skill`}
-                      >
-                        <option value="">None — ad-hoc only</option>
-                        {enabledSkills.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name || s.slug}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="row file-actions">
-              <button className="btn" type="button" onClick={addColumn}>
-                Add column
-              </button>
+            <div className="review-columns-section">
               <button
-                className="btn primary"
                 type="button"
-                disabled={colsPending || !colsDirty}
-                onClick={() => void onSaveColumns()}
+                className="review-section-toggle"
+                aria-expanded={colsOpen}
+                onClick={() => setColsOpen((v) => !v)}
               >
-                {colsPending ? "Saving…" : "Save columns"}
+                <Icon.Chevron open={colsOpen} />
+                <span className="workflows-section-title">Columns</span>
+                <span className="matter-card-meta review-columns-summary">
+                  {editCols.length === 0
+                    ? "none yet"
+                    : editCols.map((c) => columnLabel(c)).join(", ")}
+                  {colsDirty ? " · unsaved" : ""}
+                </span>
               </button>
-            </div>
-            <Err text={colsError} />
-            {colsNote ? <p className="muted">{colsNote}</p> : null}
-
-            <h2 className="workflows-section-title">Rows</h2>
-            {gridRows.length === 0 ? (
-              <div className="empty-state">
-                <p className="empty-title">No rows yet</p>
-                <p className="muted">
-                  Pick files, save columns, then Run review. Extraction is local and citation-backed —
-                  not a free-form vibe answer. You can still export the empty table.
-                </p>
-              </div>
-            ) : (
-              <div className="review-table-wrap">
-                <table className="review-grid">
-                  <thead>
-                    <tr>
-                      <th scope="col">Source</th>
-                      {tableColumns(detail).map((col) => (
-                        <th key={col.key} scope="col">
-                          {columnLabel(col)}
-                        </th>
+              {colsOpen ? (
+                <div className="stack review-columns-body">
+                  {editCols.length === 0 ? (
+                    <p className="muted">No columns yet. Add one to define what to extract.</p>
+                  ) : (
+                    <ul className="plain-list review-column-editor">
+                      {editCols.map((col, index) => (
+                        <li key={`${col.key}-${index}`} className="stack review-column-card">
+                          <div className="row history-actions">
+                            <strong>{columnLabel(col) || `Column ${index + 1}`}</strong>
+                            <button
+                              className="text-btn"
+                              type="button"
+                              onClick={() => removeColumn(index)}
+                              aria-label={`Delete column ${columnLabel(col)}`}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                          <label className="field">
+                            Label
+                            <input
+                              value={col.label || col.name || ""}
+                              onChange={(e) => setColAt(index, { label: e.target.value })}
+                              aria-label={`Column ${index + 1} label`}
+                            />
+                          </label>
+                          <label className="field">
+                            Instruction (ad-hoc)
+                            <textarea
+                              value={col.prompt || ""}
+                              onChange={(e) => setColAt(index, { prompt: e.target.value })}
+                              rows={2}
+                              placeholder="What should local extract answer for each file?"
+                              aria-label={`Column ${index + 1} instruction`}
+                            />
+                          </label>
+                          <label className="field">
+                            Skill (optional)
+                            <select
+                              value={col.skill_id || ""}
+                              onChange={(e) => setColAt(index, { skill_id: e.target.value })}
+                              aria-label={`Column ${index + 1} skill`}
+                            >
+                              <option value="">None — ad-hoc only</option>
+                              {enabledSkills.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name || s.slug}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </li>
                       ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {gridRows.map((row) => (
-                      <tr key={row.rowIndex}>
-                        <td className="review-grid-source">
-                          {row.locator?.trim() || `Row ${row.rowIndex + 1}`}
-                        </td>
-                        {tableColumns(detail).map((col) => (
-                          <td key={col.key}>{row.values[col.key] || "—"}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </ul>
+                  )}
+                  <div className="row file-actions">
+                    <button className="btn" type="button" onClick={addColumn}>
+                      Add column
+                    </button>
+                    <button
+                      className="btn primary"
+                      type="button"
+                      disabled={colsPending || !colsDirty}
+                      onClick={() => void onSaveColumns()}
+                    >
+                      {colsPending ? "Saving…" : "Save columns"}
+                    </button>
+                  </div>
+                  <Err text={colsError} />
+                  {colsNote ? <p className="muted">{colsNote}</p> : null}
+                </div>
+              ) : null}
+            </div>
           </>
         )}
       </div>
