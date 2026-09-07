@@ -8,7 +8,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { queryKeys } from "./query";
 import { ASSISTANT_DEBUG_KEY, LegalAssistant } from "./legal-assistant";
 import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
 import { AgentsPane } from "./agents";
@@ -98,7 +100,6 @@ export function RightPane(props: {
   displayName: string;
   email: string;
   matters: MatterRow[];
-  onMatters: (rows: MatterRow[]) => void;
   onOpenMatter: OpenMatter;
   onOpenMatterHome?: OpenMatter;
   onMatterMeta?: OpenMatter;
@@ -125,7 +126,6 @@ export function RightPane(props: {
           onQuery={props.onQuery}
           onOpen={props.onOpenMatter}
           onOpenHome={props.onOpenMatterHome || props.onOpenMatter}
-          onMatters={props.onMatters}
         />
       );
     case "libraries":
@@ -165,7 +165,6 @@ export function RightPane(props: {
           onQuery={props.onQuery}
           onOpen={props.onOpenMatter}
           onOpenHome={props.onOpenMatterHome || props.onOpenMatter}
-          onMatters={props.onMatters}
           searchOnly
         />
       );
@@ -209,7 +208,6 @@ function MattersPane({
   onQuery,
   onOpen,
   onOpenHome,
-  onMatters,
   searchOnly = false,
 }: {
   matters: MatterRow[];
@@ -217,9 +215,9 @@ function MattersPane({
   onQuery: (q: string) => void;
   onOpen: OpenMatter;
   onOpenHome: OpenMatter;
-  onMatters: (rows: MatterRow[]) => void;
   searchOnly?: boolean;
 }) {
+  const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [localQuery, setLocalQuery] = useState(query);
   const [menuId, setMenuId] = useState<string>("");
@@ -257,12 +255,7 @@ function MattersPane({
   }
 
   async function refreshMatters() {
-    try {
-      const r = await api<{ matters: MatterRow[] }>("/matters");
-      onMatters(r.matters || []);
-    } catch {
-      /* keep existing list */
-    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
   }
 
   function startEdit(m: MatterRow) {
@@ -585,16 +578,9 @@ function AssistantHistoryPane({
   matters: MatterRow[];
   onContinue?: (matterId: string, convoId: string) => void;
 }) {
-  const [rows, setRows] = useState<ConvoRow[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string>("");
-  const [messages, setMessages] = useState<{ id: string; role: string; content: string }[]>([]);
-  const [msgError, setMsgError] = useState("");
   const [debugOn, setDebugOn] = useState(false);
-  const [runs, setRuns] = useState<HistoryRun[]>([]);
-  const [runsError, setRunsError] = useState("");
 
   const matterTitle = useMemo(() => {
     const map = new Map(matters.map((m) => [m.id, m.title]));
@@ -609,71 +595,48 @@ function AssistantHistoryPane({
     }
   }, []);
 
-  useEffect(() => {
-    let c = false;
-    setLoading(true);
-    api<{ conversations: ConvoRow[] }>("/conversations")
-      .then((r) => {
-        if (!c) setRows(r.conversations || []);
-      })
-      .catch((err) => {
-        if (!c) setError(err instanceof Error ? err.message : "load failed");
-      })
-      .finally(() => {
-        if (!c) setLoading(false);
-      });
-    return () => {
-      c = true;
-    };
-  }, []);
+  const listQuery = useQuery({
+    queryKey: queryKeys.conversations.all,
+    queryFn: async () => {
+      const r = await api<{ conversations: ConvoRow[] }>("/conversations");
+      return r.conversations || [];
+    },
+  });
+  const rows = listQuery.data || [];
+  const loading = listQuery.isPending;
+  const error = listQuery.error instanceof Error ? listQuery.error.message : listQuery.error ? "load failed" : "";
 
-  useEffect(() => {
-    if (!selected) {
-      setMessages([]);
-      setRuns([]);
-      setRunsError("");
-      return;
-    }
-    let c = false;
-    setMsgError("");
-    api<{ messages: { id: string; role: string; content: string }[] }>(`/conversations/${selected}/messages`)
-      .then((r) => {
-        if (!c) setMessages(r.messages || []);
-      })
-      .catch((err) => {
-        if (!c) setMsgError(err instanceof Error ? err.message : "messages failed");
-      });
-    return () => {
-      c = true;
-    };
-  }, [selected]);
+  const messagesQuery = useQuery({
+    queryKey: queryKeys.conversations.messages(selected),
+    queryFn: async () => {
+      const r = await api<{ messages: { id: string; role: string; content: string }[] }>(
+        `/conversations/${selected}/messages`,
+      );
+      return r.messages || [];
+    },
+    enabled: Boolean(selected),
+  });
+  const messages = selected ? messagesQuery.data || [] : [];
+  const msgError =
+    messagesQuery.error instanceof Error
+      ? messagesQuery.error.message
+      : messagesQuery.error
+        ? "messages failed"
+        : "";
 
-  useEffect(() => {
-    if (!selected || !debugOn) {
-      setRuns([]);
-      setRunsError("");
-      return;
-    }
-    const active = rows.find((r) => r.id === selected);
-    if (!active?.matter_id) return;
-    let c = false;
-    setRunsError("");
-    api<{ runs?: HistoryRun[] }>(`/matters/${active.matter_id}/runs`)
-      .then((r) => {
-        if (c) return;
-        const all = r.runs || [];
-        setRuns(all.filter((run) => run.conversation_id === selected));
-      })
-      .catch((err) => {
-        if (!c) {
-          setRuns([]);
-          setRunsError(err instanceof Error ? err.message : "runs failed");
-        }
-      });
-    return () => {
-      c = true;
-    };
-  }, [selected, debugOn, rows]);
+  const active = rows.find((r) => r.id === selected);
+  const runsQuery = useQuery({
+    queryKey: [...queryKeys.matters.runs(active?.matter_id || ""), "conversation", selected] as const,
+    queryFn: async () => {
+      const r = await api<{ runs?: HistoryRun[] }>(`/matters/${active!.matter_id}/runs`);
+      const all = r.runs || [];
+      return all.filter((run) => run.conversation_id === selected);
+    },
+    enabled: Boolean(selected && debugOn && active?.matter_id),
+  });
+  const runs = selected && debugOn ? runsQuery.data || [] : [];
+  const runsError =
+    runsQuery.error instanceof Error ? runsQuery.error.message : runsQuery.error ? "runs failed" : "";
 
   function toggleDebug() {
     setDebugOn((on) => {
@@ -705,7 +668,6 @@ function AssistantHistoryPane({
     );
   }
 
-  const active = rows.find((r) => r.id === selected);
   const convoRuns = runs;
   const timeline = itemsFromWorkerEvents(
     (debugOn ? convoRuns : []).flatMap((run) =>
@@ -815,6 +777,7 @@ function AssistantHistoryPane({
 
 
 function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
+  const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -831,6 +794,7 @@ function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
           description: String(fd.get("description") || ""),
         }),
       });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
       await Promise.resolve(onCreated(r.matter.id, r.matter.title));
     } catch (err) {
       setError(err instanceof Error ? err.message : "create failed");
@@ -875,96 +839,87 @@ function MatterPane({
   type RunRow = { id: string; title?: string; playbook_key?: string | null; status?: string };
   type ConvoMini = { id: string; title?: string; model_name?: string };
 
-  const [error, setError] = useState("");
+  const queryClient = useQueryClient();
   const [fileError, setFileError] = useState("");
-  const [row, setRow] = useState<{
-    title?: string;
-    client_name?: string;
-    description?: string;
-    status?: string;
-  } | null>(null);
-  const [files, setFiles] = useState<VaultFile[]>([]);
-  const [runs, setRuns] = useState<RunRow[]>([]);
-  const [convos, setConvos] = useState<ConvoMini[]>([]);
-  const [filesLoading, setFilesLoading] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [preview, setPreview] = useState<{ filename: string; content: string } | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [surface, setSurface] = useState<MatterSurface>("overview");
 
-  useEffect(() => {
-    if (!id) return;
-    let c = false;
-    setError("");
-    setRow(null);
-    setRuns([]);
-    setConvos([]);
-    api<{
-      matter: {
-        id: string;
-        title: string;
-        client_name?: string;
-        description?: string;
-        status?: string;
-      };
-      files?: VaultFile[];
-      conversations?: ConvoMini[];
-    }>(`/matters/${id}`)
-      .then((r) => {
-        if (c) return;
-        setRow(r.matter);
-        setConvos(r.conversations || []);
-        if (r.files) setFiles(r.files);
-        touchRecent(id);
-        onTitle(id, r.matter.title);
-      })
-      .catch((err) => {
-        if (!c) setError(err instanceof Error ? err.message : "load failed");
-      });
-    return () => {
-      c = true;
-    };
-  }, [id, onTitle, refreshKey]);
+  const detailQuery = useQuery({
+    queryKey: queryKeys.matters.detail(id),
+    queryFn: async () => {
+      const r = await api<{
+        matter: {
+          id: string;
+          title: string;
+          client_name?: string;
+          description?: string;
+          status?: string;
+        };
+        files?: VaultFile[];
+        conversations?: ConvoMini[];
+      }>(`/matters/${id}`);
+      return r;
+    },
+    enabled: Boolean(id),
+  });
 
   useEffect(() => {
-    if (!id) return;
-    let c = false;
-    setRuns([]);
-    api<{ runs: RunRow[] }>(`/matters/${id}/runs`)
-      .then((r) => {
-        if (!c) setRuns(r.runs || []);
-      })
-      .catch(() => {
-        if (!c) setRuns([]);
-      });
-    return () => {
-      c = true;
-    };
-  }, [id, refreshKey]);
+    if (!id || !detailQuery.data?.matter) return;
+    touchRecent(id);
+    onTitle(id, detailQuery.data.matter.title);
+  }, [id, detailQuery.data, onTitle]);
+
+  const runsQuery = useQuery({
+    queryKey: queryKeys.matters.runs(id),
+    queryFn: async () => {
+      const r = await api<{ runs: RunRow[] }>(`/matters/${id}/runs`);
+      return r.runs || [];
+    },
+    enabled: Boolean(id),
+  });
+
+  const filesQuery = useQuery({
+    queryKey: queryKeys.matters.files(id),
+    queryFn: async () => {
+      const r = await api<{ files: VaultFile[] }>(`/matters/${id}/files`);
+      return r.files || [];
+    },
+    enabled: Boolean(id),
+  });
 
   useEffect(() => {
-    if (!id) return;
-    let c = false;
-    setFilesLoading(true);
-    setFileError("");
     setPreview(null);
-    api<{ files: VaultFile[] }>(`/matters/${id}/files`)
-      .then((r) => {
-        if (c) return;
-        setFiles(r.files || []);
-      })
-      .catch((err) => {
-        if (c) return;
-        setFileError(err instanceof Error ? err.message : "load files failed");
-        setFiles([]);
-      })
-      .finally(() => {
-        if (!c) setFilesLoading(false);
-      });
-    return () => {
-      c = true;
-    };
-  }, [id, refreshKey]);
+    setFileError("");
+  }, [id]);
+
+  useEffect(() => {
+    if (filesQuery.error) {
+      setFileError(
+        filesQuery.error instanceof Error ? filesQuery.error.message : "load files failed",
+      );
+    } else if (filesQuery.isSuccess) {
+      setFileError("");
+    }
+  }, [filesQuery.error, filesQuery.isSuccess]);
+
+  const row = detailQuery.data?.matter || null;
+  const convos = detailQuery.data?.conversations || [];
+  const runs = runsQuery.data || [];
+  const files = filesQuery.data || [];
+  const filesLoading = filesQuery.isPending || filesQuery.isFetching;
+  const error =
+    detailQuery.error instanceof Error
+      ? detailQuery.error.message
+      : detailQuery.error
+        ? "load failed"
+        : "";
+
+  function refreshMatterQueries() {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.matters.detail(id) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.matters.files(id) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.matters.runs(id) });
+  }
 
   async function onDownload(fileId: string) {
     setBusyId(fileId);
@@ -1105,7 +1060,7 @@ function MatterPane({
                 className="btn"
                 type="button"
                 disabled={filesLoading}
-                onClick={() => setRefreshKey((n) => n + 1)}
+                onClick={() => refreshMatterQueries()}
               >
                 {filesLoading ? "Refreshing…" : "Refresh"}
               </button>

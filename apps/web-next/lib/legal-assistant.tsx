@@ -1,8 +1,10 @@
 "use client";
 
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { api } from "./api";
+import { queryKeys } from "./query";
 import * as Icon from "./icons";
 import { type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ChatEvent } from "./stream";
@@ -234,9 +236,16 @@ export function LegalAssistant({
 } = {}) {
   const [sessionDisplayName, setSessionDisplayName] = useState(displayNameProp);
   const [sessionEmail, setSessionEmail] = useState(emailProp);
+  const queryClient = useQueryClient();
+  const { data: matters = [] } = useQuery({
+    queryKey: queryKeys.matters.all,
+    queryFn: async () => {
+      const r = await api<{ matters: MatterRow[] }>("/matters");
+      return r.matters || [];
+    },
+  });
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
-  const [matters, setMatters] = useState<MatterRow[]>([]);
   const [matterId, setMatterId] = useState("");
   const [matterTitle, setMatterTitle] = useState("");
   const [convoId, setConvoId] = useState("");
@@ -450,9 +459,13 @@ export function LegalAssistant({
     setModels(names.length ? names : ["unconfigured"]);
     if (cos?.model_name) setModel(cos.model_name);
 
-    const listed = await api<{ matters: MatterRow[] }>("/matters");
-    const all = listed.matters || [];
-    setMatters(all);
+    let all = await queryClient.fetchQuery({
+      queryKey: queryKeys.matters.all,
+      queryFn: async () => {
+        const listed = await api<{ matters: MatterRow[] }>("/matters");
+        return listed.matters || [];
+      },
+    });
     let matter =
       (resumeMatterId && all.find((m) => m.id === resumeMatterId)) ||
       all.find((m) => m.title === "Your First Matter") ||
@@ -463,7 +476,11 @@ export function LegalAssistant({
         body: JSON.stringify({ title: "Your First Matter" }),
       });
       matter = { id: created.matter.id, title: created.matter.title };
-      setMatters((prev) => [...prev, matter as MatterRow]);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.matters.all });
+      all = queryClient.getQueryData<MatterRow[]>(queryKeys.matters.all) || [
+        ...all,
+        matter as MatterRow,
+      ];
     }
 
     if (resumeConvoId && resumeMatterId && matter.id === resumeMatterId) {
@@ -484,7 +501,7 @@ export function LegalAssistant({
     setPlaybooks(pb.playbooks || []);
 
     setReady(true);
-  }, [openMatter, resumeConvoId, resumeMatterId]);
+  }, [openMatter, resumeConvoId, resumeMatterId, queryClient]);
 
   useEffect(() => {
     boot().catch((err) => setError(err instanceof Error ? err.message : "load failed"));

@@ -6,7 +6,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import { queryKeys } from "./query";
 import * as Icon from "./icons";
 import type { MatterRow } from "./recents";
 
@@ -168,15 +170,10 @@ async function downloadReviewExport(tableId: string, fallbackName: string) {
 }
 
 export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
+  const queryClient = useQueryClient();
   const [matterId, setMatterId] = useState("");
-  const [tables, setTables] = useState<ReviewTableRow[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState("");
-  const [detail, setDetail] = useState<ReviewTableRow | null>(null);
-  const [detailError, setDetailError] = useState("");
-  const [detailLoading, setDetailLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createName, setCreateName] = useState("Review");
   const [createPending, setCreatePending] = useState(false);
@@ -186,10 +183,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [runNote, setRunNote] = useState("");
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState("");
-  const [listTick, setListTick] = useState(0);
 
-  const [matterFiles, setMatterFiles] = useState<MatterFile[]>([]);
-  const [filesLoading, setFilesLoading] = useState(false);
   const [allFiles, setAllFiles] = useState(true);
   const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
 
@@ -199,129 +193,108 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [colsError, setColsError] = useState("");
   const [colsNote, setColsNote] = useState("");
   const [colsOpen, setColsOpen] = useState(false);
-  const [skills, setSkills] = useState<SkillRow[]>([]);
 
   useEffect(() => {
     if (!matterId && matters.length) setMatterId(matters[0].id);
   }, [matters, matterId]);
 
-  useEffect(() => {
-    let c = false;
-    api<{ skills: SkillRow[] }>("/skills")
-      .then((r) => {
-        if (!c) setSkills(r.skills || []);
-      })
-      .catch(() => {
-        if (!c) setSkills([]);
-      });
-    return () => {
-      c = true;
-    };
-  }, []);
+  const skillsQuery = useQuery({
+    queryKey: queryKeys.skills.all,
+    queryFn: async () => {
+      const r = await api<{ skills: SkillRow[] }>("/skills");
+      return r.skills || [];
+    },
+  });
+  const skills = skillsQuery.data || [];
+
+  const tablesQuery = useQuery({
+    queryKey: queryKeys.matters.reviewTables(matterId),
+    queryFn: async () => {
+      const r = await api<{ tables: ReviewTableRow[] }>(`/matters/${matterId}/review-tables`);
+      return r.tables || [];
+    },
+    enabled: Boolean(matterId),
+  });
+  const tables = matterId ? tablesQuery.data || [] : [];
+  const loading = Boolean(matterId) && tablesQuery.isPending;
+  const error =
+    tablesQuery.error instanceof Error
+      ? tablesQuery.error.message
+      : tablesQuery.error
+        ? "load failed"
+        : "";
 
   useEffect(() => {
-    if (!matterId) {
-      setTables([]);
-      setError("");
-      setLoading(false);
-      setSelected("");
-      setMatterFiles([]);
-      return;
-    }
-    let c = false;
-    setLoading(true);
-    setError("");
-    api<{ tables: ReviewTableRow[] }>(`/matters/${matterId}/review-tables`)
-      .then((r) => {
-        if (!c) setTables(r.tables || []);
-      })
-      .catch((err) => {
-        if (!c) {
-          setError(err instanceof Error ? err.message : "load failed");
-          setTables([]);
-        }
-      })
-      .finally(() => {
-        if (!c) setLoading(false);
-      });
-    return () => {
-      c = true;
-    };
-  }, [matterId, listTick]);
-
-  useEffect(() => {
-    if (!matterId) {
-      setMatterFiles([]);
-      return;
-    }
-    let c = false;
-    setFilesLoading(true);
-    api<{ files: MatterFile[] }>(`/matters/${matterId}/files`)
-      .then((r) => {
-        if (c) return;
-        const files = r.files || [];
-        setMatterFiles(files);
-        setAllFiles(true);
-        setSelectedFileIds(files.map((f) => f.id));
-      })
-      .catch(() => {
-        if (!c) {
-          setMatterFiles([]);
-          setSelectedFileIds([]);
-        }
-      })
-      .finally(() => {
-        if (!c) setFilesLoading(false);
-      });
-    return () => {
-      c = true;
-    };
+    if (!matterId) setSelected("");
   }, [matterId]);
 
+  const filesQuery = useQuery({
+    queryKey: queryKeys.matters.files(matterId),
+    queryFn: async () => {
+      const r = await api<{ files: MatterFile[] }>(`/matters/${matterId}/files`);
+      return r.files || [];
+    },
+    enabled: Boolean(matterId),
+  });
+  const matterFiles = matterId ? filesQuery.data || [] : [];
+  const filesLoading = Boolean(matterId) && filesQuery.isPending;
+
   useEffect(() => {
-    if (!selected) {
-      setDetail(null);
-      setDetailError("");
-      setRunError("");
-      setRunNote("");
-      setExportError("");
-      setEditCols([]);
-      setColsDirty(false);
-      setColsError("");
-      setColsNote("");
-      setColsOpen(false);
+    if (!matterId) {
+      setSelectedFileIds([]);
+      setAllFiles(true);
       return;
     }
-    let c = false;
-    setDetailLoading(true);
-    setDetailError("");
+    if (!filesQuery.data) return;
+    setAllFiles(true);
+    setSelectedFileIds(filesQuery.data.map((f) => f.id));
+  }, [matterId, filesQuery.data]);
+
+  const detailQuery = useQuery({
+    queryKey: queryKeys.reviewTables.detail(selected),
+    queryFn: async () => {
+      const r = await api<{ table: ReviewTableRow }>(`/review-tables/${selected}`);
+      return r.table || null;
+    },
+    enabled: Boolean(selected),
+  });
+  const detail = selected ? detailQuery.data || null : null;
+  const detailLoading = Boolean(selected) && detailQuery.isPending;
+  const detailError =
+    detailQuery.error instanceof Error
+      ? detailQuery.error.message
+      : detailQuery.error
+        ? "detail failed"
+        : "";
+
+  useEffect(() => {
     setRunError("");
     setRunNote("");
     setExportError("");
     setColsError("");
     setColsNote("");
-    api<{ table: ReviewTableRow }>(`/review-tables/${selected}`)
-      .then((r) => {
-        if (c) return;
-        const table = r.table || null;
-        setDetail(table);
-        setEditCols(tableColumns(table).map((col) => ({ ...col })));
-        setColsDirty(false);
-      })
-      .catch((err) => {
-        if (!c) {
-          setDetail(null);
-          setDetailError(err instanceof Error ? err.message : "detail failed");
-          setEditCols([]);
-        }
-      })
-      .finally(() => {
-        if (!c) setDetailLoading(false);
-      });
-    return () => {
-      c = true;
-    };
-  }, [selected, listTick]);
+    if (!selected) {
+      setEditCols([]);
+      setColsDirty(false);
+      setColsOpen(false);
+      return;
+    }
+    if (detailQuery.data) {
+      setEditCols(tableColumns(detailQuery.data).map((col) => ({ ...col })));
+      setColsDirty(false);
+    } else if (detailQuery.isError) {
+      setEditCols([]);
+    }
+  }, [selected, detailQuery.data, detailQuery.isError]);
+
+  async function invalidateReviewLists() {
+    if (matterId) {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.matters.reviewTables(matterId) });
+    }
+    if (selected) {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.reviewTables.detail(selected) });
+    }
+  }
 
   const selectedMatter = matters.find((m) => m.id === matterId);
   const needle = filter.trim().toLowerCase();
@@ -391,7 +364,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       });
       setCreating(false);
       setCreateName("Review");
-      setListTick((n) => n + 1);
+      await invalidateReviewLists();
       if (r.table?.id) setSelected(r.table.id);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "create failed");
@@ -428,11 +401,13 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         method: "PATCH",
         body: JSON.stringify({ schema }),
       });
-      setDetail(r.table || null);
+      if (r.table) {
+        queryClient.setQueryData(queryKeys.reviewTables.detail(selected), r.table);
+      }
       setEditCols(tableColumns(r.table).map((c) => ({ ...c })));
       setColsDirty(false);
       setColsNote("Columns saved");
-      setListTick((n) => n + 1);
+      await invalidateReviewLists();
     } catch (err) {
       setColsError(err instanceof Error ? err.message : "save columns failed");
     } finally {
@@ -469,7 +444,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
           n === 1 ? "" : "s"
         } (local extract; citations beat vibe)`,
       );
-      setListTick((x) => x + 1);
+      await invalidateReviewLists();
     } catch (err) {
       setRunError(err instanceof Error ? err.message : "run failed");
     } finally {
