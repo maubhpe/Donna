@@ -3,6 +3,13 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { api } from "./api";
 import { CitationChips } from "./citations";
 import { AssistantMarkdown } from "./markdown";
@@ -186,6 +193,7 @@ export function LegalAssistant({
   const [workflowId, setWorkflowId] = useState("");
   const [playbooks, setPlaybooks] = useState<PlaybookRow[]>([]);
   const [playbookKey, setPlaybookKey] = useState("");
+  const [moreSelectKey, setMoreSelectKey] = useState(0);
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
   const [workforceMode, setWorkforceMode] = useState(false);
   const [libraryOn, setLibraryOn] = useState(false);
@@ -1116,38 +1124,47 @@ export function LegalAssistant({
           >
             Promote
           </button>
-          <select
-            defaultValue=""
-            aria-label="More quick actions"
+          <Select
+            key={moreSelectKey}
             disabled={!canCompose || !matterId}
-            onChange={(e) => {
-              const action = QUICK_ACTIONS.find((a) => a.id === e.target.value);
-              e.target.value = "";
+            onValueChange={(value) => {
+              const action = QUICK_ACTIONS.find((a) => a.id === value);
+              setMoreSelectKey((k) => k + 1);
               if (!action) return;
               applyQuickAction(action, empty && action.id !== "search_vault");
             }}
           >
-            <option value="">More…</option>
-            {QUICK_ACTIONS.filter((action) => action.id === "read_matter_files").map((action) => (
-              <option key={action.id} value={action.id}>
-                {action.label}
-              </option>
-            ))}
-          </select>
-          {playbooks.length ? (
-            <select
-              value={playbookKey}
-              aria-label="Playbooks"
-              disabled={!canCompose || !matterId || pending}
-              onChange={(e) => onPickPlaybook(e.target.value)}
+            <SelectTrigger
+              className="donna-select-chip"
+              aria-label="More quick actions"
             >
-              <option value="">Playbooks…</option>
-              {playbooks.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.name}
-                </option>
+              <SelectValue placeholder="More…" />
+            </SelectTrigger>
+            <SelectContent>
+              {QUICK_ACTIONS.filter((action) => action.id === "read_matter_files").map((action) => (
+                <SelectItem key={action.id} value={action.id}>
+                  {action.label}
+                </SelectItem>
               ))}
-            </select>
+            </SelectContent>
+          </Select>
+          {playbooks.length ? (
+            <Select
+              value={playbookKey || undefined}
+              disabled={!canCompose || !matterId || pending}
+              onValueChange={(value) => onPickPlaybook(value)}
+            >
+              <SelectTrigger className="donna-select-chip" aria-label="Playbooks">
+                <SelectValue placeholder="Playbooks…" />
+              </SelectTrigger>
+              <SelectContent>
+                {playbooks.map((p) => (
+                  <SelectItem key={p.key} value={p.key}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : null}
           {workflows.length ? (
             <select

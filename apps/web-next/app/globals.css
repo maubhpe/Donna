@@ -1341,8 +1341,18 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   display: inline;
 }
 .rail[data-collapsed="true"] .rail-tools {
-  justify-content: center;
-  flex-wrap: wrap;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 0.1rem;
+  width: 100%;
+}
+.rail[data-collapsed="true"] .rail-tools button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
 }
 .rail[data-collapsed="true"] .rail-search {
   display: none;
@@ -1401,41 +1411,101 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   }
 }
 
-/* Sheet / overlay enter (Radix data-state); exit stays instant without Framer */
-.donna-sheet-overlay {
+/* Sheet / overlay enter + exit via Radix data-state (Presence waits for animationend) */
+.donna-sheet-overlay[data-state="open"] {
   animation: donna-fade-in 0.18s ease both;
 }
-.donna-sheet-right {
+.donna-sheet-overlay[data-state="closed"] {
+  animation: donna-fade-out 0.16s ease both;
+}
+.donna-sheet-right[data-state="open"] {
   animation: donna-sheet-right-in 0.22s ease both;
 }
-.donna-sheet-left {
+.donna-sheet-right[data-state="closed"] {
+  animation: donna-sheet-right-out 0.2s ease both;
+}
+.donna-sheet-left[data-state="open"] {
   animation: donna-sheet-left-in 0.22s ease both;
 }
-.donna-sheet-top {
+.donna-sheet-left[data-state="closed"] {
+  animation: donna-sheet-left-out 0.2s ease both;
+}
+.donna-sheet-top[data-state="open"] {
   animation: donna-sheet-top-in 0.22s ease both;
 }
-.donna-sheet-bottom {
+.donna-sheet-top[data-state="closed"] {
+  animation: donna-sheet-top-out 0.2s ease both;
+}
+.donna-sheet-bottom[data-state="open"] {
   animation: donna-sheet-bottom-in 0.22s ease both;
+}
+.donna-sheet-bottom[data-state="closed"] {
+  animation: donna-sheet-bottom-out 0.2s ease both;
 }
 @keyframes donna-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+@keyframes donna-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
 @keyframes donna-sheet-right-in {
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
+}
+@keyframes donna-sheet-right-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
 }
 @keyframes donna-sheet-left-in {
   from { transform: translateX(-100%); }
   to { transform: translateX(0); }
 }
+@keyframes donna-sheet-left-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(-100%); }
+}
 @keyframes donna-sheet-top-in {
   from { transform: translateY(-100%); }
   to { transform: translateY(0); }
 }
+@keyframes donna-sheet-top-out {
+  from { transform: translateY(0); }
+  to { transform: translateY(-100%); }
+}
 @keyframes donna-sheet-bottom-in {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
+}
+@keyframes donna-sheet-bottom-out {
+  from { transform: translateY(0); }
+  to { transform: translateY(100%); }
+}
+
+/* Composer More / Playbooks Select trigger — match chip height */
+.donna-select-chip {
+  height: 32px;
+  width: auto;
+  max-width: 14rem;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--fg);
+  font-size: 0.85rem;
+  box-shadow: none;
+  gap: 0.35rem;
+}
+.donna-select-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field .donna-select-trigger {
+  text-align: left;
+  height: 44px;
+  border-radius: 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {

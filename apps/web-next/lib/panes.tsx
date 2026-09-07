@@ -821,9 +821,9 @@ function NewMatterPane({ onCreated }: { onCreated: OpenMatter }) {
         <input name="description" placeholder="Optional description" />
       </label>
       <Err text={error} />
-      <button className="btn primary" type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending}>
         {pending ? "Creating…" : "Create"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -1060,14 +1060,14 @@ function MatterPane({
                     ? "No files"
                     : `${files.length} file${files.length === 1 ? "" : "s"}`}
               </p>
-              <button
-                className="btn"
+              <Button
+                variant="secondary"
                 type="button"
                 disabled={filesLoading}
                 onClick={() => refreshMatterQueries()}
               >
                 {filesLoading ? "Refreshing…" : "Refresh"}
-              </button>
+              </Button>
             </div>
           </div>
           <Err text={fileError} />
@@ -1092,22 +1092,24 @@ function MatterPane({
                       {f.mime ? ` · ${f.mime}` : ""}
                     </span>
                     <div className="row file-actions">
-                      <button
-                        className="btn"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         type="button"
                         disabled={busyId === f.id}
                         onClick={() => void onPreview(f.id)}
                       >
                         Preview
-                      </button>
-                      <button
-                        className="btn"
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         type="button"
                         disabled={busyId === f.id}
                         onClick={() => void onDownload(f.id)}
                       >
                         Download
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </li>
@@ -1625,9 +1627,9 @@ function ProfilePane({
               </label>
               <Err text={nameError} />
               {nameNote ? <p className="muted">{nameNote}</p> : null}
-              <button className="btn primary" type="submit" disabled={namePending}>
+              <Button type="submit" disabled={namePending}>
                 Save
-              </button>
+              </Button>
             </form>
           ) : null}
         </article>
@@ -1682,9 +1684,9 @@ function ProfilePane({
               </label>
               <Err text={pwError} />
               {pwNote ? <p className="muted">{pwNote}</p> : null}
-              <button className="btn primary" type="submit" disabled={pwPending}>
+              <Button type="submit" disabled={pwPending}>
                 Change password
-              </button>
+              </Button>
             </form>
           ) : null}
         </article>
