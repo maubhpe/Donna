@@ -18,7 +18,9 @@ import {
   Table2,
   UserRound,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Input } from "@/components/ui/input";
 import { applyPrefs, loadPrefs } from "./prefs";
 import { touchRecent, type MatterRow } from "./recents";
 import { PANE_TITLE, RightPane, type Pane } from "./panes";
@@ -179,28 +181,31 @@ export function AppShell({ me }: Props) {
             Donna
           </button>
           <div className="rail-tools">
-            <button className="icon-btn" type="button" aria-label="Notifications">
+            <Button variant="ghost" size="icon" type="button" aria-label="Notifications" className="text-[var(--muted)]">
               <Bell aria-hidden className="rail-lucide" />
-            </button>
-            <button
-              className="icon-btn"
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               type="button"
               aria-label="Search"
               aria-pressed={searchOpen}
               onClick={() => setSearchOpen((v) => !v)}
+              className="text-[var(--muted)]"
             >
               <Search aria-hidden className="rail-lucide" />
-            </button>
+            </Button>
           </div>
         </div>
         {searchOpen ? (
           <form className="rail-search" onSubmit={runSearch}>
-            <input
+            <Input
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
               placeholder="Search matters"
               aria-label="Search matters"
               autoFocus
+              className="h-9"
             />
           </form>
         ) : null}
@@ -359,9 +364,9 @@ export function AppShell({ me }: Props) {
       <section className="stage">
         <header className="stage-bar">
           <h1>{title}</h1>
-          <button className="icon-btn" type="button" aria-label="Settings" onClick={() => go("settings")}>
+          <Button variant="ghost" size="icon" type="button" aria-label="Settings" onClick={() => go("settings")} className="text-[var(--muted)]">
             <Settings aria-hidden className="rail-lucide" />
-          </button>
+          </Button>
         </header>
         <div className={pane === "home" ? "stage-body chat-fill" : "stage-body"}>
           <RightPane

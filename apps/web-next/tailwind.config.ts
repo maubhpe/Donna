@@ -61,6 +61,8 @@ const config: Config = {
       },
       boxShadow: {
         shell: "var(--shadow-shell)",
+        soft: "var(--shadow-soft)",
+        lift: "var(--shadow-lift)",
       },
     },
   },
