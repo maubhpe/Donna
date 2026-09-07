@@ -16,7 +16,7 @@ const SheetOverlay = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
-    className={cn("fixed inset-0 z-50 bg-black/45", className)}
+    className={cn("donna-sheet-overlay fixed inset-0 z-50 bg-black/45", className)}
     {...props}
     ref={ref}
   />
@@ -50,7 +50,19 @@ const SheetContent = React.forwardRef<
 >(({ side = "right", className, children, ...props }, ref) => (
   <SheetPortal>
     <SheetOverlay />
-    <DialogPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), "p-6", className)} {...props}>
+    <DialogPrimitive.Content
+        ref={ref}
+        className={cn(
+          sheetVariants({ side }),
+          side === "right" && "donna-sheet-right",
+          side === "left" && "donna-sheet-left",
+          side === "top" && "donna-sheet-top",
+          side === "bottom" && "donna-sheet-bottom",
+          "p-6",
+          className,
+        )}
+        {...props}
+      >
       {children}
       <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-[var(--muted)] opacity-80 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]">
         <X className="h-4 w-4" aria-hidden />
