@@ -20,6 +20,7 @@ def _parse_front_matter(markdown: str) -> dict[str, Any]:
             "body": parsed.get("body") or "",
             "tools": parsed.get("tools") or [],
             "scope": parsed.get("scope") or "",
+            "license": parsed.get("license"),
         }
     text = markdown or ""
     meta: dict[str, Any] = {}
@@ -36,6 +37,11 @@ def _parse_front_matter(markdown: str) -> dict[str, Any]:
             except Exception:
                 meta = {}
             body = parts[2].lstrip("\n")
+    license_raw = None
+    for key in ("license", "spdx", "spdx_id", "spdx-id"):
+        if key in meta and meta.get(key) not in (None, ""):
+            license_raw = meta.get(key)
+            break
     return {
         "id": str(meta.get("id") or meta.get("slug") or "").strip(),
         "name": str(meta.get("name") or "").strip(),
@@ -44,4 +50,5 @@ def _parse_front_matter(markdown: str) -> dict[str, Any]:
         "body": body,
         "tools": meta.get("tools") or [],
         "scope": str(meta.get("scope") or "").strip(),
+        "license": license_raw,
     }

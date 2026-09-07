@@ -211,11 +211,20 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
         setPending(false);
         return;
       }
-      const r = await api<{ skill: SkillRow }>("/skills/import", {
+      // Import New Skill → user; firm pane passes scope=firm (admin-only on API).
+      const importScope = scope === "firm" ? "firm" : "user";
+      const r = await api<{ skill: SkillRow; skills?: SkillRow[] }>("/skills/import", {
         method: "POST",
-        body: JSON.stringify({ markdown, enabled }),
+        body: JSON.stringify({
+          markdown,
+          enabled,
+          scope: importScope,
+          ...(name.trim() ? { name: name.trim() } : {}),
+        }),
       });
-      setNote(`Imported skill “${r.skill?.name || r.skill?.slug || "skill"}”`);
+      const count = r.skills?.length || 1;
+      const label = r.skill?.name || r.skill?.slug || "skill";
+      setNote(count > 1 ? `Imported ${count} skills from pack (first: “${label}”)` : `Imported skill “${label}”`);
       backToList();
       await reload();
       if (r.skill?.id) setOpenId(r.skill.id);
@@ -379,9 +388,14 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
           ← Back to skills
         </Button>
         <h2 className="matter-workspace-section">Import New Skill</h2>
+        <Note>
+          Local packs only. Front matter or pack manifest must include an SPDX license: MIT,
+          Apache-2.0, BSD-2-Clause, or BSD-3-Clause. Missing, unknown, AGPL/GPL, and Proprietary
+          are rejected. AussieAgentsSkills catalog import waits on SPDX clearance — not available here.
+        </Note>
         <form className="stack" onSubmit={(e) => void onImport(e)}>
           <label className="field">
-            SKILL.md file
+            SKILL.md or pack (.md)
             <input ref={fileRef} type="file" accept=".md,text/markdown,text/plain" />
           </label>
           <label className="field">
@@ -390,7 +404,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
               value={body}
               onChange={(e) => setBody(e.target.value)}
               rows={12}
-              placeholder={"---\nid: my_skill\nname: My skill\n---\n\n# My skill\n"}
+              placeholder={"---\nid: my_skill\nname: My skill\nlicense: MIT\n---\n\n# My skill\n"}
             />
           </label>
           <label className="field">
@@ -531,6 +545,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
             <div className="row matters-toolbar">
               <Button variant="secondary" type="button" onClick={openCreate}>
                 Create New Skill
+              </Button>
+              <Button variant="secondary" type="button" onClick={openImport}>
+                Import New Skill
               </Button>
             </div>
           </div>

@@ -41,11 +41,29 @@ class SkillPatch(BaseModel):
     requires_egress: bool | None = None
 
 
+class PackFileIn(BaseModel):
+    """One file from a local pack folder upload (name/path + text content)."""
+    name: str = ""
+    path: str = ""
+    content: str = ""
+
+
 class ImportIn(BaseModel):
-    markdown: str
+    """Local skill / pack import. Fail closed on license.
+
+    Prefer user scope for Import New Skill. Firm only when app_admin sets scope=firm.
+    AussieAgentsSkills catalog waits on SPDX — not imported here.
+    """
+    markdown: str = ""
     enabled: bool | None = None
     slug: str | None = None
     name: str | None = None
+    # user (default) | firm (admin + explicit only)
+    scope: str | None = None
+    # Optional license override when front matter omits it (still must be allowlisted).
+    license: str | None = None
+    # Folder-like pack: list of {name|path, content} including SKILL.md (+ optional pack.yaml).
+    files: list[PackFileIn] | None = None
 
 
 class InheritIn(BaseModel):
@@ -262,6 +280,82 @@ def create_skill(
     return {"skill": _out(s, config)}
 
 
+def _resolve_import_scope(requested: str | None, actor: Actor) -> str:
+    """Import New Skill defaults to user; firm only if admin and explicit."""
+    scope = str(requested or "user").strip().lower() or "user"
+    if scope not in {"user", "firm"}:
+        raise HTTPException(status_code=400, detail="scope must be user or firm")
+    if scope == "firm" and not _can_mutate_firm(actor):
+        raise HTTPException(status_code=403, detail="not allowed to import firm skills")
+    return scope
+
+
+def _upsert_imported_skill(
+    *,
+    db: Session,
+    actor: Actor,
+    config: dict,
+    slug: str,
+    name: str,
+    markdown: str,
+    description: str,
+    enabled: bool,
+    requires: bool,
+    tools: list,
+    scope: str,
+    license_id: str,
+) -> Skill:
+    if slug in RESTRICTED_SLUGS:
+        enabled = False
+        requires = True
+    existing = db.query(Skill).filter(Skill.slug == slug).first()
+    owner_id = None if scope == "firm" else actor.id
+    if existing is not None:
+        if existing.builtin or _scope_of(existing) == "system":
+            raise HTTPException(status_code=409, detail="cannot overwrite a system skill; use Modify instead")
+        if _scope_of(existing) == "firm" and not _can_mutate_firm(actor):
+            raise HTTPException(status_code=409, detail="slug already exists")
+        if (
+            _scope_of(existing) == "user"
+            and existing.owner_user_id
+            and existing.owner_user_id != actor.id
+            and not actor.has("app_admin")
+        ):
+            raise HTTPException(status_code=409, detail="slug already exists")
+        existing.name = name
+        existing.description = (description or "")[:400]
+        existing.body = markdown
+        existing.enabled = enabled
+        existing.closed = slug not in RESTRICTED_SLUGS
+        existing.requires_egress = requires
+        existing.builtin = False
+        existing.scope = scope
+        existing.owner_user_id = owner_id if scope == "firm" else (existing.owner_user_id or actor.id)
+        if scope == "user" and existing.owner_user_id is None:
+            existing.owner_user_id = actor.id
+        existing.tools_json = json.dumps(tools or [])
+        # license_id validated upstream; stored in body front matter only (thin — no DB column).
+        _ = license_id
+        audit(db, actor.id, actor.org_id, "skill.import", "skill", existing.id)
+        return existing
+    s = Skill(
+        slug=slug,
+        name=name,
+        description=(description or "")[:400],
+        body=markdown,
+        enabled=enabled,
+        closed=slug not in RESTRICTED_SLUGS,
+        requires_egress=requires,
+        tools_json=json.dumps(tools or []),
+        builtin=False,
+        scope=scope,
+        owner_user_id=owner_id,
+    )
+    db.add(s)
+    audit(db, actor.id, actor.org_id, "skill.import", "skill")
+    return s
+
+
 @router.post("/skills/import")
 def import_skill(
     body: ImportIn,
@@ -269,52 +363,115 @@ def import_skill(
     actor: Actor = Depends(require_role("lawyer")),
     config: dict = Depends(settings_dep),
 ) -> dict:
-    meta = _parse_front_matter(body.markdown)
-    slug = _normalize_slug(str(body.slug or meta.get("id") or "").strip())
-    name = str(body.name or meta.get("name") or slug).strip() or slug
-    enabled = body.enabled if body.enabled is not None else bool(meta.get("enabled_default", False))
-    requires = bool(meta.get("requires_egress"))
-    if slug in RESTRICTED_SLUGS:
-        enabled = False
-        requires = True
-    existing = db.query(Skill).filter(Skill.slug == slug).first()
-    if existing is not None:
-        if existing.builtin:
-            raise HTTPException(status_code=409, detail="cannot overwrite a system skill; use Modify instead")
-        if existing.owner_user_id and existing.owner_user_id != actor.id and not actor.has("app_admin"):
-            raise HTTPException(status_code=409, detail="slug already exists")
-        existing.name = name
-        existing.description = (meta.get("body") or "")[:400]
-        existing.body = body.markdown
-        existing.enabled = enabled
-        existing.closed = slug not in RESTRICTED_SLUGS
-        existing.requires_egress = requires
-        existing.builtin = False
-        if existing.owner_user_id is None:
-            existing.owner_user_id = actor.id
-        tools = meta.get("tools") or []
-        existing.tools_json = json.dumps(tools)
-        audit(db, actor.id, actor.org_id, "skill.import", "skill", existing.id)
-        db.commit()
-        db.refresh(existing)
-        return {"skill": _out(existing, config)}
-    s = Skill(
-        slug=slug,
-        name=name,
-        description=(meta.get("body") or "")[:400],
-        body=body.markdown,
-        enabled=enabled,
-        closed=slug not in RESTRICTED_SLUGS,
-        requires_egress=requires,
-        tools_json=json.dumps(meta.get("tools") or []),
-        builtin=False,
-        owner_user_id=actor.id,
-    )
-    db.add(s)
-    audit(db, actor.id, actor.org_id, "skill.import", "skill")
+    """Thin local pack / SKILL.md import with SPDX allowlist. No remote catalogs.
+
+    Accepts a single SKILL.md, multi-document markdown pack, or folder-like `files`.
+    Requires license/SPDX (MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause). Rejects
+    missing, unknown, AGPL/GPL, Proprietary. AussieAgentsSkills waits on SPDX.
+    """
+    try:
+        from donna_skills.license import LicenseDenied
+        from donna_skills.pack import parse_local_pack_files, parse_local_pack_markdown
+    except ImportError as exc:  # pragma: no cover
+        raise HTTPException(status_code=500, detail="skills pack library unavailable") from exc
+
+    scope = _resolve_import_scope(body.scope, actor)
+    try:
+        if body.files:
+            pack = parse_local_pack_files(
+                [{"name": f.name or f.path, "path": f.path or f.name, "content": f.content} for f in body.files]
+            )
+        elif (body.markdown or "").strip():
+            md = body.markdown
+            # Optional top-level license override when skill front matter omits license.
+            if body.license:
+                meta = _parse_front_matter(md)
+                if not meta.get("license"):
+                    md = (
+                        "---\n"
+                        f"license: {body.license}\n"
+                        "kind: pack\n"
+                        "---\n\n"
+                        + md
+                    )
+            pack = parse_local_pack_markdown(md)
+        else:
+            raise HTTPException(status_code=400, detail="markdown or files required")
+    except LicenseDenied as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"invalid pack: {exc}") from exc
+
+    members = pack.get("skills") or []
+    if not members:
+        raise HTTPException(status_code=400, detail="pack contains no skills")
+
+    # Single-skill Import New Skill path: allow slug/name/enabled overrides.
+    single = len(members) == 1
+    imported: list[Skill] = []
+    for member in members:
+        slug_raw = str(body.slug or member.get("slug") or "").strip() if single else str(member.get("slug") or "").strip()
+        if not slug_raw:
+            raise HTTPException(status_code=400, detail="skill missing id/slug in front matter")
+        slug = _normalize_slug(slug_raw)
+        name = (
+            str(body.name or member.get("name") or slug).strip() or slug
+            if single
+            else (str(member.get("name") or slug).strip() or slug)
+        )
+        enabled = (
+            body.enabled
+            if body.enabled is not None
+            else bool(member.get("enabled_default", False))
+        )
+        requires = bool(member.get("requires_egress"))
+        markdown = str(member.get("import_markdown") or member.get("raw_markdown") or "")
+        if not markdown.strip():
+            from donna_skills.pack import render_skill_md
+
+            markdown = render_skill_md({**member, "enabled": enabled})
+        # Ensure stored body carries canonical license in front matter when possible.
+        if "license:" not in markdown[:400].lower():
+            from donna_skills.pack import render_skill_md
+
+            markdown = render_skill_md(
+                {
+                    "slug": slug,
+                    "name": name,
+                    "version": member.get("version") or "1.0.0",
+                    "enabled": enabled,
+                    "requires_egress": requires,
+                    "tools": member.get("tools") or [],
+                    "body": member.get("body") or "",
+                    "scope": scope,
+                    "license": member.get("license"),
+                }
+            )
+        row = _upsert_imported_skill(
+            db=db,
+            actor=actor,
+            config=config,
+            slug=slug,
+            name=name,
+            markdown=markdown,
+            description=str(member.get("description") or member.get("body") or "")[:400],
+            enabled=enabled,
+            requires=requires,
+            tools=list(member.get("tools") or []),
+            scope=scope,
+            license_id=str(member.get("license") or ""),
+        )
+        imported.append(row)
     db.commit()
-    db.refresh(s)
-    return {"skill": _out(s, config)}
+    for row in imported:
+        db.refresh(row)
+    outs = [_out(s, config) for s in imported]
+    # Keep UI Import path usable: single skill still returns `skill`.
+    if single:
+        return {"skill": outs[0], "skills": outs, "scope": scope}
+    return {"skills": outs, "skill": outs[0], "scope": scope}
 
 
 @router.post("/skills/{skill_id}/inherit")
