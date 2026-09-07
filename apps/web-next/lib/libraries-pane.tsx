@@ -16,7 +16,6 @@ type LibraryItem = {
   title: string;
   summary?: string;
   collection_key?: string;
-  source_matter_id?: string;
   rag_indexed?: boolean;
 };
 

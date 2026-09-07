@@ -19,15 +19,6 @@ type MatterOutput = {
   byte_size?: number;
 };
 
-type LibraryHit = {
-  id: string;
-  title: string;
-  collection_key?: string;
-  collection_name?: string;
-  source_matter_id?: string | null;
-  source_kind?: string;
-};
-
 type DetailPayload = {
   matter?: {
     id: string;
@@ -58,7 +49,8 @@ function fileLabel(f: { filename: string; mime?: string; byte_size?: number }): 
 
 /**
  * Matter = collection card (B2).
- * Click expands Title / Client / Description, vault files, created outputs, related Library items.
+ * Click expands Title / Client / Description, vault files, created outputs.
+ * Library shelf items are firm copies (L2) — not Matter-linked here.
  * Local-only; dense empty lines (no marketing empty states).
  */
 export function MatterCollectionCard({
@@ -80,7 +72,6 @@ export function MatterCollectionCard({
   const [status, setStatus] = useState(matter.status || "");
   const [files, setFiles] = useState<MatterFile[] | null>(null);
   const [outputs, setOutputs] = useState<MatterOutput[] | null>(null);
-  const [library, setLibrary] = useState<LibraryHit[] | null>(null);
   const [loadedFor, setLoadedFor] = useState("");
 
   useEffect(() => {
@@ -96,11 +87,8 @@ export function MatterCollectionCard({
     let cancelled = false;
     setLoading(true);
     setError("");
-    Promise.all([
-      api<DetailPayload>(`/matters/${matter.id}`),
-      api<{ items?: LibraryHit[] }>("/libraries/items").catch(() => ({ items: [] as LibraryHit[] })),
-    ])
-      .then(([detail, libs]) => {
+    api<DetailPayload>(`/matters/${matter.id}`)
+      .then((detail) => {
         if (cancelled) return;
         const m = detail.matter;
         if (m) {
@@ -111,7 +99,6 @@ export function MatterCollectionCard({
         }
         setFiles(detail.files || []);
         setOutputs(detail.outputs || []);
-        setLibrary((libs.items || []).filter((item) => item.source_matter_id === matter.id));
         setLoadedFor(matter.id);
       })
       .catch((err) => {
@@ -119,7 +106,6 @@ export function MatterCollectionCard({
         setError(err instanceof Error ? err.message : "load failed");
         setFiles([]);
         setOutputs([]);
-        setLibrary([]);
         setLoadedFor(matter.id);
       })
       .finally(() => {
@@ -207,23 +193,12 @@ export function MatterCollectionCard({
             )}
           </section>
 
-          <section className="matter-collection-section" aria-label="Related library files">
+          <section className="matter-collection-section" aria-label="Firm library">
             <h3 className="matter-collection-heading">Library</h3>
-            <p className="muted matter-collection-note">Related shelf items · not a second vault</p>
-            {library === null ? null : library.length === 0 ? (
-              <p className="muted matter-collection-note">None</p>
-            ) : (
-              <ul className="matter-collection-files">
-                {library.map((item) => (
-                  <li key={item.id}>
-                    {item.title}
-                    {item.collection_name || item.collection_key
-                      ? ` · ${item.collection_name || item.collection_key}`
-                      : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <p className="muted matter-collection-note">
+              Firm shelf only · Promote lands a copy with no Matter link
+            </p>
+            <p className="muted matter-collection-note">Open Libraries to browse firm copies</p>
           </section>
         </div>
       ) : null}
