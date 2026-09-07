@@ -877,50 +877,59 @@ export function LegalAssistant({
   return (
     <div className="chat">
       <div className="chat-matter-bar">
-        <div className="chat-matter-chip">
-          <label htmlFor="la-matter-vault">Matter</label>
-          <select
-            id="la-matter-vault"
-            value={matterId}
+        <div className="chat-matter-chip flex items-center gap-2">
+          <span className="text-sm text-[var(--muted)]">Matter</span>
+          <Select
+            value={matterId || undefined}
             disabled={!ready}
-            aria-label="Matter"
-            onChange={(e) => void onMatterChange(e.target.value)}
+            onValueChange={(value) => void onMatterChange(value)}
           >
-            {!matterId ? <option value="">Choose a matter</option> : null}
-            {matters.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title || "Untitled matter"}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              id="la-matter-vault"
+              className="h-9 w-[min(16rem,42vw)]"
+              aria-label="Matter"
+            >
+              <SelectValue placeholder="Choose a matter" />
+            </SelectTrigger>
+            <SelectContent>
+              {matters.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.title || "Untitled matter"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-        <button
-          className={libraryOn ? "chat-chip chat-chip-on" : "chat-chip"}
+        <Button
+          variant={libraryOn ? "default" : "secondary"}
+          size="sm"
           type="button"
           aria-pressed={libraryOn}
           title={libraryOn ? "Library on" : "Library off"}
           onClick={toggleLibrary}
         >
           Library: {libraryOn ? "On" : "Off"}
-        </button>
-        <button
-          className={workforceMode ? "chat-chip chat-chip-on" : "chat-chip"}
+        </Button>
+        <Button
+          variant={workforceMode ? "default" : "secondary"}
+          size="sm"
           type="button"
           aria-pressed={workforceMode}
           title="Show specialist steps"
           onClick={() => toggleWorkforce()}
         >
           {workforceMode ? "Team" : "Single"}
-        </button>
-        <button
-          className={debugOn ? "chat-chip chat-chip-on" : "chat-chip"}
+        </Button>
+        <Button
+          variant={debugOn ? "default" : "secondary"}
+          size="sm"
           type="button"
           aria-pressed={debugOn}
           title={debugOn ? "Debug on — show Run / tool timeline" : "Debug off — Q&A only"}
           onClick={() => toggleDebug()}
         >
           Debug: {debugOn ? "On" : "Off"}
-        </button>
+        </Button>
         <Button variant="secondary" size="sm" type="button" disabled={!ready} onClick={newChat}>
           New chat
         </Button>
@@ -1105,25 +1114,27 @@ export function LegalAssistant({
       <form className="chat-composer" onSubmit={onSubmit}>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
           {QUICK_ACTIONS.filter((action) => action.id !== "read_matter_files").map((action) => (
-            <button
+            <Button
               key={action.id}
-              className="chat-chip"
+              variant="secondary"
+              size="sm"
               type="button"
               disabled={!canCompose || !matterId}
               onClick={() => applyQuickAction(action, empty && action.id !== "search_vault")}
             >
               {action.label}
-            </button>
+            </Button>
           ))}
-          <button
-            className="chat-chip"
+          <Button
+            variant="secondary"
+            size="sm"
             type="button"
             disabled={!canCompose || !matterId || pending}
             onClick={() => void openPromoteForm()}
             title="Add to firm library"
           >
             Promote
-          </button>
+          </Button>
           <Select
             key={moreSelectKey}
             disabled={!canCompose || !matterId}
@@ -1167,19 +1178,22 @@ export function LegalAssistant({
             </Select>
           ) : null}
           {workflows.length ? (
-            <select
-              value={workflowId}
-              aria-label="Workflow"
+            <Select
+              value={workflowId || undefined}
               disabled={!canCompose || !matterId}
-              onChange={(e) => onPickWorkflow(e.target.value)}
+              onValueChange={(value) => onPickWorkflow(value)}
             >
-              <option value="">Workflow…</option>
-              {workflows.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="donna-select-chip" aria-label="Workflow">
+                <SelectValue placeholder="Workflow…" />
+              </SelectTrigger>
+              <SelectContent>
+                {workflows.map((w) => (
+                  <SelectItem key={w.id} value={w.id}>
+                    {w.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : null}
         </div>
 
@@ -1203,8 +1217,9 @@ export function LegalAssistant({
               disabled={!canUpload}
               onChange={(e) => void onUploadSelected(e.target.files)}
             />
-            <button
-              className="chat-icon-btn"
+            <Button
+              variant="secondary"
+              size="icon"
               type="button"
               aria-label={uploading ? "Uploading" : "Upload to matter vault"}
               title={matterId ? "Upload to matter vault" : "Choose a matter to upload"}
@@ -1218,34 +1233,38 @@ export function LegalAssistant({
               }}
             >
               <Icon.Plus />
-            </button>
+            </Button>
 
             <div className="chat-composer-model">
               <span className="sr-only">Model</span>
-              <select
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
+              <Select
+                value={model || undefined}
                 disabled={!models.length}
-                aria-label="Model"
+                onValueChange={(value) => setModel(value)}
               >
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="h-9 min-w-[8rem]" aria-label="Model">
+                  <SelectValue placeholder="Model" />
+                </SelectTrigger>
+                <SelectContent>
+                  {models.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <span className="chat-composer-toolbar-spacer" aria-hidden />
 
-            <button
-              className="chat-icon-btn send"
+            <Button
+              size="icon"
               type="submit"
               aria-label="Send"
               disabled={!ready || pending || !draft.trim() || !matterId}
             >
               <Icon.ArrowUp />
-            </button>
+            </Button>
           </div>
         </div>
       </form>

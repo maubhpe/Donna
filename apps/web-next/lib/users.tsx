@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "./api";
 import { Pencil } from "./icons";
@@ -251,12 +252,12 @@ export function UsersPane() {
       <div className="admin-cards-toolbar">
         <p className="provider-lead">Create and edit users and groups (existing /v1 identity endpoints)</p>
         <div className="row">
-          <button className="btn" type="button" onClick={openCreateGroup} disabled={creatingGroup}>
+          <Button variant="secondary" type="button" onClick={openCreateGroup} disabled={creatingGroup}>
             New group
-          </button>
-          <button className="btn primary" type="button" onClick={openCreateUser} disabled={creatingUser}>
+          </Button>
+          <Button type="button" onClick={openCreateUser} disabled={creatingUser}>
             New user
-          </button>
+          </Button>
         </div>
       </div>
       <Err text={error} />
@@ -269,9 +270,9 @@ export function UsersPane() {
               <span className="admin-card-name">New user</span>
               <span className="admin-card-status">Default role: Lawyer</span>
             </div>
-            <button className="btn" type="button" onClick={() => setCreatingUser(false)} disabled={pending}>
+            <Button variant="secondary" type="button" onClick={() => setCreatingUser(false)} disabled={pending}>
               Cancel
-            </button>
+            </Button>
           </div>
           <form className="admin-card-body" onSubmit={(e) => void createUser(e)}>
             <label className="field">
@@ -345,9 +346,9 @@ export function UsersPane() {
               AI Tokens
               <input value="" placeholder="TBD" disabled />
             </label>
-            <button className="btn primary" type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending}>
               Create user
-            </button>
+            </Button>
           </form>
         </article>
       ) : null}
@@ -359,9 +360,9 @@ export function UsersPane() {
               <span className="admin-card-name">New group</span>
               <span className="admin-card-status">Members added from user cards</span>
             </div>
-            <button className="btn" type="button" onClick={() => setCreatingGroup(false)} disabled={pending}>
+            <Button variant="secondary" type="button" onClick={() => setCreatingGroup(false)} disabled={pending}>
               Cancel
-            </button>
+            </Button>
           </div>
           <form className="admin-card-body" onSubmit={(e) => void createGroup(e)}>
             <label className="field">
@@ -372,9 +373,9 @@ export function UsersPane() {
               Description
               <input value={groupDescription} onChange={(e) => setGroupDescription(e.target.value)} />
             </label>
-            <button className="btn primary" type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending}>
               Create group
-            </button>
+            </Button>
           </form>
         </article>
       ) : null}
@@ -392,12 +393,7 @@ export function UsersPane() {
                   <span className="admin-card-name">{u.display_name || u.email}</span>
                   <span className="admin-card-status">{userStatus(u, groups)}</span>
                 </div>
-                <button
-                  className="icon-btn"
-                  type="button"
-                  aria-label={open ? "Collapse editor" : "Edit user"}
-                  aria-expanded={open}
-                  onClick={() => {
+                <Button variant="secondary" className="icon-btn" type="button" aria-label={open ? "Collapse editor" : "Edit user"} aria-expanded={open} onClick={() => {
                     setExpandedUserId((cur) => (cur === u.id ? null : u.id));
                     setCreatingUser(false);
                     setCreatingGroup(false);
@@ -408,7 +404,7 @@ export function UsersPane() {
                   }}
                 >
                   <Pencil />
-                </button>
+                </Button>
               </div>
               {open ? (
                 <div className="admin-card-body">
@@ -440,9 +436,9 @@ export function UsersPane() {
                     </div>
                   </fieldset>
                   <div className="row">
-                    <button className="btn primary" type="button" disabled={pending} onClick={() => void saveUserRoles(u.id)}>
+                    <Button type="button" disabled={pending} onClick={() => void saveUserRoles(u.id)}>
                       Save roles
-                    </button>
+                    </Button>
                   </div>
                   <fieldset className="field">
                     <legend>Groups</legend>
@@ -504,12 +500,7 @@ export function UsersPane() {
                       : "No members"}
                   </span>
                 </div>
-                <button
-                  className="icon-btn"
-                  type="button"
-                  aria-label={open ? "Collapse group" : "View group"}
-                  aria-expanded={open}
-                  onClick={() => {
+                <Button variant="secondary" className="icon-btn" type="button" aria-label={open ? "Collapse group" : "View group"} aria-expanded={open} onClick={() => {
                     setExpandedGroupId((cur) => (cur === g.id ? null : g.id));
                     setCreatingUser(false);
                     setCreatingGroup(false);
@@ -517,7 +508,7 @@ export function UsersPane() {
                   }}
                 >
                   <Pencil />
-                </button>
+                </Button>
               </div>
               {open ? (
                 <div className="admin-card-body">
