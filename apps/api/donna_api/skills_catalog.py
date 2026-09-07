@@ -19,6 +19,7 @@ def _parse_front_matter(markdown: str) -> dict[str, Any]:
             "requires_egress": bool(parsed.get("requires_egress")),
             "body": parsed.get("body") or "",
             "tools": parsed.get("tools") or [],
+            "scope": parsed.get("scope") or "",
         }
     text = markdown or ""
     meta: dict[str, Any] = {}
@@ -42,4 +43,5 @@ def _parse_front_matter(markdown: str) -> dict[str, Any]:
         "requires_egress": bool(meta.get("requires_egress")),
         "body": body,
         "tools": meta.get("tools") or [],
+        "scope": str(meta.get("scope") or "").strip(),
     }

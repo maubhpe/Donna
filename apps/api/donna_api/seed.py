@@ -30,6 +30,14 @@ DEFAULT_SKILLS = [
     ("fetch_url", "Fetch URL", False, False, "Disabled generic HTTP connector."),
     ("bash_sandbox", "Bash sandbox", False, False, "Disabled host-shell tool."),
 ]
+# Donna-authored AU firm catalog stubs (Administration → Skills). Original text only.
+DEFAULT_FIRM_SKILLS = [
+    ("firm-tax-basics", "Firm tax basics (AU)", False, True, "Donna firm stub: AU tax framing from vault."),
+    ("firm-legal-compliance-check", "Firm legal compliance check (AU)", False, True, "Donna firm stub: AU compliance checklist."),
+    ("firm-fair-work-basics", "Firm Fair Work basics (AU)", False, True, "Donna firm stub: Fair Work themes from vault."),
+    ("firm-gst-basics", "Firm GST basics (AU)", False, True, "Donna firm stub: GST signals in matter docs."),
+    ("firm-privacy-basics", "Firm privacy basics (AU)", False, True, "Donna firm stub: APP-oriented privacy review."),
+]
 WORKERS = [
     ("Retriever", "retriever", "Retrieve cited passages from the vault."),
     ("Reviewer", "reviewer", "Review documents against a playbook."),
@@ -161,12 +169,15 @@ def seed_all(db: Session, config: dict) -> None:
                     tools_json=_json.dumps(pack.get("tools") or []),
                     requires_egress=bool(pack.get("requires_egress")),
                     builtin=True,
+                    scope="system",
+                    owner_user_id=None,
                 )
             )
         else:
             row = db.query(Skill).filter(Skill.slug == slug).first()
             if row:
                 row.builtin = True
+                row.scope = "system"
                 if pack.get("body") and not row.body:
                     row.body = pack["body"]
                     row.tools_json = _json.dumps(pack.get("tools") or [])
@@ -174,6 +185,68 @@ def seed_all(db: Session, config: dict) -> None:
                     row.enabled = True
                 if slug in {"web_search", "fetch_url", "bash_sandbox"}:
                     row.enabled = False
+    # Firm catalog (Administration → Skills): Donna-authored stubs from disk packs.
+    from donna_api.skills_defaults import default_body_markdown
+
+    firm_slugs = {s[0] for s in DEFAULT_FIRM_SKILLS}
+    for slug, name, enabled, closed, desc in DEFAULT_FIRM_SKILLS:
+        pack = packs.get(slug) or {}
+        body = ""
+        if pack:
+            try:
+                body = default_body_markdown(pack)
+            except Exception:
+                body = pack.get("body") or ""
+        if slug not in have_s:
+            db.add(
+                Skill(
+                    slug=slug,
+                    name=pack.get("name") or name,
+                    enabled=bool(pack.get("enabled_default")) if pack else enabled,
+                    closed=closed,
+                    description=pack.get("description") or desc,
+                    body=body or (pack.get("body") or ""),
+                    tools_json=_json.dumps(pack.get("tools") or []),
+                    requires_egress=bool(pack.get("requires_egress")),
+                    builtin=False,
+                    scope="firm",
+                    owner_user_id=None,
+                )
+            )
+        else:
+            row = db.query(Skill).filter(Skill.slug == slug).first()
+            if row and not row.builtin:
+                row.scope = "firm"
+                row.owner_user_id = None
+                if pack.get("body") and not (row.body or "").strip():
+                    row.body = body or pack.get("body") or ""
+                    row.tools_json = _json.dumps(pack.get("tools") or [])
+    # Any other disk pack marked scope=firm (not already in DEFAULT_FIRM_SKILLS).
+    have_s = {s.slug for s in db.query(Skill).all()}
+    for slug, pack in packs.items():
+        if slug in firm_slugs or slug in have_s:
+            continue
+        if str(pack.get("scope") or "").lower() != "firm":
+            continue
+        try:
+            body = default_body_markdown(pack)
+        except Exception:
+            body = pack.get("body") or ""
+        db.add(
+            Skill(
+                slug=slug,
+                name=pack.get("name") or slug,
+                enabled=bool(pack.get("enabled_default")),
+                closed=bool(pack.get("closed", True)),
+                description=pack.get("description") or "",
+                body=body,
+                tools_json=_json.dumps(pack.get("tools") or []),
+                requires_egress=bool(pack.get("requires_egress")),
+                builtin=False,
+                scope="firm",
+                owner_user_id=None,
+            )
+        )
     seeded_row = db.get(SystemSetting, "seeded")
     if seeded_row is None or seeded_row.value not in {"p2", "p3"}:
         for a in db.query(Agent).filter(Agent.kind == "worker", Agent.worker_type.in_([w[1] for w in WORKERS])):
