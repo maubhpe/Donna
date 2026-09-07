@@ -996,10 +996,10 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 
 /* Command Center (cc-3 shell) */
 .cc-shell { max-width: 56rem; }
-.cc-filters { gap: 0.75rem; align-items: flex-end; }
-.cc-filters .field { min-width: 9rem; flex: 1 1 9rem; max-width: 14rem; }
-.cc-filters .field input,
-.cc-filters .field select { text-align: left; }
+.cc-toolbar { gap: 0.75rem; align-items: flex-end; }
+.cc-toolbar .field { min-width: 9rem; flex: 1 1 9rem; max-width: 14rem; }
+.cc-toolbar .field input,
+.cc-toolbar .field select { text-align: left; }
 .cc-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));

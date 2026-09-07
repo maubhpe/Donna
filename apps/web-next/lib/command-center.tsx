@@ -174,7 +174,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
     return () => {
       cancelled = true;
     };
-    // queryKey encodes window + filter ids
+    // queryKey encodes usage window
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [admin, queryKey]);
 
@@ -196,7 +196,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
 
   return (
     <div className="stack cc-shell">
-      <div className="cc-filters row">
+      <div className="cc-toolbar row">
         <label className="field">
           Window
           <select
