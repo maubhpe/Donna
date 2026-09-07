@@ -866,7 +866,6 @@ export function LegalAssistant({
   const helloName = helloUserLabel(sessionDisplayName, sessionEmail);
   const canCompose = ready && !pending;
   const canUpload = canCompose && !uploading && Boolean(matterId);
-  const chipLabel = matterTitle || "Choose a matter";
   const placeholder = !ready
     ? "Loading"
     : matterId
@@ -1113,7 +1112,9 @@ export function LegalAssistant({
 
       <form className="chat-composer" onSubmit={onSubmit}>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
-          {QUICK_ACTIONS.filter((action) => action.id !== "read_matter_files").map((action) => (
+          {QUICK_ACTIONS.filter(
+            (action) => action.id === "cite_sources" || action.id === "search_vault",
+          ).map((action) => (
             <Button
               key={action.id}
               variant="secondary"
@@ -1125,22 +1126,20 @@ export function LegalAssistant({
               {action.label}
             </Button>
           ))}
-          <Button
-            variant="secondary"
-            size="sm"
-            type="button"
-            disabled={!canCompose || !matterId || pending}
-            onClick={() => void openPromoteForm()}
-            title="Add to firm library"
-          >
-            Promote
-          </Button>
           <Select
             key={moreSelectKey}
             disabled={!canCompose || !matterId}
             onValueChange={(value) => {
-              const action = QUICK_ACTIONS.find((a) => a.id === value);
               setMoreSelectKey((k) => k + 1);
+              if (value === "promote") {
+                void openPromoteForm();
+                return;
+              }
+              if (value.startsWith("workflow:")) {
+                onPickWorkflow(value.slice("workflow:".length));
+                return;
+              }
+              const action = QUICK_ACTIONS.find((a) => a.id === value);
               if (!action) return;
               applyQuickAction(action, empty && action.id !== "search_vault");
             }}
@@ -1152,9 +1151,18 @@ export function LegalAssistant({
               <SelectValue placeholder="More…" />
             </SelectTrigger>
             <SelectContent>
-              {QUICK_ACTIONS.filter((action) => action.id === "read_matter_files").map((action) => (
-                <SelectItem key={action.id} value={action.id}>
-                  {action.label}
+              {(["write_deliverable", "read_matter_files"] as const).map((id) => {
+                const action = QUICK_ACTIONS.find((a) => a.id === id)!;
+                return (
+                  <SelectItem key={action.id} value={action.id}>
+                    {action.label}
+                  </SelectItem>
+                );
+              })}
+              <SelectItem value="promote">Promote</SelectItem>
+              {workflows.map((w) => (
+                <SelectItem key={w.id} value={`workflow:${w.id}`}>
+                  {w.name}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1172,24 +1180,6 @@ export function LegalAssistant({
                 {playbooks.map((p) => (
                   <SelectItem key={p.key} value={p.key}>
                     {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-          {workflows.length ? (
-            <Select
-              value={workflowId || undefined}
-              disabled={!canCompose || !matterId}
-              onValueChange={(value) => onPickWorkflow(value)}
-            >
-              <SelectTrigger className="donna-select-chip" aria-label="Workflow">
-                <SelectValue placeholder="Workflow…" />
-              </SelectTrigger>
-              <SelectContent>
-                {workflows.map((w) => (
-                  <SelectItem key={w.id} value={w.id}>
-                    {w.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1241,7 +1231,7 @@ export function LegalAssistant({
               disabled={!models.length}
               onValueChange={(value) => setModel(value)}
             >
-              <SelectTrigger className="h-9 min-w-[8rem]" aria-label="Model">
+              <SelectTrigger className="h-9 min-w-[8rem] max-w-full" aria-label="Model">
                 <SelectValue placeholder="Model" />
               </SelectTrigger>
               <SelectContent>
