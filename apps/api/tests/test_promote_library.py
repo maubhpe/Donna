@@ -130,8 +130,13 @@ def test_approve_lands_without_rag_index(db: Session) -> None:
     assert coll.key == "forms"
     assert item.rag_indexed is False
     assert item.title == "Firm form snippet"
+    # L2: firm copy only — no Matter FK/link or Matter file metadata
+    assert item.source_matter_id is None
+    assert item.source_file_id is None
     payload = item_out(item, coll)
     assert payload["rag_indexed"] is False
+    assert payload["source_matter_id"] is None
+    assert payload["source_file_id"] is None
     assert db.query(LibraryItem).filter(LibraryItem.rag_indexed.is_(True)).count() == 0
 
 
@@ -290,3 +295,88 @@ def test_direct_library_item_crud_local(db: Session) -> None:
     db.commit()
     assert list_library_items(db, org_id="org-1", collection_key="playbooks") == []
 
+
+def test_approve_promote_firm_copy_no_matter_link(db: Session) -> None:
+    """L2: Approved Library item must not Matter-link or carry Matter metadata."""
+    matter = db.get(Matter, "matter-1")
+    assert matter is not None
+    f = File(
+        id="file-l2",
+        org_id="org-1",
+        matter_id="matter-1",
+        filename="playbook.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        byte_size=99,
+        content_hash="l2hash",
+        object_key="matter-1/playbook.docx",
+        created_by="owner-1",
+    )
+    db.add(f)
+    db.commit()
+    prop = propose_promote(
+        db,
+        matter=matter,
+        org_id="org-1",
+        proposed_by="lawyer-1",
+        title="Promote playbook firm copy",
+        source_kind="file",
+        source_file_id="file-l2",
+        collection_key="precedents",
+    )
+    db.commit()
+    assert prop.matter_id == "matter-1"
+    assert prop.source_file_id == "file-l2"
+
+    prop = approve_promote(
+        db,
+        prop,
+        matter=matter,
+        actor_id="lawyer-1",
+        actor_roles=["lawyer"],
+    )
+    db.commit()
+    assert prop.status == STATUS_APPROVED
+    assert prop.library_item_id
+    item = db.get(LibraryItem, prop.library_item_id)
+    assert item is not None
+    assert item.source_matter_id is None
+    assert item.source_file_id is None
+    # Proposal journal still records matter for audit; shelf row does not.
+    assert prop.matter_id == "matter-1"
+    coll = db.get(LibraryCollection, item.collection_id)
+    payload = item_out(item, coll)
+    assert payload["source_matter_id"] is None
+    assert payload["source_file_id"] is None
+    assert "matter-1" not in str(payload.get("source_matter_id"))
+    # No Library row still linked to this matter
+    linked = (
+        db.query(LibraryItem)
+        .filter(LibraryItem.source_matter_id == "matter-1")
+        .count()
+    )
+    assert linked == 0
+
+
+def test_item_out_omits_matter_link_when_null(db: Session) -> None:
+    ensure_default_collections(db, "org-1")
+    db.commit()
+    coll = get_collection_by_key(db, "org-1", "legislation")
+    assert coll is not None
+    item = LibraryItem(
+        org_id="org-1",
+        collection_id=coll.id,
+        title="Statute note",
+        summary="Local Act summary",
+        body_text="Local Act summary",
+        source_matter_id=None,
+        source_file_id=None,
+        source_kind="knowledge",
+        created_by="lawyer-1",
+        approved_by="lawyer-1",
+        rag_indexed=False,
+    )
+    db.add(item)
+    db.commit()
+    payload = item_out(item, coll)
+    assert payload["source_matter_id"] is None
+    assert payload["source_file_id"] is None

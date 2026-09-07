@@ -1,6 +1,7 @@
 """Governed promote-to-library (cw-5).
 
 Propose → scrub preview → human Approve/Reject → Library collection land.
+L2: approved Library copy is firm-only (no Matter FK/link / Matter metadata).
 Never silent firm RAG. Local-only; no vault upload; no new egress; fail-closed.
 """
 
@@ -213,7 +214,11 @@ def approve_promote(
     actor_roles: list[str],
     review_note: str = "",
 ) -> PromoteProposal:
-    """Human Approve & publish → land LibraryItem. Never sets rag_indexed. Fail-closed."""
+    """Human Approve & publish → land firm-only LibraryItem. Never sets rag_indexed. Fail-closed.
+
+    L2: Library copy must not link to the Matter (source_matter_id / source_file_id stay null)
+    and must not carry Matter metadata from the source matter.
+    """
     if proposal.status not in _APPROVABLE:
         raise PromoteError(
             f"cannot approve proposal in status {proposal.status}", status_code=400
@@ -227,14 +232,16 @@ def approve_promote(
         raise PromoteError("target collection missing", status_code=400)
 
     body = scrub_text(proposal.scrub_preview or "", max_len=_MAX_BODY)
+    # L2: firm copy only — no Matter FK/link and no Matter metadata on the Library item.
+    # Proposal journal retains matter_id for audit; the published shelf row must not.
     item = LibraryItem(
         org_id=proposal.org_id,
         collection_id=coll.id,
         title=proposal.title[:300],
         summary=body[:800],
         body_text=body,
-        source_matter_id=proposal.matter_id,
-        source_file_id=proposal.source_file_id,
+        source_matter_id=None,
+        source_file_id=None,
         source_kind=proposal.source_kind,
         proposal_id=proposal.id,
         created_by=proposal.proposed_by,
@@ -393,6 +400,7 @@ def collection_out(c: LibraryCollection) -> dict:
 
 
 def item_out(item: LibraryItem, collection: LibraryCollection | None = None) -> dict:
+    """API shape for a Library item. Promote firm copies expose null Matter linkage fields."""
     return {
         "id": item.id,
         "org_id": item.org_id,
@@ -406,8 +414,9 @@ def item_out(item: LibraryItem, collection: LibraryCollection | None = None) -> 
         "filename": item.filename or "",
         "mime": item.mime or "",
         "byte_size": int(item.byte_size or 0),
-        "source_matter_id": item.source_matter_id,
-        "source_file_id": item.source_file_id,
+        # L2: firm shelf rows must not carry Matter FK/link metadata (null when unset).
+        "source_matter_id": item.source_matter_id or None,
+        "source_file_id": item.source_file_id or None,
         "source_kind": item.source_kind,
         "proposal_id": item.proposal_id,
         "created_by": item.created_by,

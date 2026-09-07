@@ -488,6 +488,8 @@ class LibraryItem(Base):
 
     L1: optional object_key/object_bucket hold Library-store bytes (s3.library_*).
     Those paths are never Matter vault keys (matter_id/… under vault prefix).
+    L2: Promote lands firm-only copies — source_matter_id / source_file_id stay null
+    (no Matter FK/link or Matter metadata on the shelf row).
     """
 
     __tablename__ = "library_items"
