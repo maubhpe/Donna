@@ -708,7 +708,7 @@ function AssistantHistoryPane({
   );
 
   return (
-    <div className="history-layout">
+    <div className="history-layout assistant-history-layout">
       <div className="stack history-list">
         <label className="field">
           Filter
