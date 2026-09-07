@@ -35,6 +35,7 @@ def matter_context_pack(
     *,
     actor_id: str = "",
     org_id: str = "",
+    library_retrieval: bool = False,
 ) -> str:
     files = (
         db.query(File)
@@ -53,6 +54,17 @@ def matter_context_pack(
     if jurisdiction:
         lines.append(f"Jurisdiction: {jurisdiction}")
     lines.append(f"Files: {names}")
+    # L4: surface Library opt-in so Counsel knows whether vault_search may include firm Library.
+    if library_retrieval:
+        lines.append(
+            "Library retrieval: on — search_vault/vault_search may include approved firm Library "
+            "shelf text plus Matter files. Chat history is already in the thread."
+        )
+    else:
+        lines.append(
+            "Library retrieval: off — search_vault/vault_search uses Matter files only "
+            "(no firm Library). Chat history is already in the thread."
+        )
     suffix = memory_system_suffix(
         db,
         org_id=org_id or getattr(matter, "org_id", "") or "",
@@ -161,15 +173,29 @@ def run_assistant_turn(
     agent_id: str | None = None,
     require_approve_writes: bool = False,
     run: AgentRun | None = None,
+    library_retrieval: bool = False,
 ) -> dict:
     """Matter-scoped Counsel ReAct turn. Production planner. Send runs."""
     agent = _counsel_agent(db, org_id)
     if agent_id is None and agent is not None:
         agent_id = agent.id
-    box = Sandbox(db, config, matter.id, actor_id)
+    use_library = bool(library_retrieval)
+    box = Sandbox(
+        db,
+        config,
+        matter.id,
+        actor_id,
+        org_id=org_id,
+        library_retrieval=use_library,
+    )
     slugs = enabled_slugs(db)
     state = LoopState()
-    extra = {"query": query, "org_id": org_id, "actor_id": actor_id}
+    extra = {
+        "query": query,
+        "org_id": org_id,
+        "actor_id": actor_id,
+        "library_retrieval": use_library,
+    }
     if run is None:
         run = AgentRun(
             matter_id=matter.id,
@@ -191,7 +217,13 @@ def run_assistant_turn(
         invoke_llm=_invoke_llm_factory(db, config, agent),
         invoke_tool=_invoke_tool_factory(box),
         query=query,
-        context=matter_context_pack(db, matter, actor_id=actor_id, org_id=org_id),
+        context=matter_context_pack(
+            db,
+            matter,
+            actor_id=actor_id,
+            org_id=org_id,
+            library_retrieval=use_library,
+        ),
         state=state,
         enabled_slugs=slugs,
         require_approve_writes=require_approve_writes,
@@ -220,7 +252,15 @@ def resume_assistant_turn(
         raise ValueError("matter not found")
     org_id = str(payload.get("org_id") or getattr(matter, "org_id", "") or "")
     agent = _counsel_agent(db, org_id) if org_id else None
-    box = Sandbox(db, config, run.matter_id, actor_id or str(payload.get("actor_id") or ""))
+    use_library = bool(payload.get("library_retrieval"))
+    box = Sandbox(
+        db,
+        config,
+        run.matter_id,
+        actor_id or str(payload.get("actor_id") or ""),
+        org_id=org_id,
+        library_retrieval=use_library,
+    )
     result = run_assistant_graph(
         invoke_llm=_invoke_llm_factory(db, config, agent),
         invoke_tool=_invoke_tool_factory(box),
@@ -230,6 +270,7 @@ def resume_assistant_turn(
             matter,
             actor_id=actor_id or str(payload.get("actor_id") or ""),
             org_id=org_id,
+            library_retrieval=use_library,
         ),
         state=state,
         enabled_slugs=enabled_slugs(db),
