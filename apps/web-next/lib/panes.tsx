@@ -103,7 +103,12 @@ export function RightPane(props: {
   switch (props.pane) {
     case "home":
       return (
-        <LegalAssistant resumeConvoId={props.convoId || ""} resumeMatterId={props.matterId || ""} />
+        <LegalAssistant
+          resumeConvoId={props.convoId || ""}
+          resumeMatterId={props.matterId || ""}
+          displayName={props.displayName}
+          email={props.email}
+        />
       );
     case "matters":
       return (

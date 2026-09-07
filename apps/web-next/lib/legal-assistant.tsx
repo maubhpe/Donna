@@ -210,13 +210,29 @@ function syncMatterQuery(matterId: string, convoId?: string | null) {
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
+/** Prefer Display Name; else email local-part; else "there". */
+function helloUserLabel(displayName?: string | null, email?: string | null): string {
+  const name = (displayName || "").trim();
+  if (name) return name;
+  const local = (email || "").trim().split("@")[0]?.trim();
+  if (local) return local;
+  return "there";
+}
+
 export function LegalAssistant({
   resumeConvoId = "",
   resumeMatterId = "",
+  displayName: displayNameProp = "",
+  email: emailProp = "",
 }: {
   resumeConvoId?: string;
   resumeMatterId?: string;
+  /** Current login Display Name (from shell /auth/me). */
+  displayName?: string;
+  email?: string;
 } = {}) {
+  const [sessionDisplayName, setSessionDisplayName] = useState(displayNameProp);
+  const [sessionEmail, setSessionEmail] = useState(emailProp);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
   const [matters, setMatters] = useState<MatterRow[]>([]);
@@ -273,6 +289,29 @@ export function LegalAssistant({
       setDebugOn(false);
     }
   }, []);
+
+  useEffect(() => {
+    setSessionDisplayName(displayNameProp);
+    setSessionEmail(emailProp);
+  }, [displayNameProp, emailProp]);
+
+  // Fallback when not wired from shell (e.g. MatterHome embed).
+  useEffect(() => {
+    if (displayNameProp || emailProp) return;
+    let cancelled = false;
+    api<{ user: { display_name?: string; email?: string } }>("/auth/me")
+      .then((r) => {
+        if (cancelled) return;
+        setSessionDisplayName(r.user?.display_name || "");
+        setSessionEmail(r.user?.email || "");
+      })
+      .catch(() => {
+        /* keep empty → "there" */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [displayNameProp, emailProp]);
 
   // Scroll only the conversation thread — never ancestors via scrollIntoView.
   useEffect(() => {
@@ -882,6 +921,7 @@ export function LegalAssistant({
   }
 
   const empty = messages.length === 0;
+  const helloName = helloUserLabel(sessionDisplayName, sessionEmail);
   const canCompose = ready && !pending;
   const canUpload = canCompose && !uploading && Boolean(matterId);
   const chipLabel = matterTitle || "Choose a matter";
@@ -946,7 +986,7 @@ export function LegalAssistant({
       <div className="chat-thread" ref={threadRef}>
         {empty ? (
           <div className="chat-empty">
-            <p className="chat-prompt">What&apos;s the Matter?</p>
+            <p className="chat-prompt">Hello, {helloName}</p>
             {showFirstPlaybook && matterId && playbooks.length ? (
               <div className="chat-plan" style={{ marginTop: "1rem", textAlign: "left" }}>
                 <div className="chat-plan-head">
