@@ -25,6 +25,8 @@ Prerequisites: Docker Engine and the Compose plugin.
 ./deploy/install-docker.sh
 ```
 
+To rebuild only the app containers (web/api/worker) on an existing Docker install — without recreating infra — run `./deploy/update-docker.sh` (see [Docker install](docs/install-docker.md)).
+
 Or on Ubuntu/Debian:
 
 ```bash
