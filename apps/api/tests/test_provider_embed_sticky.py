@@ -104,9 +104,33 @@ def test_apply_embed_choice_demotes_previous(db: Session) -> None:
     assert rows["b"] == "chat"
 
 
-def test_apply_embed_choice_noop_when_empty_or_no_models(db: Session) -> None:
+def test_apply_embed_choice_noop_when_empty(db: Session) -> None:
     p = _provider(db)
     apply_embed_choice(db, p.id, "")
-    apply_embed_choice(db, p.id, "ghost")
     db.commit()
     assert db.query(ProviderModel).filter(ProviderModel.provider_id == p.id).count() == 0
+
+
+def test_apply_embed_choice_inserts_when_no_models(db: Session) -> None:
+    p = _provider(db)
+    apply_embed_choice(db, p.id, "nomic-embed-text")
+    db.commit()
+    rows = list(db.query(ProviderModel).filter(ProviderModel.provider_id == p.id))
+    assert len(rows) == 1
+    assert rows[0].name == "nomic-embed-text"
+    assert rows[0].kind == "embed"
+
+
+def test_replace_inserts_missing_embed_omitted_by_discover(db: Session) -> None:
+    p = _provider(db)
+    replace_provider_models(
+        db,
+        p.id,
+        ["gpt-oss:20b", "llama3"],
+        embed_model="nomic-embed-text",
+    )
+    db.commit()
+    rows = {m.name: m.kind for m in db.query(ProviderModel).filter(ProviderModel.provider_id == p.id)}
+    assert rows["nomic-embed-text"] == "embed"
+    assert rows["gpt-oss:20b"] == "chat"
+    assert rows["llama3"] == "chat"

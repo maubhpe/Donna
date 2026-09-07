@@ -230,6 +230,7 @@ export function ProvidersPane() {
     setNote("");
     setPending(true);
     try {
+      const chosenEmbed = (embedModel || models[0] || "").trim();
       const created = await api<{ provider: { id: string } }>("/admin/providers", {
         method: "POST",
         body: JSON.stringify({
@@ -238,10 +239,10 @@ export function ProvidersPane() {
           base_url: url.trim(),
           api_key: key,
           enabled: true,
+          embed_model: chosenEmbed,
         }),
       });
       let names = models;
-      const chosenEmbed = embedModel || names[0] || "";
       try {
         const disc = await api<{ models: string[] }>(discoverUrl(created.provider.id, chosenEmbed));
         names = disc.models || names;
