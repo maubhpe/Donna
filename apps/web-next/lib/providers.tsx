@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Pencil } from "./icons";
@@ -358,9 +359,9 @@ export function ProvidersPane() {
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
         <p className="provider-lead">Configure local model providers</p>
-        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
+        <Button type="button" onClick={openCreate} disabled={creating}>
           New
-        </button>
+        </Button>
       </div>
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
@@ -372,9 +373,9 @@ export function ProvidersPane() {
               <span className="admin-card-name">New provider</span>
               <span className="admin-card-status">Test uses fail-closed allowlist</span>
             </div>
-            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+            <Button variant="secondary" type="button" onClick={() => setCreating(false)} disabled={pending}>
               Cancel
-            </button>
+            </Button>
           </div>
           <div className="admin-card-body">
             <label className="field">
@@ -418,12 +419,12 @@ export function ProvidersPane() {
               Assistant
             </label>
             <div className="row">
-              <button className="btn" type="button" disabled={pending || !url.trim()} onClick={() => void testProvider()}>
+              <Button variant="secondary" type="button" disabled={pending || !url.trim()} onClick={() => void testProvider()}>
                 Test Provider
-              </button>
-              <button className="btn primary" type="button" disabled={pending || !url.trim()} onClick={() => void addProvider()}>
+              </Button>
+              <Button type="button" disabled={pending || !url.trim()} onClick={() => void addProvider()}>
                 Add Provider
-              </button>
+              </Button>
             </div>
           </div>
         </article>
@@ -454,15 +455,10 @@ export function ProvidersPane() {
                   <span className="admin-card-name">{p.name || "Provider"}</span>
                   <span className="admin-card-status">{providerStatus(p, cos)}</span>
                 </div>
-                <button
-                  className="icon-btn"
-                  type="button"
-                  aria-label={open ? "Collapse editor" : "Edit provider"}
-                  aria-expanded={open}
-                  onClick={() => toggleExpand(p.id)}
+                <Button variant="secondary" className="icon-btn" type="button" aria-label={open ? "Collapse editor" : "Edit provider"} aria-expanded={open} onClick={() => toggleExpand(p.id)}
                 >
                   <Pencil />
-                </button>
+                </Button>
               </div>
               {open ? (
                 <div className="admin-card-body">
@@ -538,15 +534,15 @@ export function ProvidersPane() {
                     </p>
                   ) : null}
                   <div className="row">
-                    <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void testExisting(p.id)}>
+                    <Button variant="secondary" type="button" disabled={pending || !edit.url.trim()} onClick={() => void testExisting(p.id)}>
                       Test Provider
-                    </button>
-                    <button className="btn" type="button" disabled={pending} onClick={() => void modifyProvider(p.id)}>
+                    </Button>
+                    <Button variant="secondary" type="button" disabled={pending} onClick={() => void modifyProvider(p.id)}>
                       Modify
-                    </button>
-                    <button className="btn" type="button" disabled={pending} onClick={() => void removeProvider(p.id)}>
+                    </Button>
+                    <Button variant="secondary" type="button" disabled={pending} onClick={() => void removeProvider(p.id)}>
                       Remove
-                    </button>
+                    </Button>
                   </div>
                   {cos?.provider_id === p.id && cos.model_name ? (
                     <p className="faint">Legal Assistant uses this provider · {cos.model_name}</p>

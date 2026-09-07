@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Pencil } from "./icons";
@@ -236,9 +237,9 @@ export function StoragePane() {
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
         <p className="provider-lead">Configure local object store</p>
-        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
+        <Button type="button" onClick={openCreate} disabled={creating}>
           New
-        </button>
+        </Button>
       </div>
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
@@ -250,9 +251,9 @@ export function StoragePane() {
               <span className="admin-card-name">New object storage</span>
               <span className="admin-card-status">Test uses fail-closed allowlist</span>
             </div>
-            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+            <Button variant="secondary" type="button" onClick={() => setCreating(false)} disabled={pending}>
               Cancel
-            </button>
+            </Button>
           </div>
           <div className="admin-card-body">
             <label className="field">
@@ -294,12 +295,12 @@ export function StoragePane() {
               </select>
             </label>
             <div className="row">
-              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testStorage(draft)}>
+              <Button variant="secondary" type="button" disabled={pending || !urlReady} onClick={() => void testStorage(draft)}>
                 Test
-              </button>
-              <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addStorage()}>
+              </Button>
+              <Button type="button" disabled={pending || !urlReady} onClick={() => void addStorage()}>
                 Add
-              </button>
+              </Button>
             </div>
           </div>
         </article>
@@ -315,18 +316,13 @@ export function StoragePane() {
                 <span className="admin-card-name">{row.name || "Object Storage"}</span>
                 <span className="admin-card-status">{s3Status(row)}</span>
               </div>
-              <button
-                className="icon-btn"
-                type="button"
-                aria-label={expanded ? "Collapse editor" : "Edit object storage"}
-                aria-expanded={expanded}
-                onClick={() => {
+              <Button variant="secondary" className="icon-btn" type="button" aria-label={expanded ? "Collapse editor" : "Edit object storage"} aria-expanded={expanded} onClick={() => {
                   setExpanded((v) => !v);
                   setCreating(false);
                 }}
               >
                 <Pencil />
-              </button>
+              </Button>
             </div>
             {expanded ? (
               <div className="admin-card-body">
@@ -379,12 +375,12 @@ export function StoragePane() {
                   </select>
                 </label>
                 <div className="row">
-                  <button className="btn" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void testStorage(edit)}>
+                  <Button variant="secondary" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void testStorage(edit)}>
                     Test
-                  </button>
-                  <button className="btn" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void modifyStorage()}>
+                  </Button>
+                  <Button variant="secondary" type="button" disabled={pending || !edit.endpoint.trim()} onClick={() => void modifyStorage()}>
                     Modify
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}
@@ -502,9 +498,9 @@ export function KnowledgePane() {
     <div className="admin-cards-pane">
       <div className="admin-cards-toolbar">
         <p className="provider-lead">Configure local Qdrant</p>
-        <button className="btn primary" type="button" onClick={openCreate} disabled={creating}>
+        <Button type="button" onClick={openCreate} disabled={creating}>
           New
-        </button>
+        </Button>
       </div>
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
@@ -516,9 +512,9 @@ export function KnowledgePane() {
               <span className="admin-card-name">New vector DB</span>
               <span className="admin-card-status">Test uses fail-closed allowlist</span>
             </div>
-            <button className="btn" type="button" onClick={() => setCreating(false)} disabled={pending}>
+            <Button variant="secondary" type="button" onClick={() => setCreating(false)} disabled={pending}>
               Cancel
-            </button>
+            </Button>
           </div>
           <div className="admin-card-body">
             <label className="field">
@@ -542,12 +538,12 @@ export function KnowledgePane() {
               <input value={draft.api_key} onChange={(e) => setDraft({ ...draft, api_key: e.target.value })} autoComplete="off" />
             </label>
             <div className="row">
-              <button className="btn" type="button" disabled={pending || !urlReady} onClick={() => void testKnowledge(draft)}>
+              <Button variant="secondary" type="button" disabled={pending || !urlReady} onClick={() => void testKnowledge(draft)}>
                 Test
-              </button>
-              <button className="btn primary" type="button" disabled={pending || !urlReady} onClick={() => void addKnowledge()}>
+              </Button>
+              <Button type="button" disabled={pending || !urlReady} onClick={() => void addKnowledge()}>
                 Add
-              </button>
+              </Button>
             </div>
           </div>
         </article>
@@ -563,18 +559,13 @@ export function KnowledgePane() {
                 <span className="admin-card-name">{row.name || "Vector DB"}</span>
                 <span className="admin-card-status">{vectorStatus(row)}</span>
               </div>
-              <button
-                className="icon-btn"
-                type="button"
-                aria-label={expanded ? "Collapse editor" : "Edit vector DB"}
-                aria-expanded={expanded}
-                onClick={() => {
+              <Button variant="secondary" className="icon-btn" type="button" aria-label={expanded ? "Collapse editor" : "Edit vector DB"} aria-expanded={expanded} onClick={() => {
                   setExpanded((v) => !v);
                   setCreating(false);
                 }}
               >
                 <Pencil />
-              </button>
+              </Button>
             </div>
             {expanded ? (
               <div className="admin-card-body">
@@ -604,12 +595,12 @@ export function KnowledgePane() {
                   />
                 </label>
                 <div className="row">
-                  <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void testKnowledge(edit)}>
+                  <Button variant="secondary" type="button" disabled={pending || !edit.url.trim()} onClick={() => void testKnowledge(edit)}>
                     Test
-                  </button>
-                  <button className="btn" type="button" disabled={pending || !edit.url.trim()} onClick={() => void modifyKnowledge()}>
+                  </Button>
+                  <Button variant="secondary" type="button" disabled={pending || !edit.url.trim()} onClick={() => void modifyKnowledge()}>
                     Modify
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
@@ -270,18 +271,18 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
             {skill.description ? <p className="skills-desc">{skill.description}</p> : null}
             <pre className="skills-contents">{skill.body || "(empty)"}</pre>
             <div className="row matters-toolbar skills-actions">
-              <button className="btn" type="button" disabled={pending} onClick={() => openEdit(skill)}>
+              <Button variant="secondary" type="button" disabled={pending} onClick={() => openEdit(skill)}>
                 Modify
-              </button>
+              </Button>
               {skill.revertible ? (
-                <button className="btn" type="button" disabled={pending} onClick={() => void onRevert(skill)}>
+                <Button variant="secondary" type="button" disabled={pending} onClick={() => void onRevert(skill)}>
                   Revert to Default
-                </button>
+                </Button>
               ) : null}
               {pane === "user" && skill.deletable !== false && !skill.builtin ? (
-                <button className="btn danger" type="button" disabled={pending} onClick={() => void onDelete(skill)}>
+                <Button variant="destructive" type="button" disabled={pending} onClick={() => void onDelete(skill)}>
                   Delete
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>
@@ -293,9 +294,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
   if (mode === "create") {
     return (
       <div className="stack skills-pane">
-        <button className="text-btn" type="button" onClick={backToList}>
+        <Button variant="secondary" className="text-btn" type="button" onClick={backToList}>
           ← Back to skills
-        </button>
+        </Button>
         <h2 className="matter-workspace-section">Create New Skill</h2>
         <form className="stack" onSubmit={(e) => void onCreate(e)}>
           <label className="field">
@@ -340,9 +341,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
             Enabled
           </label>
           <Err text={error} />
-          <button className="btn primary" type="submit" disabled={pending || !name.trim()}>
+          <Button type="submit" disabled={pending || !name.trim()}>
             {pending ? "Creating…" : "Create skill"}
-          </button>
+          </Button>
         </form>
       </div>
     );
@@ -351,9 +352,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
   if (mode === "import") {
     return (
       <div className="stack skills-pane">
-        <button className="text-btn" type="button" onClick={backToList}>
+        <Button variant="secondary" className="text-btn" type="button" onClick={backToList}>
           ← Back to skills
-        </button>
+        </Button>
         <h2 className="matter-workspace-section">Import New Skill</h2>
         <form className="stack" onSubmit={(e) => void onImport(e)}>
           <label className="field">
@@ -382,9 +383,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
             Enabled
           </label>
           <Err text={error} />
-          <button className="btn primary" type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending}>
             {pending ? "Importing…" : "Import skill"}
-          </button>
+          </Button>
         </form>
       </div>
     );
@@ -393,9 +394,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
   if (mode === "edit" && editing) {
     return (
       <div className="stack skills-pane">
-        <button className="text-btn" type="button" onClick={backToList}>
+        <Button variant="secondary" className="text-btn" type="button" onClick={backToList}>
           ← Back to skills
-        </button>
+        </Button>
         <h2 className="matter-workspace-section">Modify {editing.builtin ? "System" : "User"} Skill</h2>
         <p className="muted">Slug: {editing.slug}</p>
         <form className="stack" onSubmit={(e) => void onSaveEdit(e)}>
@@ -417,15 +418,11 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
           </label>
           <Err text={error} />
           <div className="row matters-toolbar">
-            <button className="btn primary" type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending}>
               {pending ? "Saving…" : "Save"}
-            </button>
+            </Button>
             {editing.revertible && (
-              <button
-                className="btn"
-                type="button"
-                disabled={pending}
-                onClick={() => {
+              <Button variant="secondary" type="button" disabled={pending} onClick={() => {
                   void (async () => {
                     const ok = await onRevert(editing);
                     if (!ok) return;
@@ -441,7 +438,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
                 }}
               >
                 Revert to Default
-              </button>
+              </Button>
             )}
           </div>
         </form>
@@ -474,12 +471,12 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "al
           <div className="row matters-toolbar skills-section-head">
             <h2 className="workflows-section-title">User Skills</h2>
             <div className="row matters-toolbar">
-              <button className="btn" type="button" onClick={openCreate}>
+              <Button variant="secondary" type="button" onClick={openCreate}>
                 Create New Skill
-              </button>
-              <button className="btn" type="button" onClick={openImport}>
+              </Button>
+              <Button variant="secondary" type="button" onClick={openImport}>
                 Import New Skill
-              </button>
+              </Button>
             </div>
           </div>
           {userSkills.length === 0 ? (

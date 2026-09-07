@@ -691,15 +691,16 @@ function AssistantHistoryPane({
         </label>
         <div className="row history-actions">
           <p className="muted matters-count">{visible.length} conversation{visible.length === 1 ? "" : "s"}</p>
-          <button
-            className={debugOn ? "chat-chip chat-chip-on" : "chat-chip"}
+          <Button
+            variant={debugOn ? "default" : "secondary"}
+            size="sm"
             type="button"
             aria-pressed={debugOn}
             title={debugOn ? "Debug on — show Run / tool timeline" : "Debug off — queries and responses only"}
             onClick={() => toggleDebug()}
           >
             Debug: {debugOn ? "On" : "Off"}
-          </button>
+          </Button>
         </div>
         <ul className="matter-list">
           {visible.map((r) => (

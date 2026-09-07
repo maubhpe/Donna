@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 
@@ -285,11 +286,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
           <span className="muted" style={{ fontSize: "0.8rem" }}>
             CSV
           </span>
-          <button
-            type="button"
-            className="btn"
-            disabled={exporting}
-            onClick={() => {
+          <Button variant="secondary" type="button" disabled={exporting} onClick={() => {
               const params = new URLSearchParams();
               params.set("window", windowKey);
               if (userId.trim()) params.set("user_id", userId.trim());
@@ -306,7 +303,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
             }}
           >
             {exporting ? "Exporting…" : "Download CSV"}
-          </button>
+          </Button>
         </div>
       </div>
 

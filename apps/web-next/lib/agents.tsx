@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -222,9 +223,9 @@ export function AgentsPane() {
             />
           </label>
           <div className="row">
-            <button className="btn primary" type="button" disabled={pending || !ready} onClick={() => void save(which)}>
+            <Button type="button" disabled={pending || !ready} onClick={() => void save(which)}>
               Save
-            </button>
+            </Button>
           </div>
         </article>
       </section>
