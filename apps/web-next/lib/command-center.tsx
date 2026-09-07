@@ -31,14 +31,6 @@ type ActiveDay = {
   events?: number;
 };
 
-type MatterOverview = {
-  matters_managed?: number;
-  matters_open?: number;
-  matters_resolved?: number;
-  matters_with_usage?: number;
-  files_total?: number;
-};
-
 type FilesPerMatterRow = {
   matter_id?: string | null;
   title?: string;
@@ -127,13 +119,9 @@ async function downloadUsageCsv(qs: string, dataset: string) {
 
 export function CommandCenterPane({ admin }: { admin: boolean }) {
   const [windowKey, setWindowKey] = useState<WindowKey>("week");
-  const [userId, setUserId] = useState("");
-  const [groupId, setGroupId] = useState("");
-  const [modelName, setModelName] = useState("");
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [powerUsers, setPowerUsers] = useState<PowerUserRow[]>([]);
   const [activeSeries, setActiveSeries] = useState<ActiveDay[]>([]);
-  const [matterOverview, setMatterOverview] = useState<MatterOverview | null>(null);
   const [filesPerMatter, setFilesPerMatter] = useState<FilesPerMatterRow[]>([]);
   const [matterUsage, setMatterUsage] = useState<MatterUsageRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -142,10 +130,7 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
 
-  const queryKey = useMemo(
-    () => [windowKey, userId.trim(), groupId.trim(), modelName.trim()].join("|"),
-    [windowKey, userId, groupId, modelName],
-  );
+  const queryKey = useMemo(() => windowKey, [windowKey]);
 
   useEffect(() => {
     if (!admin) return;
@@ -155,28 +140,20 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
 
     const params = new URLSearchParams();
     params.set("window", windowKey);
-    const uid = userId.trim();
-    const gid = groupId.trim();
-    const model = modelName.trim();
-    if (uid) params.set("user_id", uid);
-    if (gid) params.set("group_id", gid);
-    if (model) params.set("model_name", model);
     const qs = params.toString();
 
     Promise.all([
       api<UsageSummary>(`/admin/usage/summary?${qs}`),
       api<{ items?: PowerUserRow[] }>(`/admin/usage/by-user?${qs}`),
       api<{ series?: ActiveDay[] }>(`/admin/usage/active-users?${qs}`),
-      api<MatterOverview>(`/admin/usage/matters-overview?${qs}`),
       api<{ items?: FilesPerMatterRow[] }>(`/admin/usage/files-per-matter?${qs}`),
       api<{ items?: MatterUsageRow[] }>(`/admin/usage/by-matter?${qs}`),
     ])
-      .then(([sum, byUser, active, matters, files, byMatter]) => {
+      .then(([sum, byUser, active, files, byMatter]) => {
         if (cancelled) return;
         setSummary(sum || null);
         setPowerUsers(Array.isArray(byUser?.items) ? byUser.items : []);
         setActiveSeries(Array.isArray(active?.series) ? active.series : []);
-        setMatterOverview(matters || null);
         setFilesPerMatter(Array.isArray(files?.items) ? files.items : []);
         setMatterUsage(Array.isArray(byMatter?.items) ? byMatter.items : []);
       })
@@ -185,7 +162,6 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
         setSummary(null);
         setPowerUsers([]);
         setActiveSeries([]);
-        setMatterOverview(null);
         setFilesPerMatter([]);
         setMatterUsage([]);
         const msg = err instanceof Error ? err.message : "load failed";
@@ -234,36 +210,6 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
           </select>
         </label>
         <label className="field">
-          User
-          <input
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            placeholder="Optional"
-            aria-label="Filter by user"
-            autoComplete="off"
-          />
-        </label>
-        <label className="field">
-          Group
-          <input
-            value={groupId}
-            onChange={(e) => setGroupId(e.target.value)}
-            placeholder="Optional"
-            aria-label="Filter by group"
-            autoComplete="off"
-          />
-        </label>
-        <label className="field">
-          Model name
-          <input
-            value={modelName}
-            onChange={(e) => setModelName(e.target.value)}
-            placeholder="Optional"
-            aria-label="Filter by model"
-            autoComplete="off"
-          />
-        </label>
-        <label className="field">
           Export
           <select
             value={exportDataset}
@@ -281,12 +227,13 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
           <span className="muted" style={{ fontSize: "0.8rem" }}>
             CSV
           </span>
-          <Button variant="secondary" type="button" disabled={exporting} onClick={() => {
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={exporting}
+            onClick={() => {
               const params = new URLSearchParams();
               params.set("window", windowKey);
-              if (userId.trim()) params.set("user_id", userId.trim());
-              if (groupId.trim()) params.set("group_id", groupId.trim());
-              if (modelName.trim()) params.set("model_name", modelName.trim());
               setExporting(true);
               setExportError("");
               downloadUsageCsv(params.toString(), exportDataset)
@@ -410,51 +357,6 @@ export function CommandCenterPane({ admin }: { admin: boolean }) {
                 </div>
               );
             })}
-          </div>
-        ) : null}
-      </section>
-
-      <section className="cc-card" aria-labelledby="cc-matters-title">
-        <h2 id="cc-matters-title" className="empty-title">
-          Matters managed / resolved
-        </h2>
-        {!error && matterOverview ? (
-          <div className="cc-metrics" aria-label="Matter overview">
-            <div className="cc-metric">
-              <span className="cc-metric-label">Managed (window)</span>
-              <span className="cc-metric-value">
-                {formatCount(matterOverview.matters_managed)}
-              </span>
-            </div>
-            <div className="cc-metric">
-              <span className="cc-metric-label">Resolved (window)</span>
-              <span className="cc-metric-value">
-                {formatCount(matterOverview.matters_resolved)}
-              </span>
-            </div>
-            <div className="cc-metric">
-              <span className="cc-metric-label">Open (all)</span>
-              <span className="cc-metric-value">
-                {formatCount(matterOverview.matters_open)}
-              </span>
-            </div>
-            <div className="cc-metric">
-              <span className="cc-metric-label">With activity</span>
-              <span className="cc-metric-value">
-                {formatCount(matterOverview.matters_with_usage)}
-              </span>
-            </div>
-            <div className="cc-metric">
-              <span className="cc-metric-label">Files total</span>
-              <span className="cc-metric-value">
-                {formatCount(matterOverview.files_total)}
-              </span>
-            </div>
-          </div>
-        ) : null}
-        {!error && !matterOverview && !loading ? (
-          <div className="empty-state">
-            <p className="muted">Matter overview is not available yet.</p>
           </div>
         ) : null}
       </section>
