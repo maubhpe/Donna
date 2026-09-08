@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.orm import Session
+
 from donna_api.tools import ToolDenied, assert_tool_allowed
 
 RESTRICTED_SLUGS = frozenset({
@@ -21,6 +23,9 @@ SKILL_TO_TOOLS = {
     "bash_sandbox": ["bash", "bash_sandbox"],
 }
 
+# Cap injected firm/user skill text so Counsel context stays bounded.
+_MAX_SKILL_INJECT = 6000
+
 
 class SkillDenied(RuntimeError):
     pass
@@ -29,6 +34,15 @@ class SkillDenied(RuntimeError):
 def refuse_restricted_enable(slug: str) -> None:
     if str(slug or "") in RESTRICTED_SLUGS:
         raise SkillDenied("restricted skill cannot be enabled: %s" % slug)
+
+
+def _scope_of_skill(skill: Any) -> str:
+    raw = str(getattr(skill, "scope", "") or "").strip().lower()
+    if raw in {"system", "user", "firm"}:
+        return raw
+    if bool(getattr(skill, "builtin", False)):
+        return "system"
+    return "user"
 
 
 def assert_skill_runnable(skill: Any, actor: Any, config: dict) -> str:
@@ -46,6 +60,65 @@ def assert_skill_runnable(skill: Any, actor: Any, config: dict) -> str:
         except ToolDenied as exc:
             raise SkillDenied(str(exc)) from exc
     return slug
+
+
+def instruction_skills_for_la(db: Session, *, actor_id: str = "") -> list[Any]:
+    """Enabled firm (+ actor user) skills whose contracts inject into Legal Assistant context.
+
+    System/builtin closed tools are advertised via tool schemas / enabled_slugs — not here.
+    Disabled firm skills are omitted (fail closed for LA use).
+    """
+    from donna_api.models import Skill
+
+    rows = (
+        db.query(Skill)
+        .filter(Skill.enabled.is_(True))
+        .order_by(Skill.name.asc())
+        .all()
+    )
+    out: list[Any] = []
+    for s in rows:
+        if bool(getattr(s, "builtin", False)):
+            continue
+        scope = _scope_of_skill(s)
+        if scope == "firm":
+            out.append(s)
+        elif scope == "user":
+            owner = getattr(s, "owner_user_id", None)
+            if owner is None or (actor_id and owner == actor_id):
+                out.append(s)
+    return out
+
+
+def format_skills_for_la(skills: list[Any], *, budget: int = _MAX_SKILL_INJECT) -> str:
+    """Render enabled instruction skills for Counsel matter context."""
+    if not skills:
+        return ""
+    lines = ["Enabled skills (follow when relevant; closed-tool only — no web/HTTP/MCP):"]
+    remaining = max(200, int(budget))
+    for s in skills:
+        name = (getattr(s, "name", None) or getattr(s, "slug", "") or "skill").strip()
+        scope = _scope_of_skill(s)
+        body = (getattr(s, "body", None) or getattr(s, "description", None) or "").strip()
+        # Drop YAML front matter so the model sees instructions only.
+        if body.startswith("---"):
+            parts = body.split("---", 2)
+            if len(parts) >= 3:
+                body = parts[2].lstrip("\n")
+        body = body.strip() or "(no contract text)"
+        chunk = f"[{scope}] {name}:\n{body}"
+        if len(chunk) > remaining:
+            chunk = chunk[: max(0, remaining - 1)].rstrip() + "…"
+        lines.append(chunk)
+        remaining -= len(chunk) + 1
+        if remaining <= 0:
+            break
+    return "\n\n".join(lines)
+
+
+def skills_context_for_la(db: Session, *, actor_id: str = "") -> str:
+    """Shortcut: enabled firm/user skill contracts for a Legal Assistant run."""
+    return format_skills_for_la(instruction_skills_for_la(db, actor_id=actor_id))
 
 
 def render_skill_md(skill: Any) -> str:

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
@@ -298,25 +299,59 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
     }
   }
 
+  async function onToggleEnabled(skill: SkillRow, next: boolean) {
+    setPending(true);
+    setError("");
+    setNote("");
+    try {
+      const r = await api<{ skill: SkillRow }>(`/skills/${skill.id}/${next ? "enable" : "disable"}`, {
+        method: "POST",
+      });
+      setNote(`${next ? "Enabled" : "Disabled"} “${r.skill?.name || skill.name}” for Legal Assistant`);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "enable/disable failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
   function skillCard(skill: SkillRow, pane: "system" | "user" | "firm") {
     const open = openId === skill.id;
+    const isOn = skill.enabled !== false;
+    const showEnableSwitch = pane === "firm" || pane === "user";
     return (
       <li key={skill.id} className={`skills-card${open ? " is-open" : ""}`}>
-        <button
-          type="button"
-          className="skills-card-toggle"
-          aria-expanded={open}
-          onClick={() => setOpenId(open ? "" : skill.id)}
-        >
-          <span className="skills-card-title">{skill.name}</span>
-          {skill.enabled === false || skill.requires_egress ? (
-            <span className="skills-card-meta">
-              {[skill.enabled === false ? "disabled" : null, skill.requires_egress ? "egress" : null]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
+        <div className="skills-card-head">
+          <button
+            type="button"
+            className="skills-card-toggle"
+            aria-expanded={open}
+            onClick={() => setOpenId(open ? "" : skill.id)}
+          >
+            <span className="skills-card-title">{skill.name}</span>
+            {skill.enabled === false || skill.requires_egress ? (
+              <span className="skills-card-meta">
+                {[skill.enabled === false ? "disabled" : null, skill.requires_egress ? "egress" : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            ) : pane === "firm" ? (
+              <span className="skills-card-meta">enabled · Legal Assistant</span>
+            ) : null}
+          </button>
+          {showEnableSwitch ? (
+            <label className="skills-enable" title={isOn ? "Disable skill" : "Enable skill for Legal Assistant"}>
+              <span className="skills-enable-label">{isOn ? "On" : "Off"}</span>
+              <Switch
+                checked={isOn}
+                disabled={pending}
+                aria-label={`${isOn ? "Disable" : "Enable"} ${skill.name}`}
+                onCheckedChange={(next) => void onToggleEnabled(skill, next)}
+              />
+            </label>
           ) : null}
-        </button>
+        </div>
         {open ? (
           <div className="skills-card-body">
             <pre className="skills-contents">{instructionsOnly(skill.body || "") || "(empty)"}</pre>
@@ -551,6 +586,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
               </Button>
             </div>
           </div>
+          <Note>Enable a firm skill to make it available to Legal Assistant runs. Disabled firm skills stay in the catalog but are not offered to LA.</Note>
           {firmSkills.length === 0 ? (
             <Note>No firm skills seeded yet.</Note>
           ) : (

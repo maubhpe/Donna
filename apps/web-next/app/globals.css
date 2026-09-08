@@ -1234,9 +1234,16 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   overflow: hidden;
 }
 .skills-card.is-open { background: var(--surface); }
+.skills-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-right: 0.65rem;
+}
 .skills-card-toggle {
   appearance: none;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: left;
   border: 0;
   background: transparent;
@@ -1248,6 +1255,21 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   gap: 0.15rem;
 }
 .skills-card-toggle:hover { background: var(--elevated); }
+.skills-enable {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+}
+.skills-enable-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+  min-width: 1.5rem;
+  text-align: right;
+}
 .skills-card-title { font-weight: 600; }
 .skills-card-meta { font-size: 0.82rem; color: var(--muted); }
 .skills-card-body {
