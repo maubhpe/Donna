@@ -263,7 +263,7 @@ def test_ensure_does_not_recreate_after_delete(db: Session) -> None:
 
 
 def test_direct_library_item_crud_local(db: Session) -> None:
-    """B6 shelf write path: local text publish, no RAG, not a matter vault."""
+    """B6 shelf write path: local LibraryItem CRUD, no RAG, not a matter vault."""
     ensure_default_collections(db, "org-1")
     db.commit()
     coll = get_collection_by_key(db, "org-1", "precedents")
