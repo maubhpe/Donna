@@ -801,16 +801,69 @@ export function LegalAssistant({
     });
   }
 
-  function onPickWorkflow(id: string) {
+  async function onPickWorkflow(id: string) {
     setWorkflowId(id);
     const wf = workflows.find((w) => w.id === id);
     if (!wf) return;
-    const prompt = `Run the local workflow "${wf.name}" on this matter using only enabled closed-tool skills already available in Donna. Do not use web_search, fetch_url, HTTP, Graph, or MCP. Send starts the run; summarize each step as the run proceeds.`;
-    setDraft(prompt);
-    requestAnimationFrame(() => {
-      draftRef.current?.focus();
-      resizeDraft();
-    });
+    if (!matterId) {
+      setError("Choose a matter before running a workflow");
+      return;
+    }
+    setError("");
+    setPending(true);
+    setMessages((m) => [
+      ...m,
+      {
+        id: `local-wf-${Date.now()}`,
+        role: "user",
+        content: `Run workflow “${wf.name}” on this matter.`,
+      },
+    ]);
+    try {
+      const r = await api<{
+        run?: { id?: string; status?: string };
+        results?: Array<Record<string, unknown>>;
+      }>(`/workflows/${id}/run`, {
+        method: "POST",
+        body: JSON.stringify({ matter_id: matterId }),
+      });
+      const status = r.run?.status || "completed";
+      const runId = r.run?.id || "";
+      const results = Array.isArray(r.results) ? r.results : [];
+      const lines = results.map((step, i) => {
+        const kind = String(step.kind || "step");
+        const name = step.name ? String(step.name) : "";
+        const slug = step.slug ? String(step.slug) : "";
+        const denied = step.denied ? String(step.denied) : "";
+        const ok = step.ok === true;
+        const skipped = step.skipped === true;
+        let detail = name || slug || kind;
+        if (denied) detail += ` — denied: ${denied}`;
+        else if (skipped) detail += " — skipped";
+        else if (ok) detail += " — ok";
+        else if (step.table_id) detail += ` — table ${String(step.table_id)}`;
+        return `${i + 1}. ${detail}`;
+      });
+      const body = [
+        `Workflow **${wf.name}** ${status}${runId ? ` (\`${runId}\`)` : ""}.`,
+        "",
+        ...lines,
+      ].join("\n");
+      setMessages((m) => [
+        ...m,
+        { id: `wf-result-${Date.now()}`, role: "assistant", content: body },
+      ]);
+      if (runId) setRunId(runId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "workflow run failed";
+      setError(msg);
+      setMessages((m) => [
+        ...m,
+        { id: `wf-err-${Date.now()}`, role: "assistant", content: msg },
+      ]);
+    } finally {
+      setPending(false);
+    }
   }
 
   async function onMatterChange(nextId: string) {
@@ -1199,7 +1252,7 @@ export function LegalAssistant({
                 setWorkflowId("");
                 return;
               }
-              onPickWorkflow(value);
+              void onPickWorkflow(value);
             }}
           >
             <SelectTrigger className="donna-select-chip" aria-label="Workflow">

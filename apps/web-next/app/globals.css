@@ -780,39 +780,129 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   min-width: 0;
 }
 
-/* Workflows */
+/* Workflows — visual canvas (WF2/WF3) */
 .workflows-layout { min-height: 55vh; }
-.workflows-section-title {
-  margin: 0.35rem 0 0;
-  font-size: 0.95rem;
-  font-weight: 600;
+.wf-layout { min-height: 62vh; }
+.wf-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
-.workflow-steps {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
+.wf-view-controls {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.wf-detail { min-width: 0; }
+.wf-editor {
   display: flex;
   flex-direction: column;
+  gap: 0.55rem;
+  min-height: 0;
+  flex: 1;
+}
+.wf-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.wf-toolbar-main,
+.wf-toolbar-blocks,
+.wf-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.4rem;
 }
-.workflow-steps li {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.55rem;
-  padding: 0.55rem 0.75rem;
+.wf-name-field { flex: 1 1 12rem; min-width: 8rem; margin: 0; }
+.wf-matter-field { flex: 1 1 10rem; min-width: 8rem; margin: 0; }
+.wf-enabled {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.wf-canvas-shell {
+  height: min(58vh, 560px);
+  min-height: 280px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+.wf-layout[data-density="comfortable"] .wf-canvas-shell,
+.wf-editor[data-density="comfortable"] .wf-canvas-shell {
+  height: min(66vh, 640px);
+}
+.wf-canvas { width: 100%; height: 100%; }
+.wf-minimap {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+}
+.wf-node {
+  min-width: 7.5rem;
+  max-width: 11rem;
+  padding: 0.45rem 0.65rem;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 0.9rem;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--border) 70%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.82rem;
+  line-height: 1.25;
 }
-.workflow-step-order {
-  flex: 0 0 auto;
-  min-width: 1.4rem;
+.wf-layout[data-density="compact"] .wf-node,
+.wf-editor[data-density="compact"] .wf-node {
+  min-width: 6.4rem;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+.wf-layout[data-style="new"] .wf-node,
+.wf-editor[data-style="new"] .wf-node {
+  border-radius: 14px;
+  border-color: color-mix(in srgb, var(--accent, #6b8afd) 35%, var(--border));
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--surface) 92%, var(--accent, #6b8afd)),
+    var(--surface)
+  );
+}
+.wf-node.on {
+  outline: 2px solid color-mix(in srgb, var(--accent, #6b8afd) 70%, transparent);
+  outline-offset: 1px;
+}
+.wf-node-kind {
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
-.workflow-run { max-width: 22rem; }
-.workflow-run .field select { text-align: left; }
+.wf-node-label {
+  font-weight: 560;
+  word-break: break-word;
+}
+.wf-node[data-tile="ingest"] { --tile: #5b8def; }
+.wf-node[data-tile="research"] { --tile: #3dbb9a; }
+.wf-node[data-tile="draft"] { --tile: #c9a227; }
+.wf-node[data-tile="review"] { --tile: #d67a2e; }
+.wf-node[data-tile="produce"] { --tile: #8b7cf6; }
+.wf-node[data-tile] {
+  border-left: 3px solid var(--tile, var(--border));
+}
+.wf-handle {
+  width: 8px !important;
+  height: 8px !important;
+  background: color-mix(in srgb, var(--accent, #6b8afd) 80%, white) !important;
+  border: 1px solid var(--border) !important;
+}
 
 /* Review Tables — U4 layout: table top-right, columns collapsible */
 .review-tables-layout { min-height: 55vh; }
