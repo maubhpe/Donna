@@ -121,68 +121,161 @@ def _column_question(db: Session, col: dict[str, str]) -> str:
     return (col.get("label") or col.get("key") or "extract").strip()
 
 
+def _resolve_primary_and_correlate(
+    db: Session,
+    table: ReviewTable,
+    *,
+    primary_file_id: str | None = None,
+    correlate_file_ids: list[str] | None = None,
+    file_ids: list[str] | None = None,
+) -> tuple[File | None, list[File]]:
+    """F2: one primary file + optional correlate files (never one-row-per-file).
+
+    Legacy bridges:
+    - file_ids=[a,b,…] → primary=a, correlate=b…
+    - file_ids=None (all matter files) → first by filename is primary, rest correlate
+    - file_ids=[] → no primary
+    """
+    q = db.query(File).filter(File.matter_id == table.matter_id, File.deleted_at.is_(None))
+    primary_id = (primary_file_id or "").strip() or None
+    corr_ids = [
+        fid.strip()
+        for fid in (correlate_file_ids or [])
+        if isinstance(fid, str) and fid.strip() and fid.strip() != primary_id
+    ]
+
+    if primary_id is None:
+        if file_ids is None:
+            ordered = q.order_by(File.filename).all()
+            if not ordered:
+                return None, []
+            return ordered[0], ordered[1:]
+        wanted = [fid for fid in file_ids if isinstance(fid, str) and fid.strip()]
+        if not wanted:
+            return None, []
+        by_id = {f.id: f for f in q.filter(File.id.in_(wanted)).all()}
+        ordered = [by_id[fid] for fid in wanted if fid in by_id]
+        if not ordered:
+            return None, []
+        return ordered[0], ordered[1:]
+
+    primary = q.filter(File.id == primary_id).first()
+    if primary is None:
+        return None, []
+    if not corr_ids:
+        return primary, []
+    by_id = {f.id: f for f in q.filter(File.id.in_(corr_ids)).all()}
+    correlate = [by_id[fid] for fid in corr_ids if fid in by_id]
+    return primary, correlate
+
+
+def _extract_primary_or_correlate(
+    db: Session,
+    col: dict[str, str],
+    *,
+    primary: File,
+    primary_text: str,
+    primary_meta: tuple[str, str | None, int],
+    correlate: list[tuple[File, str, tuple[str, str | None, int]]],
+) -> tuple[dict, File, tuple[str, str | None, int], str]:
+    """Prefer a verified hit on the primary file; else enrich from correlate files."""
+    question = _column_question(db, col)
+    hit = extract_field(primary_text, question)
+    if hit.get("verified"):
+        return hit, primary, primary_meta, "primary"
+    for rec, text, meta in correlate:
+        corr_hit = extract_field(text, question)
+        if corr_hit.get("verified"):
+            return corr_hit, rec, meta, "correlate"
+    return hit, primary, primary_meta, "primary"
+
+
 def run_review_table(
     db: Session,
     table: ReviewTable,
     config: dict | None = None,
     file_ids: list[str] | None = None,
+    *,
+    primary_file_id: str | None = None,
+    correlate_file_ids: list[str] | None = None,
 ) -> list[dict]:
-    """Fill cells from that-file-only extract + verify_span. Never calls a model host.
+    """Fill cells for ONE primary file; optional correlate files enrich answers.
 
-    file_ids=None → all matter files (legacy). file_ids=[] → no rows.
-    file_ids=[...] → only those matter files (order preserved).
+    Never calls a model host. Citations stay verify_span-backed (quote file may be
+    a correlate when the primary has no verified span).
+
+    Legacy: file_ids / all-files still accepted but collapse to primary+correlate
+    (first file primary, remainder correlate) — not one grid row per file.
     """
     del config
     schema = parse_schema(table.schema_json)
-    q = db.query(File).filter(File.matter_id == table.matter_id, File.deleted_at.is_(None))
-    if file_ids is None:
-        files = q.order_by(File.filename).all()
-    else:
-        wanted = [fid for fid in file_ids if isinstance(fid, str) and fid.strip()]
-        if not wanted:
-            files = []
-        else:
-            by_id = {f.id: f for f in q.filter(File.id.in_(wanted)).all()}
-            files = [by_id[fid] for fid in wanted if fid in by_id]
+    primary, correlate_files = _resolve_primary_and_correlate(
+        db,
+        table,
+        primary_file_id=primary_file_id,
+        correlate_file_ids=correlate_file_ids,
+        file_ids=file_ids,
+    )
     db.query(ReviewRow).filter(ReviewRow.table_id == table.id).delete()
     out: list[dict] = []
-    for idx, rec in enumerate(files):
+    if primary is None:
+        return out
+
+    primary_text, primary_loc, primary_chunk, primary_ord = _file_text(db, primary.id)
+    primary_meta = (primary_loc, primary_chunk, primary_ord)
+    correlate: list[tuple[File, str, tuple[str, str | None, int]]] = []
+    for rec in correlate_files:
         text, loc, chunk_id, ordinal = _file_text(db, rec.id)
-        for col in schema:
-            question = _column_question(db, col)
-            hit = extract_field(text, question)
-            value = hit["answer"] if hit.get("verified") else NOT_FOUND
-            if "(stub)" in (value or "").lower():
-                value = NOT_FOUND
-            row = ReviewRow(
-                table_id=table.id,
-                file_id=rec.id,
-                row_index=idx,
-                field_key=col["key"],
-                field_value=value,
-                locator=rec.filename or loc,
-            )
-            db.add(row)
-            db.flush()
-            pin = pin_from_extract(
-                file_id=rec.id,
-                locator=row.locator or loc,
-                extracted=hit,
-                filename=rec.filename,
-                chunk_id=chunk_id,
-                ordinal=ordinal,
-            )
-            out.append(
-                {
-                    "id": row.id,
-                    "field_key": row.field_key,
-                    "field_value": row.field_value,
-                    "locator": row.locator,
-                    "file_id": rec.id,
-                    "row_index": idx,
-                    "pin": pin,
-                }
-            )
+        correlate.append((rec, text, (loc, chunk_id, ordinal)))
+
+    for col in schema:
+        hit, cite_rec, cite_meta, source_kind = _extract_primary_or_correlate(
+            db,
+            col,
+            primary=primary,
+            primary_text=primary_text,
+            primary_meta=primary_meta,
+            correlate=correlate,
+        )
+        value = hit["answer"] if hit.get("verified") else NOT_FOUND
+        if "(stub)" in (value or "").lower():
+            value = NOT_FOUND
+        cite_loc, cite_chunk, cite_ord = cite_meta
+        if source_kind == "correlate" and hit.get("verified"):
+            locator = f"{primary.filename or primary_loc} · via {cite_rec.filename or cite_loc}"
+        else:
+            locator = primary.filename or primary_loc
+        row = ReviewRow(
+            table_id=table.id,
+            file_id=primary.id,
+            row_index=0,
+            field_key=col["key"],
+            field_value=value,
+            locator=locator,
+        )
+        db.add(row)
+        db.flush()
+        pin = pin_from_extract(
+            file_id=cite_rec.id,
+            locator=locator,
+            extracted=hit,
+            filename=cite_rec.filename or "",
+            chunk_id=cite_chunk,
+            ordinal=cite_ord or 0,
+        )
+        out.append(
+            {
+                "id": row.id,
+                "field_key": row.field_key,
+                "field_value": row.field_value,
+                "locator": row.locator,
+                "file_id": primary.id,
+                "cite_file_id": cite_rec.id,
+                "source_kind": source_kind,
+                "row_index": 0,
+                "pin": pin,
+            }
+        )
     return out
 
 
