@@ -4,6 +4,12 @@ import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
+/** Keep in sync with apps/api/donna_api/agent_defaults.py (F5). */
+const LEGAL_ASSISTANT_INSTRUCTIONS =
+  "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. The user always talks to you.";
+const LEGAL_WORKER_INSTRUCTIONS =
+  "You are the Specialist worker. Use Tools and Skills to answer to the Chief of Staff. The Chief of Staff always talks to you.";
+
 type AgentRow = {
   id: string;
   name: string;
@@ -45,14 +51,14 @@ function emptyDraft(): Draft {
   return { name: "", providerId: "", model: "", enabled: true, instructions: "" };
 }
 
-function fromRow(row: AgentRow | null, fallbackName: string): Draft {
-  if (!row) return { ...emptyDraft(), name: fallbackName };
+function fromRow(row: AgentRow | null, fallbackName: string, fallbackInstructions = ""): Draft {
+  if (!row) return { ...emptyDraft(), name: fallbackName, instructions: fallbackInstructions };
   return {
     name: row.name || fallbackName,
     providerId: row.provider_id || "",
     model: row.model_name || "",
     enabled: row.enabled !== false,
-    instructions: row.instructions || "",
+    instructions: row.instructions || fallbackInstructions,
   };
 }
 
@@ -78,8 +84,8 @@ export function AgentsPane() {
   const [pending, setPending] = useState(false);
   const [cos, setCos] = useState<AgentRow | null>(null);
   const [worker, setWorker] = useState<AgentRow | null>(null);
-  const [cosDraft, setCosDraft] = useState<Draft>(fromRow(null, "Legal Assistant"));
-  const [workerDraft, setWorkerDraft] = useState<Draft>(fromRow(null, "Legal Worker"));
+  const [cosDraft, setCosDraft] = useState<Draft>(fromRow(null, "Legal Assistant", LEGAL_ASSISTANT_INSTRUCTIONS));
+  const [workerDraft, setWorkerDraft] = useState<Draft>(fromRow(null, "Legal Worker", LEGAL_WORKER_INSTRUCTIONS));
   const [providers, setProviders] = useState<ProviderRow[]>([]);
 
   async function reload() {
@@ -94,6 +100,7 @@ export function AgentsPane() {
           kind: "chief_of_staff",
           worker_type: "chief_of_staff",
           enabled: true,
+          instructions: LEGAL_ASSISTANT_INSTRUCTIONS,
         }),
       });
       rows = (await api<{ agents: AgentRow[] }>("/agents")).agents || [];
@@ -112,6 +119,7 @@ export function AgentsPane() {
           enabled: true,
           provider_id: chief?.provider_id || null,
           model_name: chief?.model_name || "",
+          instructions: LEGAL_WORKER_INSTRUCTIONS,
         }),
       });
       rows = (await api<{ agents: AgentRow[] }>("/agents")).agents || [];
@@ -121,8 +129,8 @@ export function AgentsPane() {
     }
     setCos(chief);
     setWorker(legal);
-    setCosDraft(fromRow(chief, "Legal Assistant"));
-    setWorkerDraft(fromRow(legal, "Legal Worker"));
+    setCosDraft(fromRow(chief, "Legal Assistant", LEGAL_ASSISTANT_INSTRUCTIONS));
+    setWorkerDraft(fromRow(legal, "Legal Worker", LEGAL_WORKER_INSTRUCTIONS));
     const prov = await api<{ providers: ProviderRow[] }>("/admin/providers").catch(() => ({ providers: [] as ProviderRow[] }));
     setProviders(prov.providers || []);
   }

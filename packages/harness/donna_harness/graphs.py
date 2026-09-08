@@ -55,6 +55,23 @@ def _compile_assistant(
 ASSISTANT_GRAPH = _compile_assistant()
 
 
+# Fallback when caller omits agent instructions (matches donna_api.agent_defaults).
+_DEFAULT_LA_INSTRUCTIONS = (
+    "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
+    "The user always talks to you."
+)
+
+_CLOSED_TOOL_POLICY = (
+    "Use only closed sandbox tools registered in this session. "
+    "Cite vault locators. Never call web_search, fetch_url, bash, graph, mcp, or http. "
+    "Skill-slug tools are available when enabled: read_matter_files (list vault files), "
+    "search_vault, cite_sources, write_deliverable (draft into the matter output folder). "
+    "Canonical names list_files, read_file, vault_search, cite, write_output also work. "
+    "When the lawyer asks for matter files, call read_matter_files or list_files. "
+    "When they ask for a memo or deliverable, call write_deliverable or write_output."
+)
+
+
 def run_assistant_graph(
     *,
     invoke_llm: Callable,
@@ -66,21 +83,15 @@ def run_assistant_graph(
     require_approve_writes: bool = True,
     approve_pending: bool = False,
     thread_id: str = "",
+    system_instructions: str = "",
 ) -> LoopState:
-    """Named graph `assistant`. Lawyer talks only to Counsel."""
+    """Named graph `assistant`. Lawyer talks only to Legal Assistant (Counsel)."""
     box = state or LoopState(thread_id=thread_id)
     if thread_id:
         box.thread_id = thread_id
     if query and not any(m.get("role") == "user" and m.get("content") == query for m in box.messages):
-        system = (
-            "You are Donna Counsel. Use only closed sandbox tools registered in this session. "
-            "Cite vault locators. Never call web_search, fetch_url, bash, graph, mcp, or http. "
-            "Skill-slug tools are available when enabled: read_matter_files (list vault files), "
-            "search_vault, cite_sources, write_deliverable (draft into the matter output folder). "
-            "Canonical names list_files, read_file, vault_search, cite, write_output also work. "
-            "When the lawyer asks for matter files, call read_matter_files or list_files. "
-            "When they ask for a memo or deliverable, call write_deliverable or write_output."
-        )
+        role = (system_instructions or "").strip() or _DEFAULT_LA_INSTRUCTIONS
+        system = f"{role}\n\n{_CLOSED_TOOL_POLICY}"
         if context:
             system += f"\n\nMatter context:\n{context[:4000]}"
         box.messages.append({"role": "system", "content": system})

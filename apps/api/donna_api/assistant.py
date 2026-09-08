@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
+from donna_api.agent_defaults import resolve_legal_assistant_instructions
 from donna_api.citations import pin_from_hit
 from donna_api.llm import complete_chat_tools, provider_pair
 from donna_api.memory_items import memory_system_suffix
@@ -237,6 +238,7 @@ def run_assistant_turn(
         enabled_slugs=slugs,
         require_approve_writes=require_approve_writes,
         thread_id=state.thread_id,
+        system_instructions=resolve_legal_assistant_instructions(agent),
     )
     _persist(run, result, extra)
     db.flush()
@@ -286,6 +288,7 @@ def resume_assistant_turn(
         require_approve_writes=False,
         approve_pending=approve_pending,
         thread_id=state.thread_id or run.id,
+        system_instructions=resolve_legal_assistant_instructions(agent),
     )
     _persist(run, result)
     db.flush()
