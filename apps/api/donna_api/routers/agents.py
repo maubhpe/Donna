@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from donna_api.agent_defaults import default_instructions_for
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, require_role
@@ -58,12 +59,15 @@ def create_agent(
 ) -> dict:
     if body.kind == "chief_of_staff" and db.query(Agent).filter(Agent.org_id == actor.org_id, Agent.kind == "chief_of_staff").first():
         raise HTTPException(status_code=409, detail="Chief of Staff already exists")
+    instructions = (body.instructions or "").strip()
+    if not instructions:
+        instructions = default_instructions_for(kind=body.kind, worker_type=body.worker_type)
     a = Agent(
         org_id=actor.org_id,
         name=body.name,
         kind=body.kind,
         worker_type=body.worker_type,
-        instructions=body.instructions,
+        instructions=instructions,
         provider_id=body.provider_id,
         model_name=body.model_name,
         fallback_provider_id=body.fallback_provider_id,

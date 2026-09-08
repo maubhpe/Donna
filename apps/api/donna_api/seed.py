@@ -18,6 +18,12 @@ from donna_api.models import (
     VectorStoreConfig,
     Workflow,
 )
+from donna_api.agent_defaults import (
+    LEGAL_ASSISTANT_INSTRUCTIONS,
+    LEGAL_WORKER_INSTRUCTIONS,
+    should_replace_assistant_instructions,
+    should_replace_worker_instructions,
+)
 from donna_api.runtime import s3_endpoint, vector_url
 from donna_api.security import ROLES, encrypt_secret, hash_password
 
@@ -119,18 +125,52 @@ def seed_all(db: Session, config: dict) -> None:
                 api_key_enc=encrypt_secret(str(vec.get("api_key") or ""), config),
             )
         )
-    if db.query(Agent).filter(Agent.kind == "chief_of_staff").first() is None:
+    cos = db.query(Agent).filter(Agent.kind == "chief_of_staff").first()
+    if cos is None:
         db.add(
             Agent(
                 org_id=org.id,
                 name="Chief of Staff",
                 kind="chief_of_staff",
-                instructions="You are the Chief of Staff. Plan, coordinate specialist workers, and answer with citations when the vault is used. The user always talks to you.",
+                instructions=LEGAL_ASSISTANT_INSTRUCTIONS,
                 model_name=str(inference.get("chat_model") or ""),
                 enabled=True,
                 idle=False,
             )
         )
+    elif should_replace_assistant_instructions(cos.instructions or ""):
+        cos.instructions = LEGAL_ASSISTANT_INSTRUCTIONS
+    legal = (
+        db.query(Agent)
+        .filter(Agent.kind == "worker", Agent.worker_type == "legal_worker")
+        .first()
+    )
+    if legal is None:
+        # Prefer name match from Admin Agents UI auto-create.
+        legal = (
+            db.query(Agent)
+            .filter(Agent.kind == "worker", Agent.name == "Legal Worker")
+            .first()
+        )
+        if legal is not None and not (legal.worker_type or "").strip():
+            legal.worker_type = "legal_worker"
+    if legal is None:
+        db.add(
+            Agent(
+                org_id=org.id,
+                name="Legal Worker",
+                kind="worker",
+                worker_type="legal_worker",
+                instructions=LEGAL_WORKER_INSTRUCTIONS,
+                model_name=str(inference.get("chat_model") or ""),
+                enabled=True,
+                idle=False,
+            )
+        )
+    elif should_replace_worker_instructions(legal.instructions or ""):
+        legal.instructions = LEGAL_WORKER_INSTRUCTIONS
+        if not (legal.worker_type or "").strip():
+            legal.worker_type = "legal_worker"
     have_w = {a.worker_type for a in db.query(Agent).filter(Agent.kind == "worker")}
     for name, wtype, instr in WORKERS:
         if wtype not in have_w:

@@ -7,6 +7,10 @@ import json
 
 from sqlalchemy.orm import Session
 
+from donna_api.agent_defaults import (
+    LEGAL_WORKER_INSTRUCTIONS,
+    resolve_legal_assistant_instructions,
+)
 from donna_api.llm import complete_chat, provider_pair, stream_chat
 from donna_api.usage import estimate_tokens, record_usage, resolve_group_id
 from donna_api.models import Agent, AgentRun, AgentTask, Output, Provider
@@ -28,6 +32,7 @@ SPECIALIST_INSTRUCTIONS = {
     "reviewer": "Review documents against the request. Use only closed read/search tools.",
     "drafter": "Draft a deliverable from retrieved context. Write outputs only, never original files.",
     "researcher": "Additional matter research. Web search stays off. Vault only.",
+    "legal_worker": LEGAL_WORKER_INSTRUCTIONS,
 }
 
 STATUS_AWAITING = "awaiting_approval"
@@ -502,7 +507,7 @@ def run_specialist(
                     "role": "system",
                     "content": (
                         f"You are Donna's {agent.name} ({worker_type}). "
-                        f"{agent.instructions or SPECIALIST_INSTRUCTIONS.get(worker_type, '')} "
+                        f"{agent.instructions or SPECIALIST_INSTRUCTIONS.get(worker_type, LEGAL_WORKER_INSTRUCTIONS)} "
                         "Sandbox is network-off. Closed tools only. Cite vault locators as [n]. "
                         "Web search, Graph, MCP, and generic HTTP are off."
                     ),
@@ -606,10 +611,9 @@ def synthesize(
     vault_block = ""
     if cites:
         vault_block = "Vault passages:\n" + _format_hits(cites)
-    system = (
-        "You are Donna's Chief of Staff for a legal matter. "
-        "The user always talks to you. You plan and coordinate specialists; the user does not chat them directly. "
-        "When vault passages are provided, ground the answer and cite them as [n]. "
+    system = resolve_legal_assistant_instructions(cos)
+    system += (
+        " When vault passages are provided, ground the answer and cite them as [n]. "
         "Do not invent locators. Web search, Graph, MCP, and generic HTTP are off."
     )
     messages = [{"role": "system", "content": system}]
