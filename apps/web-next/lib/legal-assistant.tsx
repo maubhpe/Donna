@@ -197,6 +197,8 @@ export function LegalAssistant({
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
   const [workforceMode, setWorkforceMode] = useState(false);
   const [libraryOn, setLibraryOn] = useState(false);
+  /** F3/F4: selected Library collection key; empty = all shelf when On (until F4 dropdown). */
+  const [libraryKey] = useState("");
   const [debugOn, setDebugOn] = useState(false);
   const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
@@ -454,8 +456,9 @@ export function LegalAssistant({
           run: true,
           // Single (default) → Counsel tool loop with skill-slug tools; Team → specialist plan.
           workforce: workforceMode === true,
-          // L4: Library On/Off chip → backend retrieve gate (Library + Matter + chat when on).
+          // F3/L4: Library On/Off (+ optional library_key for selected Library).
           library_retrieval: libraryOn === true,
+          ...(libraryOn && libraryKey ? { library_key: libraryKey } : {}),
           ...extra,
         },
         (ev: ChatEvent) => {
@@ -903,10 +906,16 @@ export function LegalAssistant({
           size="sm"
           type="button"
           aria-pressed={libraryOn}
-          title={libraryOn ? "Library on" : "Library off"}
+          title={
+            libraryOn
+              ? libraryKey
+                ? `Library on — ${libraryKey} files enrich agent with matter files`
+                : "Library on — firm Library files enrich agent with matter files"
+              : "Library off — agent uses matter files only (always available)"
+          }
           onClick={toggleLibrary}
         >
-          Library: {libraryOn ? "On" : "Off"}
+          Library: {libraryOn ? (libraryKey ? libraryKey : "On") : "Off"}
         </Button>
         <Button
           variant={workforceMode ? "default" : "secondary"}
@@ -932,6 +941,16 @@ export function LegalAssistant({
           New chat
         </Button>
       </div>
+      <p className="muted la-agent-context" role="status">
+        Agent context:{" "}
+        {matterId
+          ? libraryOn
+            ? libraryKey
+              ? `Matter files + Library ${libraryKey}`
+              : "Matter files + Library"
+            : "Matter files"
+          : "Choose a matter — matter files are always available once open"}
+      </p>
 
       <div className="chat-thread" ref={threadRef}>
         {empty ? (

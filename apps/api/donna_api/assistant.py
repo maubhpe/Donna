@@ -37,7 +37,11 @@ def matter_context_pack(
     actor_id: str = "",
     org_id: str = "",
     library_retrieval: bool = False,
+    library_key: str = "",
+    library_id: str = "",
 ) -> str:
+    from donna_api.library_context import format_library_context_lines, library_opt_in
+
     files = (
         db.query(File)
         .filter(File.matter_id == matter.id, File.deleted_at.is_(None))
@@ -54,18 +58,22 @@ def matter_context_pack(
         lines.append(f"Client: {client}")
     if jurisdiction:
         lines.append(f"Jurisdiction: {jurisdiction}")
-    lines.append(f"Files: {names}")
-    # L4: surface Library opt-in so Counsel knows whether vault_search may include firm Library.
-    if library_retrieval:
-        lines.append(
-            "Library retrieval: on — search_vault/vault_search may include approved firm Library "
-            "shelf text plus Matter files. Chat history is already in the thread."
+    # F3: Matter files are ALWAYS available to the agent on this matter.
+    lines.append(f"Matter files (always available): {names}")
+    use_library = library_opt_in(
+        library_retrieval=library_retrieval,
+        library_key=library_key,
+        library_id=library_id,
+    )
+    lines.extend(
+        format_library_context_lines(
+            db,
+            org_id or getattr(matter, "org_id", "") or "",
+            library_on=use_library,
+            library_key=library_key,
+            library_id=library_id,
         )
-    else:
-        lines.append(
-            "Library retrieval: off — search_vault/vault_search uses Matter files only "
-            "(no firm Library). Chat history is already in the thread."
-        )
+    )
     suffix = memory_system_suffix(
         db,
         org_id=org_id or getattr(matter, "org_id", "") or "",
@@ -184,12 +192,21 @@ def run_assistant_turn(
     require_approve_writes: bool = False,
     run: AgentRun | None = None,
     library_retrieval: bool = False,
+    library_key: str = "",
+    library_id: str = "",
 ) -> dict:
     """Matter-scoped Counsel ReAct turn. Production planner. Send runs."""
+    from donna_api.library_context import library_opt_in, normalize_library_key
+
     agent = _counsel_agent(db, org_id)
     if agent_id is None and agent is not None:
         agent_id = agent.id
-    use_library = bool(library_retrieval)
+    lib_key, lib_id = normalize_library_key(library_key, library_id)
+    use_library = library_opt_in(
+        library_retrieval=library_retrieval,
+        library_key=lib_key,
+        library_id=lib_id,
+    )
     box = Sandbox(
         db,
         config,
@@ -197,6 +214,8 @@ def run_assistant_turn(
         actor_id,
         org_id=org_id,
         library_retrieval=use_library,
+        library_key=lib_key,
+        library_id=lib_id,
     )
     slugs = enabled_slugs(db)
     state = LoopState()
@@ -205,6 +224,8 @@ def run_assistant_turn(
         "org_id": org_id,
         "actor_id": actor_id,
         "library_retrieval": use_library,
+        "library_key": lib_key,
+        "library_id": lib_id,
     }
     if run is None:
         run = AgentRun(
@@ -233,6 +254,8 @@ def run_assistant_turn(
             actor_id=actor_id,
             org_id=org_id,
             library_retrieval=use_library,
+            library_key=lib_key,
+            library_id=lib_id,
         ),
         state=state,
         enabled_slugs=slugs,
@@ -263,7 +286,17 @@ def resume_assistant_turn(
         raise ValueError("matter not found")
     org_id = str(payload.get("org_id") or getattr(matter, "org_id", "") or "")
     agent = _counsel_agent(db, org_id) if org_id else None
-    use_library = bool(payload.get("library_retrieval"))
+    from donna_api.library_context import library_opt_in, normalize_library_key
+
+    lib_key, lib_id = normalize_library_key(
+        str(payload.get("library_key") or ""),
+        str(payload.get("library_id") or ""),
+    )
+    use_library = library_opt_in(
+        library_retrieval=bool(payload.get("library_retrieval")),
+        library_key=lib_key,
+        library_id=lib_id,
+    )
     box = Sandbox(
         db,
         config,
@@ -271,6 +304,8 @@ def resume_assistant_turn(
         actor_id or str(payload.get("actor_id") or ""),
         org_id=org_id,
         library_retrieval=use_library,
+        library_key=lib_key,
+        library_id=lib_id,
     )
     result = run_assistant_graph(
         invoke_llm=_invoke_llm_factory(db, config, agent),
@@ -282,6 +317,8 @@ def resume_assistant_turn(
             actor_id=actor_id or str(payload.get("actor_id") or ""),
             org_id=org_id,
             library_retrieval=use_library,
+            library_key=lib_key,
+            library_id=lib_id,
         ),
         state=state,
         enabled_slugs=enabled_slugs(db),
