@@ -687,6 +687,52 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .libraries-pane { max-width: 42rem; }
 .libraries-subtitle { margin: 0; max-width: 36rem; }
 .libraries-pane .empty-state { gap: 0.75rem; }
+.libraries-files-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 0;
+}
+.libraries-files-section .workflows-section-title { margin: 0; }
+.libraries-file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: min(60vh, 36rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.libraries-upload { gap: 0.65rem; }
+.libraries-upload-actions { gap: 0.55rem; }
+.libraries-pending-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 10rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--elevated);
+  font-size: 0.88rem;
+}
+.libraries-pending-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+.libraries-pending-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .file-card { gap: 0.35rem; }
 .file-card:hover { background: var(--elevated); border-color: var(--muted); }
 .file-actions { gap: 0.5rem; margin-top: 0.35rem; }

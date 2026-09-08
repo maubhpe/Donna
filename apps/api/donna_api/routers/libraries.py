@@ -264,6 +264,10 @@ def create_item(
 
     L1: item body bytes are written to the Library object store (s3.library_*),
     never into the Matter vault prefix/paths.
+
+    Compat-only: Libraries UI no longer exposes text publish (files-only upload).
+    Prefer POST /libraries/collections/{key}/files. Keep this path for existing
+    clients/tests until a later removal.
     """
     _require_lawyer(actor)
     coll = _get_org_collection(db, actor, key)
