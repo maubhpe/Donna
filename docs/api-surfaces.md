@@ -45,7 +45,7 @@ Human install and product overview live in the root [README](../README.md). This
 - List: `GET /v1/matters/{id}/review-tables`
 - Detail: `GET /v1/review-tables/{id}`
 - Create: `POST /v1/matters/{id}/review-tables` (default Extract/Risk schema)
-- Run: `POST /v1/review-tables/{id}/run` (local stub)
+- Run: `POST /v1/review-tables/{id}/run` — `{ primary_file_id, correlate_file_ids?, correlate_mode?: correlate|intersect }` (local extract; one primary row)
 - Export: `GET /v1/review-tables/{id}/export`
 - Existing `/v1` only; no extraction rewrite in REFOCUS copy cuts.
 

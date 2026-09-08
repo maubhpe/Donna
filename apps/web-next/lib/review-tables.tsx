@@ -60,7 +60,56 @@ type SkillRow = {
   name: string;
   description?: string;
   enabled?: boolean;
+  closed?: boolean;
+  builtin?: boolean;
+  kind?: "system" | "user" | "firm" | string;
+  scope?: "system" | "user" | "firm" | string;
 };
+
+type ActionOption = {
+  id: string;
+  label: string;
+  group: "tool" | "skill";
+};
+
+/** Restricted / egress tools never appear in Review column actions. */
+const RESTRICTED_ACTION_SLUGS = new Set([
+  "web_search",
+  "fetch_url",
+  "bash_sandbox",
+  "http",
+  "http_fetch",
+  "generic_http",
+  "graph",
+  "mcp",
+]);
+
+function isSystemToolSkill(s: SkillRow): boolean {
+  return Boolean(s.builtin) || s.kind === "system" || s.scope === "system";
+}
+
+/** Enabled closed tools + enabled firm/user skills (same sources as F1 / System Tools). */
+function buildActionOptions(skills: SkillRow[]): ActionOption[] {
+  const enabled = skills.filter(
+    (s) => s.enabled === true && !RESTRICTED_ACTION_SLUGS.has((s.slug || "").trim()),
+  );
+  const tools = enabled
+    .filter((s) => isSystemToolSkill(s))
+    .map((s) => ({
+      id: s.id,
+      label: s.name || s.slug,
+      group: "tool" as const,
+    }));
+  const instruction = enabled
+    .filter((s) => !isSystemToolSkill(s))
+    .map((s) => ({
+      id: s.id,
+      label: s.name || s.slug,
+      group: "skill" as const,
+    }));
+  const byLabel = (a: ActionOption, b: ActionOption) => a.label.localeCompare(b.label);
+  return [...tools.sort(byLabel), ...instruction.sort(byLabel)];
+}
 
 const DEFAULT_REVIEW_COLUMNS: ReviewColumn[] = [
   {
@@ -191,8 +240,9 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState("");
 
-  const [allFiles, setAllFiles] = useState(true);
-  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
+  const [primaryFileId, setPrimaryFileId] = useState("");
+  const [correlateFileIds, setCorrelateFileIds] = useState<string[]>([]);
+  const [correlateMode, setCorrelateMode] = useState<"correlate" | "intersect">("correlate");
 
   const [editCols, setEditCols] = useState<ReviewColumn[]>([]);
   const [colsDirty, setColsDirty] = useState(false);
@@ -208,8 +258,23 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const skillsQuery = useQuery({
     queryKey: queryKeys.skills.all,
     queryFn: async () => {
-      const r = await api<{ skills: SkillRow[] }>("/skills");
-      return r.skills || [];
+      const r = await api<{
+        skills?: SkillRow[];
+        system_skills?: SkillRow[];
+        firm_skills?: SkillRow[];
+        user_skills?: SkillRow[];
+      }>("/skills");
+      const merged = [
+        ...(r.skills || []),
+        ...(r.system_skills || []),
+        ...(r.firm_skills || []),
+        ...(r.user_skills || []),
+      ];
+      const byId = new Map<string, SkillRow>();
+      for (const s of merged) {
+        if (s?.id) byId.set(s.id, s);
+      }
+      return Array.from(byId.values());
     },
   });
   const skills = skillsQuery.data || [];
@@ -248,14 +313,20 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
 
   useEffect(() => {
     if (!matterId) {
-      setSelectedFileIds([]);
-      setAllFiles(true);
+      setPrimaryFileId("");
+      setCorrelateFileIds([]);
       return;
     }
     if (!filesQuery.data) return;
-    setAllFiles(true);
-    setSelectedFileIds(filesQuery.data.map((f) => f.id));
+    const ids = filesQuery.data.map((f) => f.id);
+    setPrimaryFileId((prev) => (prev && ids.includes(prev) ? prev : ids[0] || ""));
+    setCorrelateFileIds((prev) => prev.filter((id) => ids.includes(id)));
   }, [matterId, filesQuery.data]);
+
+  useEffect(() => {
+    if (!primaryFileId) return;
+    setCorrelateFileIds((prev) => prev.filter((id) => id !== primaryFileId));
+  }, [primaryFileId]);
 
   const detailQuery = useQuery({
     queryKey: queryKeys.reviewTables.detail(selected),
@@ -311,9 +382,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
 
   const cols = editCols.length ? editCols : tableColumns(detail);
   const gridRows = pivotReviewRows(detail?.rows, tableColumns(detail));
-  const enabledSkills = useMemo(
-    () => skills.filter((s) => s.enabled !== false),
-    [skills],
+  const actionOptions = useMemo(() => buildActionOptions(skills), [skills]);
+  const toolOptions = useMemo(
+    () => actionOptions.filter((o) => o.group === "tool"),
+    [actionOptions],
+  );
+  const skillOptions = useMemo(
+    () => actionOptions.filter((o) => o.group === "skill"),
+    [actionOptions],
   );
 
   function setColAt(index: number, patch: Partial<ReviewColumn>) {
@@ -340,14 +416,9 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     setColsNote("");
   }
 
-  function toggleAllFiles(checked: boolean) {
-    setAllFiles(checked);
-    if (checked) setSelectedFileIds(matterFiles.map((f) => f.id));
-  }
-
-  function toggleFile(fileId: string, checked: boolean) {
-    setAllFiles(false);
-    setSelectedFileIds((prev) => {
+  function toggleCorrelate(fileId: string, checked: boolean) {
+    if (fileId === primaryFileId) return;
+    setCorrelateFileIds((prev) => {
       if (checked) return prev.includes(fileId) ? prev : [...prev, fileId];
       return prev.filter((id) => id !== fileId);
     });
@@ -428,26 +499,28 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       setRunError("Save column changes before running");
       return;
     }
-    const ids = allFiles ? matterFiles.map((f) => f.id) : selectedFileIds;
-    if (!allFiles && ids.length === 0) {
-      setRunError("Select at least one file, or choose All Files");
+    if (!primaryFileId) {
+      setRunError("Choose a primary file to analyse");
       return;
     }
     setRunPending(true);
     setRunError("");
     setRunNote("");
     try {
-      const body = allFiles
-        ? { all_files: true }
-        : { file_ids: ids, all_files: false };
+      const body = {
+        primary_file_id: primaryFileId,
+        correlate_file_ids: correlateFileIds.filter((id) => id !== primaryFileId),
+        correlate_mode: correlateMode,
+      };
       const r = await api<{ rows?: unknown[]; mode?: string }>(`/review-tables/${selected}/run`, {
         method: "POST",
         body: JSON.stringify(body),
       });
       const n = Array.isArray(r.rows) ? r.rows.length : 0;
-      const fileCount = allFiles ? matterFiles.length : ids.length;
+      const corr = body.correlate_file_ids.length;
+      const modeLabel = correlateMode === "intersect" ? "intersect" : "correlate";
       setRunNote(
-        `Review finished · ${fileCount} file${fileCount === 1 ? "" : "s"} · ${n} cell${
+        `Review finished · primary file · ${corr} ${modeLabel} file${corr === 1 ? "" : "s"} · ${n} cell${
           n === 1 ? "" : "s"
         } (local extract; citations beat vibe)`,
       );
@@ -586,8 +659,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             </button>
             <p className="matter-card-title">New review table</p>
             <p className="muted">
-              Starts with columns for key facts and risks so you can compare documents side by side.
-              You can edit columns and pick files after create.
+              Starts with columns for key facts and risks. After create, pick a primary file,
+              optional correlate files, and tools or skills per column.
             </p>
             <label className="field">
               Name
@@ -606,7 +679,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
           </form>
         ) : !selected ? (
           <p className="muted">
-            Select a review to pick files, edit columns, and run — or create a new one.
+            Select a review to set the primary file, correlate files, edit columns, and run — or
+            create a new one.
           </p>
         ) : detailLoading ? (
           <p className="muted">Loading detail…</p>
@@ -640,7 +714,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   </Button>
                   <Button
                     type="button"
-                    disabled={runPending}
+                    disabled={runPending || !primaryFileId || matterFiles.length === 0}
                     onClick={() => void onRun()}
                   >
                     {runPending ? "Running…" : "Run review"}
@@ -656,8 +730,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   <div className="empty-state">
                     <p className="empty-title">No rows yet</p>
                     <p className="muted">
-                      Pick files, save columns, then Run review. Extraction is local and citation-backed —
-                      not a free-form vibe answer. You can still export the empty table.
+                      Choose a primary file, optionally add correlate files, save columns, then Run
+                      review. Extraction is local and citation-backed — not a free-form vibe answer.
                     </p>
                   </div>
                 ) : (
@@ -695,43 +769,87 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
             {filesLoading ? (
               <p className="muted">Loading files…</p>
             ) : matterFiles.length === 0 ? (
-              <p className="muted">No files in this matter yet. Upload documents in the matter vault first.</p>
+              <div className="empty-state">
+                <p className="empty-title">No matter files yet</p>
+                <p className="muted">
+                  Upload documents in the matter vault, then pick a primary file here to run the review.
+                </p>
+              </div>
             ) : (
               <div className="stack review-file-picker">
-                <label className="row review-check">
-                  <input
-                    type="checkbox"
-                    checked={allFiles}
-                    onChange={(e) => toggleAllFiles(e.target.checked)}
-                    aria-label="All Files"
-                  />
-                  <span>
-                    <strong>All Files</strong>
-                    <span className="matter-card-meta">
-                      {" "}
-                      · {matterFiles.length} document{matterFiles.length === 1 ? "" : "s"}
-                    </span>
-                  </span>
+                <label className="field">
+                  Primary file
+                  <Select
+                    value={primaryFileId || undefined}
+                    onValueChange={(value) => setPrimaryFileId(value)}
+                  >
+                    <SelectTrigger aria-label="Primary file for review">
+                      <SelectValue placeholder="Choose the file to analyse" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {matterFiles.map((f) => (
+                        <SelectItem key={f.id} value={f.id}>
+                          {f.filename}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </label>
-                <ul className="plain-list review-file-list">
-                  {matterFiles.map((f) => {
-                    const checked = allFiles || selectedFileIds.includes(f.id);
-                    return (
-                      <li key={f.id}>
-                        <label className="row review-check">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={allFiles}
-                            onChange={(e) => toggleFile(f.id, e.target.checked)}
-                            aria-label={f.filename}
-                          />
-                          <span>{f.filename}</span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <p className="muted review-file-hint">
+                  Columns run against this file. Optional files enrich answers (correlate) or
+                  require overlap (intersect) — they do not add extra grid rows.
+                </p>
+                <label className="field">
+                  Extra-file mode
+                  <Select
+                    value={correlateMode}
+                    onValueChange={(value) =>
+                      setCorrelateMode(value === "intersect" ? "intersect" : "correlate")
+                    }
+                  >
+                    <SelectTrigger aria-label="Correlate or intersect mode">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="correlate">
+                        Correlate — enrich when primary is silent
+                      </SelectItem>
+                      <SelectItem value="intersect">
+                        Intersect — require answer in primary and an extra file
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
+                <div className="stack review-correlate-block">
+                  <p className="review-correlate-label">
+                    {correlateMode === "intersect" ? "Intersect files" : "Correlate files"}{" "}
+                    <span className="matter-card-meta">(optional)</span>
+                  </p>
+                  {matterFiles.filter((f) => f.id !== primaryFileId).length === 0 ? (
+                    <p className="muted">No other files in this matter to correlate yet.</p>
+                  ) : (
+                    <ul className="plain-list review-file-list">
+                      {matterFiles
+                        .filter((f) => f.id !== primaryFileId)
+                        .map((f) => {
+                          const checked = correlateFileIds.includes(f.id);
+                          return (
+                            <li key={f.id}>
+                              <label className="row review-check">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => toggleCorrelate(f.id, e.target.checked)}
+                                  aria-label={`Correlate ${f.filename}`}
+                                />
+                                <span>{f.filename}</span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  )}
+                </div>
               </div>
             )}
 
@@ -784,26 +902,36 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                               value={col.prompt || ""}
                               onChange={(e) => setColAt(index, { prompt: e.target.value })}
                               rows={2}
-                              placeholder="What should local extract answer for each file?"
+                              placeholder="What should local extract answer for the primary file?"
                               aria-label={`Column ${index + 1} instruction`}
                             />
                           </label>
                           <label className="field">
-                            Skill (optional)
+                            Tool / skill
                             <Select
                               value={col.skill_id ? col.skill_id : "__none__"}
                               onValueChange={(value) =>
                                 setColAt(index, { skill_id: value === "__none__" ? "" : value })
                               }
                             >
-                              <SelectTrigger aria-label={`Column ${index + 1} skill`}>
+                              <SelectTrigger aria-label={`Column ${index + 1} tool or skill`}>
                                 <SelectValue placeholder="None — ad-hoc only" />
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="__none__">None — ad-hoc only</SelectItem>
-                                {enabledSkills.map((s) => (
-                                  <SelectItem key={s.id} value={s.id}>
-                                    {s.name || s.slug}
+                                {toolOptions.length === 0 && skillOptions.length === 0 ? (
+                                  <SelectItem value="__empty__" disabled>
+                                    No enabled tools or skills
+                                  </SelectItem>
+                                ) : null}
+                                {toolOptions.map((opt) => (
+                                  <SelectItem key={opt.id} value={opt.id}>
+                                    Tool · {opt.label}
+                                  </SelectItem>
+                                ))}
+                                {skillOptions.map((opt) => (
+                                  <SelectItem key={opt.id} value={opt.id}>
+                                    Skill · {opt.label}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -818,7 +946,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                       Add column
                     </Button>
                     <Button
-                                            type="button"
+                      type="button"
                       disabled={colsPending || !colsDirty}
                       onClick={() => void onSaveColumns()}
                     >

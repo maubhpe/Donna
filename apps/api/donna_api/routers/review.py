@@ -37,8 +37,16 @@ class ReviewPatch(BaseModel):
 
 
 class RunIn(BaseModel):
-    """file_ids omitted/null = all matter files; explicit list = those files only."""
+    """F2: primary_file_id (+ optional correlate) is the preferred run shape.
 
+    correlate_mode: correlate (enrich from extra files) | intersect (require overlap).
+    Legacy: all_files / file_ids still accepted and collapse to primary=first,
+    correlate=rest (one analysis row — not one row per file).
+    """
+
+    primary_file_id: str | None = None
+    correlate_file_ids: list[str] = Field(default_factory=list)
+    correlate_mode: str = "correlate"
     file_ids: list[str] | None = None
     all_files: bool = False
 
@@ -126,20 +134,52 @@ def run_table(
     if not actor.has("reviewer"):
         raise HTTPException(status_code=403, detail="reviewers and above can run tables")
     payload = body or RunIn()
+    primary = (payload.primary_file_id or "").strip() or None
+    correlate = [
+        fid.strip()
+        for fid in (payload.correlate_file_ids or [])
+        if isinstance(fid, str) and fid.strip()
+    ]
     file_ids: list[str] | None
-    if payload.all_files or payload.file_ids is None:
+    if primary:
+        file_ids = None
+    elif payload.all_files or payload.file_ids is None:
+        # Legacy all-files → runner picks first as primary + rest as correlate.
         file_ids = None
     else:
         file_ids = list(payload.file_ids)
         if not file_ids:
-            raise HTTPException(status_code=400, detail="select at least one file or All Files")
+            raise HTTPException(
+                status_code=400,
+                detail="select a primary file (or at least one file)",
+            )
+    mode = (payload.correlate_mode or "correlate").strip().lower()
+    if mode not in {"correlate", "intersect"}:
+        mode = "correlate"
     try:
-        rows = run_review_table(db, t, config=config, file_ids=file_ids)
+        rows = run_review_table(
+            db,
+            t,
+            config=config,
+            file_ids=file_ids,
+            primary_file_id=primary,
+            correlate_file_ids=correlate if primary else None,
+            correlate_mode=mode,
+        )
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if primary and not rows:
+        raise HTTPException(status_code=400, detail="primary file not found in this matter")
     audit(db, actor.id, actor.org_id, "review.run", "review_table", t.id)
     db.commit()
-    return {"table": table_out(t), "rows": rows, "mode": "extract"}
+    return {
+        "table": table_out(t),
+        "rows": rows,
+        "mode": "extract",
+        "primary_file_id": primary or (rows[0].get("file_id") if rows else None),
+        "correlate_file_ids": correlate if primary else [],
+        "correlate_mode": mode,
+    }
 
 
 @router.get("/review-tables/{table_id}/export")
