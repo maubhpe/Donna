@@ -67,13 +67,29 @@ class ChatIn(BaseModel):
     steps: list[PlanStepIn] = []
     # cw-6 / B5: Team = specialist plan path; Single (default) = Counsel tool loop
     workforce: bool = False
-    # L4: Library shelf opt-in for this run (Legal Assistant Library On/Off chip).
+    # L4/F3: Library shelf opt-in for this run (Legal Assistant Library chip / selection).
     # Prefer library_retrieval; use_libraries is an accepted alias.
+    # library_key / library_id select a specific Library collection (F3; F4 dropdown sends these).
     library_retrieval: bool = False
     use_libraries: bool = False
+    library_key: str = ""
+    library_id: str = ""
 
     def wants_library(self) -> bool:
-        return bool(self.library_retrieval or self.use_libraries)
+        from donna_api.library_context import library_opt_in
+
+        return library_opt_in(
+            library_retrieval=self.library_retrieval,
+            use_libraries=self.use_libraries,
+            library_key=self.library_key,
+            library_id=self.library_id,
+        )
+
+    def selected_library_key(self) -> str:
+        return (self.library_key or "").strip()
+
+    def selected_library_id(self) -> str:
+        return (self.library_id or "").strip()
 
 
 class PlanIn(BaseModel):
@@ -98,9 +114,18 @@ class RetrieveIn(BaseModel):
     k: int = 8
     library_retrieval: bool = False
     use_libraries: bool = False
+    library_key: str = ""
+    library_id: str = ""
 
     def wants_library(self) -> bool:
-        return bool(self.library_retrieval or self.use_libraries)
+        from donna_api.library_context import library_opt_in
+
+        return library_opt_in(
+            library_retrieval=self.library_retrieval,
+            use_libraries=self.use_libraries,
+            library_key=self.library_key,
+            library_id=self.library_id,
+        )
 
 
 class ToolIn(BaseModel):
@@ -120,9 +145,18 @@ class ToolIn(BaseModel):
     end: int | None = None
     library_retrieval: bool = False
     use_libraries: bool = False
+    library_key: str = ""
+    library_id: str = ""
 
     def wants_library(self) -> bool:
-        return bool(self.library_retrieval or self.use_libraries)
+        from donna_api.library_context import library_opt_in
+
+        return library_opt_in(
+            library_retrieval=self.library_retrieval,
+            use_libraries=self.use_libraries,
+            library_key=self.library_key,
+            library_id=self.library_id,
+        )
 
 
 def _inf(config: dict) -> dict:
@@ -248,6 +282,8 @@ def invoke_closed_tool(
             8,
             org_id=actor.org_id,
             library_retrieval=body.wants_library(),
+            library_key=getattr(body, "library_key", "") or "",
+            library_id=getattr(body, "library_id", "") or "",
         )
         mode = "fts"
         if hits:
@@ -265,8 +301,26 @@ def invoke_closed_tool(
             "library_retrieval": body.wants_library(),
         }
     if name == "list_files":
+        from donna_api.library_context import library_file_rows
+
         files = db.query(File).filter(File.matter_id == matter.id, File.deleted_at.is_(None)).all()
-        return {"tool": name, "files": [{"id": f.id, "filename": f.filename} for f in files]}
+        rows = [{"id": f.id, "filename": f.filename, "source": "matter"} for f in files]
+        if body.wants_library():
+            rows.extend(
+                library_file_rows(
+                    db,
+                    actor.org_id,
+                    library_on=True,
+                    library_key=getattr(body, "library_key", "") or "",
+                    library_id=getattr(body, "library_id", "") or "",
+                )
+            )
+        return {
+            "tool": name,
+            "files": rows,
+            "library_retrieval": body.wants_library(),
+            "library_key": getattr(body, "library_key", "") or "",
+        }
     if name == "read_file":
         if not body.file_id:
             raise HTTPException(status_code=400, detail="file_id required")
@@ -338,6 +392,8 @@ def retrieve(
         body.k,
         org_id=actor.org_id,
         library_retrieval=body.wants_library(),
+        library_key=getattr(body, "library_key", "") or "",
+        library_id=getattr(body, "library_id", "") or "",
     )
     mode = "fts"
     if any(h.get("source") == "hybrid" for h in hits):
@@ -673,6 +729,8 @@ def chat_stream(
                 conversation_id=convo.id,
                 require_approve_writes=False,
                 library_retrieval=body.wants_library(),
+                library_key=body.selected_library_key(),
+                library_id=body.selected_library_id(),
             )
         except (InferenceNotConfigured, EgressDenied) as exc:
             counsel_view = {
@@ -773,6 +831,8 @@ def chat_stream(
             6,
             org_id=actor.org_id,
             library_retrieval=body.wants_library(),
+            library_key=body.selected_library_key(),
+            library_id=body.selected_library_id(),
         )
     prior = (
         db.query(Message)

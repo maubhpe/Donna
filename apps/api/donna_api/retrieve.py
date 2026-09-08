@@ -9,10 +9,11 @@ inference.base_url, or empty embed_model skips vector and returns FTS-only
 results. Donna does not call a public embed API, does not invent a Qdrant host,
 and does not use pgvector.
 
-L4: optional Library shelf retrieval is gated by library_retrieval / library_on.
+L4/F3: optional Library shelf retrieval is gated by library_retrieval / library_on.
 When off, only matter vault hits are returned. When on, approved org Library
-items (title/summary/body_text) are merged with matter hits. Chat history is
-supplied by the chat/tool loop separately — not by this module.
+items (title/summary/body_text) are merged with matter hits. An optional
+library_key / library_id filters to that selected Library only (F3). Chat history
+is supplied by the chat/tool loop separately — not by this module.
 """
 
 from __future__ import annotations
@@ -103,10 +104,13 @@ def library_retrieve(
     *,
     library_on: bool,
     k: int = 8,
+    library_key: str = "",
+    library_id: str = "",
 ) -> list[dict]:
-    """Opt-in firm Library shelf search (L4). No-op when library_on is false.
+    """Opt-in firm Library shelf search (L4/F3). No-op when library_on is false.
 
     Keyword match over approved LibraryItem title/summary/body_text for the org.
+    When library_key / library_id is set, only that selected Library is searched.
     Does not touch Matter vault chunks or object-store bytes.
     """
     if not library_on:
@@ -117,9 +121,17 @@ def library_retrieve(
     tokens = [t for t in re.split(r"\W+", q.lower()) if t]
     if not tokens:
         return []
-    items = db.query(LibraryItem).filter(LibraryItem.org_id == org_id).all()
+    from donna_api.library_context import library_items_for_run
+
+    pairs = library_items_for_run(
+        db,
+        org_id,
+        library_on=True,
+        library_key=library_key,
+        library_id=library_id,
+    )
     scored: list[tuple[float, LibraryItem]] = []
-    for item in items:
+    for item, _coll in pairs:
         if not library_retrievable(item, library_on=True):
             continue
         hay = f"{item.title or ''} {item.summary or ''} {item.body_text or ''}".lower()
@@ -182,13 +194,22 @@ def hybrid_retrieve(
     org_id: str = "",
     library_retrieval: bool = False,
     library_on: bool | None = None,
+    library_key: str = "",
+    library_id: str = "",
 ) -> list[dict]:
-    """Matter vault hybrid retrieve; optionally merge Library shelf when opted in (L4).
+    """Matter vault hybrid retrieve; optionally merge Library shelf when opted in (L4/F3).
 
     library_retrieval / library_on default false — Library is never queried unless
-    the Legal Assistant Library chip (or equivalent chat body flag) is on.
+    the Legal Assistant Library chip (or library_key selection) is on.
+    library_key / library_id narrows enrichment to that selected Library.
     """
-    use_library = bool(library_retrieval if library_on is None else library_on)
+    from donna_api.library_context import library_opt_in
+
+    use_library = library_opt_in(
+        library_retrieval=bool(library_retrieval if library_on is None else library_on),
+        library_key=library_key,
+        library_id=library_id,
+    )
     matter_hits = _matter_hybrid(db, config, matter_id, query, k)
     if not use_library:
         return matter_hits
@@ -198,6 +219,8 @@ def hybrid_retrieve(
         query,
         library_on=True,
         k=k,
+        library_key=library_key,
+        library_id=library_id,
     )
     if not lib_hits:
         return matter_hits

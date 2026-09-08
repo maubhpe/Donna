@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from donna_api.citations import emit_cite
-from donna_api.models import Chunk, File, Output, Skill
+from donna_api.models import Chunk, File, LibraryItem, Output, Skill
 from donna_api.retrieve import hybrid_retrieve
 from donna_harness.policy import FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
 
@@ -35,14 +35,23 @@ class Sandbox:
         *,
         org_id: str = "",
         library_retrieval: bool = False,
+        library_key: str = "",
+        library_id: str = "",
     ):
+        from donna_api.library_context import library_opt_in, normalize_library_key
+
         self.db = db
         self.config = config
         self.matter_id = matter_id
         self.actor_id = actor_id
         self.org_id = org_id or ""
-        # L4: Library shelf opt-in for this run (default off).
-        self.library_retrieval = bool(library_retrieval)
+        # F3/L4: Library shelf opt-in + optional selected collection for this run.
+        self.library_key, self.library_id = normalize_library_key(library_key, library_id)
+        self.library_retrieval = library_opt_in(
+            library_retrieval=library_retrieval,
+            library_key=self.library_key,
+            library_id=self.library_id,
+        )
         self.citations: list[dict] = []
         self._slugs = enabled_slugs(db)
 
@@ -59,39 +68,97 @@ class Sandbox:
         return fn(**kwargs)
 
     def list_files(self, **_kwargs) -> ToolResult:
+        from donna_api.library_context import library_file_rows
+
+        # F3: Matter files always; selected/enabled Library files auto-appended.
         files = (
             self.db.query(File)
             .filter(File.matter_id == self.matter_id, File.deleted_at.is_(None))
             .all()
         )
+        rows = [
+            {
+                "id": f.id,
+                "filename": f.filename,
+                "byte_size": f.byte_size,
+                "mime": f.mime,
+                "source": "matter",
+            }
+            for f in files
+        ]
+        if self.library_retrieval:
+            rows.extend(
+                library_file_rows(
+                    self.db,
+                    self.org_id,
+                    library_on=True,
+                    library_key=self.library_key,
+                    library_id=self.library_id,
+                )
+            )
         return ToolResult(
             ok=True,
             data={
-                "files": [
-                    {"id": f.id, "filename": f.filename, "byte_size": f.byte_size, "mime": f.mime}
-                    for f in files
-                ]
+                "files": rows,
+                "library_retrieval": self.library_retrieval,
+                "library_key": self.library_key,
             },
         )
 
     def read_file(self, file_id: str = "", **_kwargs) -> ToolResult:
-        f = self.db.get(File, file_id)
-        if f is None or f.matter_id != self.matter_id or f.deleted_at is not None:
-            return ToolResult(ok=False, error="file not found")
-        chunks = (
-            self.db.query(Chunk)
-            .filter(Chunk.file_id == f.id)
-            .order_by(Chunk.ordinal, Chunk.locator)
-            .all()
-        )
-        text = "\n\n".join(c.text for c in chunks) if chunks else ""
-        return ToolResult(
-            ok=True,
-            data={"file_id": f.id, "filename": f.filename, "locator": chunks[0].locator if chunks else "", "text": text[:20000]},
-        )
+        from donna_api.library_context import library_items_for_run
+        from donna_api.memory import library_retrievable
+
+        f = self.db.get(File, file_id) if file_id else None
+        if f is not None and f.matter_id == self.matter_id and f.deleted_at is None:
+            chunks = (
+                self.db.query(Chunk)
+                .filter(Chunk.file_id == f.id)
+                .order_by(Chunk.ordinal, Chunk.locator)
+                .all()
+            )
+            text = "\n\n".join(c.text for c in chunks) if chunks else ""
+            return ToolResult(
+                ok=True,
+                data={
+                    "file_id": f.id,
+                    "filename": f.filename,
+                    "locator": chunks[0].locator if chunks else "",
+                    "text": text[:20000],
+                    "source": "matter",
+                },
+            )
+        # F3: when Library is on, read selected/enabled Library shelf items by id.
+        if self.library_retrieval and file_id:
+            allowed = {
+                item.id
+                for item, _ in library_items_for_run(
+                    self.db,
+                    self.org_id,
+                    library_on=True,
+                    library_key=self.library_key,
+                    library_id=self.library_id,
+                )
+            }
+            item = self.db.get(LibraryItem, file_id)
+            if item is not None and item.id in allowed and library_retrievable(item, library_on=True):
+                body = (item.body_text or item.summary or item.title or "")[:20000]
+                fname = (item.filename or "").strip() or (item.title or "library-item")
+                return ToolResult(
+                    ok=True,
+                    data={
+                        "file_id": item.id,
+                        "library_item_id": item.id,
+                        "filename": fname,
+                        "locator": f"library:{item.id}",
+                        "text": body,
+                        "source": "library",
+                    },
+                )
+        return ToolResult(ok=False, error="file not found")
 
     def vault_search(self, query: str = "", k: int = 8, **_kwargs) -> ToolResult:
-        # Matter vault always; Library shelf only when library_retrieval is on (L4).
+        # Matter vault always; Library shelf only when library_retrieval is on (F3/L4).
         hits = hybrid_retrieve(
             self.db,
             self.config,
@@ -100,6 +167,8 @@ class Sandbox:
             k=k,
             org_id=self.org_id,
             library_retrieval=self.library_retrieval,
+            library_key=self.library_key,
+            library_id=self.library_id,
         )
         self.citations.extend(hits)
         return ToolResult(
@@ -107,6 +176,7 @@ class Sandbox:
             data={
                 "hits": hits,
                 "library_retrieval": self.library_retrieval,
+                "library_key": self.library_key,
                 "sources": sorted({str(h.get("source") or "") for h in hits if h.get("source")}),
             },
         )
