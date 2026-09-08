@@ -314,10 +314,88 @@ def seed_all(db: Session, config: dict) -> None:
                 definition=_json.dumps(
                     {
                         "steps": [
-                            {"order": 1, "worker_type": "retriever", "prompt": "Retrieve cited passages."},
-                            {"order": 2, "worker_type": "reviewer", "prompt": "Review retrieved passages."},
-                            {"order": 3, "worker_type": "drafter", "prompt": "Draft a deliverable."},
-                        ]
+                            {"order": 1, "kind": "ingest", "name": "Ingest", "node_id": "n-ingest"},
+                            {
+                                "order": 2,
+                                "kind": "research",
+                                "name": "Research",
+                                "worker_type": "retriever",
+                                "prompt": "Retrieve cited passages.",
+                                "node_id": "n-research",
+                            },
+                            {
+                                "order": 3,
+                                "kind": "draft",
+                                "name": "Draft",
+                                "worker_type": "drafter",
+                                "prompt": "Draft a deliverable.",
+                                "node_id": "n-draft",
+                            },
+                            {
+                                "order": 4,
+                                "kind": "review",
+                                "name": "Review",
+                                "worker_type": "reviewer",
+                                "prompt": "Review retrieved passages.",
+                                "node_id": "n-review",
+                            },
+                            {"order": 5, "kind": "produce", "name": "Produce", "node_id": "n-produce"},
+                        ],
+                        "graph": {
+                            "nodes": [
+                                {
+                                    "id": "n-ingest",
+                                    "type": "ingest",
+                                    "position": {"x": 40, "y": 120},
+                                    "data": {"label": "Ingest", "kind": "ingest"},
+                                },
+                                {
+                                    "id": "n-research",
+                                    "type": "research",
+                                    "position": {"x": 240, "y": 120},
+                                    "data": {
+                                        "label": "Research",
+                                        "kind": "research",
+                                        "worker_type": "retriever",
+                                        "prompt": "Retrieve cited passages.",
+                                    },
+                                },
+                                {
+                                    "id": "n-draft",
+                                    "type": "draft",
+                                    "position": {"x": 440, "y": 120},
+                                    "data": {
+                                        "label": "Draft",
+                                        "kind": "draft",
+                                        "worker_type": "drafter",
+                                        "prompt": "Draft a deliverable.",
+                                    },
+                                },
+                                {
+                                    "id": "n-review",
+                                    "type": "review",
+                                    "position": {"x": 640, "y": 120},
+                                    "data": {
+                                        "label": "Review",
+                                        "kind": "review",
+                                        "worker_type": "reviewer",
+                                        "prompt": "Review retrieved passages.",
+                                    },
+                                },
+                                {
+                                    "id": "n-produce",
+                                    "type": "produce",
+                                    "position": {"x": 840, "y": 120},
+                                    "data": {"label": "Produce", "kind": "produce"},
+                                },
+                            ],
+                            "edges": [
+                                {"id": "e-1", "source": "n-ingest", "target": "n-research"},
+                                {"id": "e-2", "source": "n-research", "target": "n-draft"},
+                                {"id": "e-3", "source": "n-draft", "target": "n-review"},
+                                {"id": "e-4", "source": "n-review", "target": "n-produce"},
+                            ],
+                        },
                     }
                 ),
             )
