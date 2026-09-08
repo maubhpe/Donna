@@ -177,10 +177,41 @@ def _extract_primary_or_correlate(
     primary_text: str,
     primary_meta: tuple[str, str | None, int],
     correlate: list[tuple[File, str, tuple[str, str | None, int]]],
+    mode: str = "correlate",
 ) -> tuple[dict, File, tuple[str, str | None, int], str]:
-    """Prefer a verified hit on the primary file; else enrich from correlate files."""
+    """Answer from primary; optional files INTERSECT or CORRELATE (enrich).
+
+    correlate (default): prefer a verified primary hit; else enrich from correlate files.
+    intersect: require a verified hit in the primary AND in at least one correlate file
+    (when correlate files are selected). Value cites the primary span.
+    """
     question = _column_question(db, col)
     hit = extract_field(primary_text, question)
+    mode_norm = (mode or "correlate").strip().lower()
+    if mode_norm not in {"correlate", "intersect"}:
+        mode_norm = "correlate"
+
+    if mode_norm == "intersect" and correlate:
+        if not hit.get("verified"):
+            return {
+                "answer": NOT_FOUND,
+                "quote": "",
+                "start": None,
+                "end": None,
+                "verified": False,
+            }, primary, primary_meta, "primary"
+        for rec, text, meta in correlate:
+            corr_hit = extract_field(text, question)
+            if corr_hit.get("verified"):
+                return hit, primary, primary_meta, "intersect"
+        return {
+            "answer": NOT_FOUND,
+            "quote": "",
+            "start": None,
+            "end": None,
+            "verified": False,
+        }, primary, primary_meta, "primary"
+
     if hit.get("verified"):
         return hit, primary, primary_meta, "primary"
     for rec, text, meta in correlate:
@@ -198,8 +229,9 @@ def run_review_table(
     *,
     primary_file_id: str | None = None,
     correlate_file_ids: list[str] | None = None,
+    correlate_mode: str = "correlate",
 ) -> list[dict]:
-    """Fill cells for ONE primary file; optional correlate files enrich answers.
+    """Fill cells for ONE primary file; optional files INTERSECT or CORRELATE.
 
     Never calls a model host. Citations stay verify_span-backed (quote file may be
     a correlate when the primary has no verified span).
@@ -208,6 +240,9 @@ def run_review_table(
     (first file primary, remainder correlate) — not one grid row per file.
     """
     del config
+    mode = (correlate_mode or "correlate").strip().lower()
+    if mode not in {"correlate", "intersect"}:
+        mode = "correlate"
     schema = parse_schema(table.schema_json)
     primary, correlate_files = _resolve_primary_and_correlate(
         db,
@@ -236,6 +271,7 @@ def run_review_table(
             primary_text=primary_text,
             primary_meta=primary_meta,
             correlate=correlate,
+            mode=mode,
         )
         value = hit["answer"] if hit.get("verified") else NOT_FOUND
         if "(stub)" in (value or "").lower():
@@ -243,6 +279,8 @@ def run_review_table(
         cite_loc, cite_chunk, cite_ord = cite_meta
         if source_kind == "correlate" and hit.get("verified"):
             locator = f"{primary.filename or primary_loc} · via {cite_rec.filename or cite_loc}"
+        elif source_kind == "intersect" and hit.get("verified"):
+            locator = f"{primary.filename or primary_loc} · intersect"
         else:
             locator = primary.filename or primary_loc
         row = ReviewRow(

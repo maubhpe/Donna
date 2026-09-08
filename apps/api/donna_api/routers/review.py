@@ -39,12 +39,14 @@ class ReviewPatch(BaseModel):
 class RunIn(BaseModel):
     """F2: primary_file_id (+ optional correlate) is the preferred run shape.
 
+    correlate_mode: correlate (enrich from extra files) | intersect (require overlap).
     Legacy: all_files / file_ids still accepted and collapse to primary=first,
     correlate=rest (one analysis row — not one row per file).
     """
 
     primary_file_id: str | None = None
     correlate_file_ids: list[str] = Field(default_factory=list)
+    correlate_mode: str = "correlate"
     file_ids: list[str] | None = None
     all_files: bool = False
 
@@ -151,6 +153,9 @@ def run_table(
                 status_code=400,
                 detail="select a primary file (or at least one file)",
             )
+    mode = (payload.correlate_mode or "correlate").strip().lower()
+    if mode not in {"correlate", "intersect"}:
+        mode = "correlate"
     try:
         rows = run_review_table(
             db,
@@ -159,6 +164,7 @@ def run_table(
             file_ids=file_ids,
             primary_file_id=primary,
             correlate_file_ids=correlate if primary else None,
+            correlate_mode=mode,
         )
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -172,6 +178,7 @@ def run_table(
         "mode": "extract",
         "primary_file_id": primary or (rows[0].get("file_id") if rows else None),
         "correlate_file_ids": correlate if primary else [],
+        "correlate_mode": mode,
     }
 
 
