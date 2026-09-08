@@ -99,6 +99,7 @@ function isTerminalPlan(status: string): boolean {
 
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
+/** Legacy Team toggle key — cleared and ignored; LA always runs Single. */
 const WORKFORCE_KEY = "donna.workforceMode";
 /** Selected library collection key; empty = Library: None (fail-closed opt-out). */
 const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
@@ -107,6 +108,7 @@ const LIBRARY_KEY_LEGACY = "donna.libraryRetrievalOn";
 export const ASSISTANT_DEBUG_KEY = "donna.assistantDebug";
 const LIBRARY_NONE = "none";
 const PLAYBOOK_NONE = "none";
+const WORKFLOW_NONE = "none";
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
@@ -198,9 +200,8 @@ export function LegalAssistant({
   const [workflowId, setWorkflowId] = useState("");
   const [playbooks, setPlaybooks] = useState<PlaybookRow[]>([]);
   const [playbookKey, setPlaybookKey] = useState("");
-  const [moreSelectKey, setMoreSelectKey] = useState(0);
+  const [promptsSelectKey, setPromptsSelectKey] = useState(0);
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
-  const [workforceMode, setWorkforceMode] = useState(false);
   /** F4: selected Library collection key; empty = Library: None (opt-out). */
   const [libraryKey, setLibraryKey] = useState("");
   const [debugOn, setDebugOn] = useState(false);
@@ -222,8 +223,8 @@ export function LegalAssistant({
     try {
       setShowVaultHint(localStorage.getItem(VAULT_HINT_KEY) !== "1");
       setShowFirstPlaybook(localStorage.getItem(FIRST_PLAYBOOK_KEY) !== "1");
-      // Fail-closed: only explicit "1" enables Team; Library defaults to None.
-      setWorkforceMode(localStorage.getItem(WORKFORCE_KEY) === "1");
+      // WF1: always Single — clear legacy Team toggle; do not read it.
+      localStorage.removeItem(WORKFORCE_KEY);
       const storedLib = (localStorage.getItem(LIBRARY_COLLECTION_KEY) || "").trim();
       if (storedLib && storedLib !== LIBRARY_NONE) {
         setLibraryKey(storedLib);
@@ -237,7 +238,6 @@ export function LegalAssistant({
     } catch {
       setShowVaultHint(true);
       setShowFirstPlaybook(true);
-      setWorkforceMode(false);
       setLibraryKey("");
       setDebugOn(false);
     }
@@ -480,8 +480,8 @@ export function LegalAssistant({
           text,
           conversation_id: convoId || null,
           run: true,
-          // Single (default) → Counsel tool loop with skill-slug tools; Team → specialist plan.
-          workforce: workforceMode === true,
+          // WF1: always Single (Counsel tool loop); Team toggle removed.
+          workforce: false,
           // F4: Library selector → opt-in when a collection is chosen (None = off).
           // F3 API: library_key scopes enrichment; library_retrieval mirrors selection.
           library_retrieval: Boolean(libraryKey),
@@ -671,18 +671,6 @@ export function LegalAssistant({
     }
   }
 
-  function toggleWorkforce() {
-    setWorkforceMode((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(WORKFORCE_KEY, next ? "1" : "0");
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-  }
-
   function setLibrarySelection(key: string) {
     const next = key === LIBRARY_NONE ? "" : key;
     setLibraryKey(next);
@@ -728,7 +716,7 @@ export function LegalAssistant({
           body: JSON.stringify({
             conversation_id: convoId || null,
             model_name: model || "",
-            workforce: workforceMode === true,
+            workforce: false,
           }),
         },
       );
@@ -956,16 +944,6 @@ export function LegalAssistant({
           </SelectContent>
         </Select>
         <Button
-          variant={workforceMode ? "default" : "secondary"}
-          size="sm"
-          type="button"
-          aria-pressed={workforceMode}
-          title="Show specialist steps"
-          onClick={() => toggleWorkforce()}
-        >
-          {workforceMode ? "Team" : "Single"}
-        </Button>
-        <Button
           variant={debugOn ? "default" : "secondary"}
           size="sm"
           type="button"
@@ -1167,31 +1145,13 @@ export function LegalAssistant({
 
       <form className="chat-composer" onSubmit={onSubmit}>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
-          {QUICK_ACTIONS.filter(
-            (action) => action.id === "cite_sources" || action.id === "search_vault",
-          ).map((action) => (
-            <Button
-              key={action.id}
-              variant="secondary"
-              size="sm"
-              type="button"
-              disabled={!canCompose || !matterId}
-              onClick={() => applyQuickAction(action, empty && action.id !== "search_vault")}
-            >
-              {action.label}
-            </Button>
-          ))}
           <Select
-            key={moreSelectKey}
+            key={promptsSelectKey}
             disabled={!canCompose || !matterId}
             onValueChange={(value) => {
-              setMoreSelectKey((k) => k + 1);
+              setPromptsSelectKey((k) => k + 1);
               if (value === "promote") {
                 void openPromoteForm();
-                return;
-              }
-              if (value.startsWith("workflow:")) {
-                onPickWorkflow(value.slice("workflow:".length));
                 return;
               }
               const action = QUICK_ACTIONS.find((a) => a.id === value);
@@ -1199,14 +1159,11 @@ export function LegalAssistant({
               applyQuickAction(action, empty && action.id !== "search_vault");
             }}
           >
-            <SelectTrigger
-              className="donna-select-chip"
-              aria-label="More quick actions"
-            >
-              <SelectValue placeholder="More…" />
+            <SelectTrigger className="donna-select-chip" aria-label="Prompts">
+              <SelectValue placeholder="Prompts" />
             </SelectTrigger>
             <SelectContent>
-              {(["write_deliverable", "read_matter_files"] as const).map((id) => {
+              {(["cite_sources", "search_vault", "write_deliverable", "read_matter_files"] as const).map((id) => {
                 const action = QUICK_ACTIONS.find((a) => a.id === id)!;
                 return (
                   <SelectItem key={action.id} value={action.id}>
@@ -1215,11 +1172,6 @@ export function LegalAssistant({
                 );
               })}
               <SelectItem value="promote">Promote</SelectItem>
-              {workflows.map((w) => (
-                <SelectItem key={w.id} value={`workflow:${w.id}`}>
-                  {w.name}
-                </SelectItem>
-              ))}
             </SelectContent>
           </Select>
           <Select
@@ -1235,6 +1187,29 @@ export function LegalAssistant({
               {playbooks.map((p) => (
                 <SelectItem key={p.key} value={p.key}>
                   Playbook: {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={workflowId || WORKFLOW_NONE}
+            disabled={!canCompose || !matterId || pending}
+            onValueChange={(value) => {
+              if (!value || value === WORKFLOW_NONE) {
+                setWorkflowId("");
+                return;
+              }
+              onPickWorkflow(value);
+            }}
+          >
+            <SelectTrigger className="donna-select-chip" aria-label="Workflow">
+              <SelectValue placeholder="Workflow: None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={WORKFLOW_NONE}>Workflow: None</SelectItem>
+              {workflows.map((w) => (
+                <SelectItem key={w.id} value={w.id}>
+                  Workflow: {w.name}
                 </SelectItem>
               ))}
             </SelectContent>
