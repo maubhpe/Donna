@@ -3,6 +3,7 @@
 Libraries shelves are local org knowledge (not matter vault). Promote stays human-gated.
 L3: direct multipart upload lands bytes in the L1 Library object store (not Matter vault);
 browse lists/views shelf files. Firm uploads keep L2 rules (no Matter link on items).
+Library ingest is files-only (POST .../files); text publish (POST .../items) is removed.
 Local-only; no vault upload; no cloud DMS; no firm RAG auto-index.
 """
 
@@ -114,11 +115,6 @@ class CollectionIn(BaseModel):
 class CollectionPatch(BaseModel):
     name: str | None = None
     description: str | None = None
-
-
-class ItemIn(BaseModel):
-    title: str
-    body: str = ""
 
 
 def _require_lawyer(actor: Actor) -> None:
@@ -250,70 +246,6 @@ def delete_collection(
     )
     db.commit()
     return {"ok": True, "deleted_key": key, "deleted_items": len(items)}
-
-
-@router.post("/libraries/collections/{key}/items")
-def create_item(
-    key: str,
-    body: ItemIn,
-    db: Session = Depends(get_db),
-    actor: Actor = Depends(get_actor),
-    config: dict = Depends(settings_dep),
-) -> dict:
-    """Publish a text shelf entry into a library (local; rag_indexed=false).
-
-    L1: item body bytes are written to the Library object store (s3.library_*),
-    never into the Matter vault prefix/paths.
-    """
-    _require_lawyer(actor)
-    coll = _get_org_collection(db, actor, key)
-    title = (body.title or "").strip()
-    if not title:
-        raise HTTPException(status_code=400, detail="title required")
-    cleaned = scrub_text(body.body or "", max_len=20000)
-    item = LibraryItem(
-        org_id=actor.org_id,
-        collection_id=coll.id,
-        title=title[:300],
-        summary=cleaned[:800],
-        body_text=cleaned,
-        # L2 firm-only: text publish also has no Matter link
-        source_matter_id=None,
-        source_file_id=None,
-        source_kind="knowledge",
-        created_by=actor.id,
-        approved_by=actor.id,
-        rag_indexed=False,
-    )
-    db.add(item)
-    db.flush()
-    if cleaned:
-        try:
-            persist_library_item_bytes(
-                db,
-                config,
-                item,
-                cleaned.encode("utf-8"),
-                mime="text/plain; charset=utf-8",
-                filename="body.txt",
-            )
-        except EgressDenied as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except ObjectStoreError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-    audit(
-        db,
-        actor.id,
-        actor.org_id,
-        "library.item.create",
-        "library_item",
-        item.id,
-        detail=f"collection={key};object_bucket={item.object_bucket or ''}",
-    )
-    db.commit()
-    db.refresh(item)
-    return {"item": item_out(item, coll)}
-
 
 
 @router.post("/libraries/collections/{key}/files")

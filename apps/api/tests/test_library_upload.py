@@ -163,3 +163,27 @@ def test_browse_lists_uploaded_files_in_collection(db: Session) -> None:
     assert item.filename == "a.txt"
     assert item.object_key.startswith("library/")
     assert item.source_matter_id is None
+
+
+def test_text_publish_endpoint_removed() -> None:
+    """F6 DoD: scrap text publish — POST .../items gone; file upload path remains."""
+    from donna_api.routers.libraries import router
+
+    routes = []
+    for r in router.routes:
+        methods = getattr(r, "methods", None) or set()
+        path = getattr(r, "path", "")
+        routes.append((path, frozenset(methods)))
+
+    assert ("/libraries/collections/{key}/items", frozenset({"POST"})) not in [
+        (path, methods) for path, methods in routes
+    ]
+    # No POST on .../items under any method set that includes POST
+    assert not any(
+        path == "/libraries/collections/{key}/items" and "POST" in methods
+        for path, methods in routes
+    )
+    assert any(
+        path == "/libraries/collections/{key}/files" and "POST" in methods
+        for path, methods in routes
+    )

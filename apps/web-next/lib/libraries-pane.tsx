@@ -2,8 +2,6 @@
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
 import { FormEvent, useRef, useState } from "react";
@@ -55,8 +53,14 @@ function fileMeta(item: LibraryItem): string {
   return parts.join(" · ") || "Library item";
 }
 
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function LibrariesPane({
-  onGo,
+  onGo: _onGo,
 }: {
   onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
 }) {
@@ -70,7 +74,7 @@ export function LibrariesPane({
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [uploadTitle, setUploadTitle] = useState("");
-  const [uploadBody, setUploadBody] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [viewingItemId, setViewingItemId] = useState("");
   const [viewBody, setViewBody] = useState("");
   const [viewMeta, setViewMeta] = useState("");
@@ -119,6 +123,17 @@ export function LibrariesPane({
   }
 
   const open = collections.find((c) => c.key === openKey) || null;
+
+  function clearPendingFiles() {
+    setPendingFiles([]);
+    if (fileInput.current) fileInput.current.value = "";
+  }
+
+  function onPickFiles(fileList: FileList | null) {
+    if (!fileList?.length) return;
+    setPendingFiles(Array.from(fileList));
+    setError("");
+  }
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -169,6 +184,8 @@ export function LibrariesPane({
     try {
       await api(`/libraries/collections/${open.key}`, { method: "DELETE" });
       setOpenKey("");
+      clearPendingFiles();
+      setUploadTitle("");
       await reloadCollections();
       await reloadOpenFiles("");
     } catch (err) {
@@ -178,46 +195,27 @@ export function LibrariesPane({
     }
   }
 
-  async function onUploadFile(fileList: FileList | null) {
-    if (!open || !fileList?.length) return;
+  async function onUploadPending() {
+    if (!open || pendingFiles.length === 0) return;
     setPending(true);
     setError("");
     try {
-      for (const file of Array.from(fileList)) {
+      const singleTitle = pendingFiles.length === 1 ? uploadTitle.trim() : "";
+      for (const file of pendingFiles) {
         const fd = new FormData();
         fd.append("upload", file);
-        if (uploadTitle.trim()) fd.append("title", uploadTitle.trim());
+        if (singleTitle) fd.append("title", singleTitle);
         await api<{ item: LibraryItem }>(`/libraries/collections/${open.key}/files`, {
           method: "POST",
           body: fd,
         });
       }
       setUploadTitle("");
+      clearPendingFiles();
       await reloadOpenFiles(open.key);
       await reloadCollections();
     } catch (err) {
       setError(err instanceof Error ? err.message : "upload failed");
-    } finally {
-      setPending(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
-  }
-
-  async function onAddItem(e: FormEvent) {
-    e.preventDefault();
-    if (!open) return;
-    setPending(true);
-    setError("");
-    try {
-      await api(`/libraries/collections/${open.key}/items`, {
-        method: "POST",
-        body: JSON.stringify({ title: uploadTitle.trim(), body: uploadBody.trim() }),
-      });
-      setUploadTitle("");
-      setUploadBody("");
-      await reloadOpenFiles(open.key);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "add failed");
     } finally {
       setPending(false);
     }
@@ -271,7 +269,7 @@ export function LibrariesPane({
 
   if (creating) {
     return (
-      <div className="stack">
+      <div className="stack libraries-pane">
         <button className="text-btn" type="button" onClick={() => setCreating(false)}>
           ← Back to libraries
         </button>
@@ -296,7 +294,7 @@ export function LibrariesPane({
 
   if (open) {
     return (
-      <div className="stack">
+      <div className="stack libraries-pane">
         <button
           className="text-btn"
           type="button"
@@ -306,6 +304,8 @@ export function LibrariesPane({
             setViewingItemId("");
             setViewBody("");
             setViewMeta("");
+            clearPendingFiles();
+            setUploadTitle("");
             void reloadOpenFiles("").catch(() => undefined);
           }}
         >
@@ -329,36 +329,53 @@ export function LibrariesPane({
           </Button>
         </div>
         <Err text={displayError} />
-        <h2 className="workflows-section-title">Files</h2>
-        {items.length === 0 ? (
-          <p className="muted">No files in this library yet. Upload a file below.</p>
-        ) : (
-          <ul className="matter-list">
-            {items.map((item) => (
-              <li key={item.id} className="matter-row">
-                <div className="matter-card matter-card-main">
-                  <span className="matter-card-title">{item.title}</span>
-                  <span className="matter-card-meta">{fileMeta(item)}</span>
-                </div>
-                <div className="row matters-toolbar">
-                  <Button variant="secondary" size="sm" type="button" disabled={pending} onClick={() => void onViewItem(item.id)}>
-                    View
-                  </Button>
-                  <Button variant="destructive" size="sm" type="button" disabled={pending} onClick={() => void onDeleteItem(item.id)}>
-                    Delete
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="libraries-files-section">
+          <div className="row matters-toolbar">
+            <h2 className="workflows-section-title">Files</h2>
+            <Badge variant="muted">
+              {items.length} file{items.length === 1 ? "" : "s"}
+            </Badge>
+          </div>
+          {items.length === 0 ? (
+            <p className="muted">No files in this library yet. Upload a file below.</p>
+          ) : (
+            <ul className="libraries-file-list" aria-label="Library files">
+              {items.map((item) => (
+                <li key={item.id} className="matter-row">
+                  <div className="matter-card matter-card-main">
+                    <span className="matter-card-title">{item.title}</span>
+                    <span className="matter-card-meta">{fileMeta(item)}</span>
+                  </div>
+                  <div className="row matters-toolbar">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => void onViewItem(item.id)}
+                    >
+                      View
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      type="button"
+                      disabled={pending}
+                      onClick={() => void onDeleteItem(item.id)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         {viewingItemId ? (
           <div className="stack">
             <h2 className="workflows-section-title">View file</h2>
             {viewMeta ? <p className="muted">{viewMeta}</p> : null}
-            <pre className="muted" style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-              {viewBody || "(empty)"}
-            </pre>
+            <pre className="file-preview-body">{viewBody || "(empty)"}</pre>
             <button
               className="text-btn"
               type="button"
@@ -372,49 +389,66 @@ export function LibrariesPane({
             </button>
           </div>
         ) : null}
-        <div className="stack">
-          <h2 className="workflows-section-title">Upload file</h2>
-          <p className="muted">
-            Files land in this Library object store (not the Matter vault). Uploaded items are firm-wide with no Matter
-            link.
-          </p>
+        <div className="stack libraries-upload">
+          <h2 className="workflows-section-title">Upload files</h2>
           <label className="field">
             Title (optional)
-            <input
+            <Input
               value={uploadTitle}
               onChange={(e) => setUploadTitle(e.target.value)}
-              placeholder="Defaults to filename"
+              placeholder={
+                pendingFiles.length > 1 ? "Ignored for multiple files (uses filenames)" : "Defaults to filename"
+              }
+              disabled={pendingFiles.length > 1}
             />
           </label>
           <input
             ref={fileInput}
             type="file"
+            className="sr-only"
+            multiple
             disabled={pending}
-            onChange={(e) => void onUploadFile(e.target.files)}
+            onChange={(e) => onPickFiles(e.target.files)}
           />
-        </div>
-        <form className="stack" onSubmit={(e) => void onAddItem(e)}>
-          <h2 className="workflows-section-title">Or publish text</h2>
-          <label className="field">
-            Title
-            <Input value={uploadTitle} onChange={(e) => setUploadTitle(e.target.value)} required />
-          </label>
-          <label className="field">
-            Text
-            <Textarea value={uploadBody} onChange={(e) => setUploadBody(e.target.value)} rows={4} />
-          </label>
-          <Button type="submit" disabled={pending || !uploadTitle.trim()}>
-            {pending ? "Saving…" : "Publish text"}
-          </Button>
-        </form>
-        {onGo ? (
-          <p className="muted">
-            Matter vault files stay on the matter. Promote from a matter when you want a governed copy here.{" "}
-            <button className="text-btn" type="button" onClick={() => onGo("matters")}>
-              Open matters
+          <div className="row libraries-upload-actions">
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={pending}
+              onClick={() => fileInput.current?.click()}
+            >
+              {pendingFiles.length ? "Change files" : "Choose files"}
+            </Button>
+            <Button
+              type="button"
+              disabled={pending || pendingFiles.length === 0}
+              onClick={() => void onUploadPending()}
+            >
+              {pending
+                ? "Uploading…"
+                : pendingFiles.length
+                  ? `Upload ${pendingFiles.length} file${pendingFiles.length === 1 ? "" : "s"}`
+                  : "Upload"}
+            </Button>
+          </div>
+          {pendingFiles.length > 0 ? (
+            <ul className="libraries-pending-list" aria-label="Selected files ready to upload">
+              {pendingFiles.map((f, i) => (
+                <li key={`${f.name}-${f.size}-${i}`}>
+                  <span className="libraries-pending-name">{f.name}</span>
+                  <span className="muted">{formatBytes(f.size)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">Select one or more files, then Upload.</p>
+          )}
+          {pendingFiles.length > 0 ? (
+            <button className="text-btn" type="button" disabled={pending} onClick={() => clearPendingFiles()}>
+              Clear selection
             </button>
-          </p>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     );
   }
@@ -453,6 +487,8 @@ export function LibrariesPane({
                     setEditName(c.name);
                     setEditDescription(c.description || "");
                     setError("");
+                    clearPendingFiles();
+                    setUploadTitle("");
                   }}
                 >
                   <span className="matter-card-title">{c.name}</span>
