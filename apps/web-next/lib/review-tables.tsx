@@ -242,6 +242,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
 
   const [primaryFileId, setPrimaryFileId] = useState("");
   const [correlateFileIds, setCorrelateFileIds] = useState<string[]>([]);
+  const [correlateMode, setCorrelateMode] = useState<"correlate" | "intersect">("correlate");
 
   const [editCols, setEditCols] = useState<ReviewColumn[]>([]);
   const [colsDirty, setColsDirty] = useState(false);
@@ -509,6 +510,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       const body = {
         primary_file_id: primaryFileId,
         correlate_file_ids: correlateFileIds.filter((id) => id !== primaryFileId),
+        correlate_mode: correlateMode,
       };
       const r = await api<{ rows?: unknown[]; mode?: string }>(`/review-tables/${selected}/run`, {
         method: "POST",
@@ -516,8 +518,9 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       });
       const n = Array.isArray(r.rows) ? r.rows.length : 0;
       const corr = body.correlate_file_ids.length;
+      const modeLabel = correlateMode === "intersect" ? "intersect" : "correlate";
       setRunNote(
-        `Review finished · primary file · ${corr} correlate file${corr === 1 ? "" : "s"} · ${n} cell${
+        `Review finished · primary file · ${corr} ${modeLabel} file${corr === 1 ? "" : "s"} · ${n} cell${
           n === 1 ? "" : "s"
         } (local extract; citations beat vibe)`,
       );
@@ -793,12 +796,33 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                   </Select>
                 </label>
                 <p className="muted review-file-hint">
-                  Columns run against this file. Optional correlate files enrich answers when the
-                  primary is silent — they do not add extra grid rows.
+                  Columns run against this file. Optional files enrich answers (correlate) or
+                  require overlap (intersect) — they do not add extra grid rows.
                 </p>
+                <label className="field">
+                  Extra-file mode
+                  <Select
+                    value={correlateMode}
+                    onValueChange={(value) =>
+                      setCorrelateMode(value === "intersect" ? "intersect" : "correlate")
+                    }
+                  >
+                    <SelectTrigger aria-label="Correlate or intersect mode">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="correlate">
+                        Correlate — enrich when primary is silent
+                      </SelectItem>
+                      <SelectItem value="intersect">
+                        Intersect — require answer in primary and an extra file
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
                 <div className="stack review-correlate-block">
                   <p className="review-correlate-label">
-                    Correlate / intersect{" "}
+                    {correlateMode === "intersect" ? "Intersect files" : "Correlate files"}{" "}
                     <span className="matter-card-meta">(optional)</span>
                   </p>
                   {matterFiles.filter((f) => f.id !== primaryFileId).length === 0 ? (
@@ -922,7 +946,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                       Add column
                     </Button>
                     <Button
-                                            type="button"
+                      type="button"
                       disabled={colsPending || !colsDirty}
                       onClick={() => void onSaveColumns()}
                     >
