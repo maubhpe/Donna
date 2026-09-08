@@ -165,3 +165,41 @@ def test_chat_in_wants_library_aliases() -> None:
     assert ChatIn(text="hi").wants_library() is False
     assert ChatIn(text="hi", library_retrieval=True).wants_library() is True
     assert ChatIn(text="hi", use_libraries=True).wants_library() is True
+
+
+def test_library_retrieve_scopes_to_library_key(db: Session) -> None:
+    """F4/F3: selecting a Library collection (library_key) scopes shelf hits to that shelf."""
+    _seed_matter_and_library(db)
+    cols = ensure_default_collections(db, "org-1")
+    forms = next(c for c in cols if c.key == "forms")
+    db.add(
+        LibraryItem(
+            id="lib-forms-1",
+            org_id="org-1",
+            collection_id=forms.id,
+            title="Indemnity form",
+            summary="forms indemnity",
+            body_text="Forms library indemnity notice fourteen days preferred.",
+            source_kind="knowledge",
+            created_by="lawyer-1",
+            approved_by="lawyer-1",
+            rag_indexed=False,
+        )
+    )
+    db.commit()
+    all_hits = library_retrieve(db, "org-1", "indemnity", library_on=True, k=8)
+    assert {h.get("library_item_id") for h in all_hits} >= {"lib-1", "lib-forms-1"}
+    forms_hits = library_retrieve(
+        db, "org-1", "indemnity", library_on=True, k=8, library_key="forms"
+    )
+    assert forms_hits
+    assert all(h.get("library_item_id") == "lib-forms-1" for h in forms_hits)
+    prec_hits = library_retrieve(
+        db, "org-1", "indemnity", library_on=True, k=8, library_key="precedents"
+    )
+    assert prec_hits
+    assert all(h.get("library_item_id") == "lib-1" for h in prec_hits)
+    missing = library_retrieve(
+        db, "org-1", "indemnity", library_on=True, k=8, library_key="no-such-shelf"
+    )
+    assert missing == []

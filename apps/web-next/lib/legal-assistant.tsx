@@ -100,8 +100,13 @@ function isTerminalPlan(status: string): boolean {
 const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
 const WORKFORCE_KEY = "donna.workforceMode";
-const LIBRARY_KEY = "donna.libraryRetrievalOn";
+/** Selected library collection key; empty = Library: None (fail-closed opt-out). */
+const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
+/** Legacy L4 on/off flag — migrated once into LIBRARY_COLLECTION_KEY. */
+const LIBRARY_KEY_LEGACY = "donna.libraryRetrievalOn";
 export const ASSISTANT_DEBUG_KEY = "donna.assistantDebug";
+const LIBRARY_NONE = "none";
+const PLAYBOOK_NONE = "none";
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
@@ -196,9 +201,8 @@ export function LegalAssistant({
   const [moreSelectKey, setMoreSelectKey] = useState(0);
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
   const [workforceMode, setWorkforceMode] = useState(false);
-  const [libraryOn, setLibraryOn] = useState(false);
-  /** F3/F4: selected Library collection key; empty = all shelf when On (until F4 dropdown). */
-  const [libraryKey] = useState("");
+  /** F4: selected Library collection key; empty = Library: None (opt-out). */
+  const [libraryKey, setLibraryKey] = useState("");
   const [debugOn, setDebugOn] = useState(false);
   const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
@@ -218,15 +222,23 @@ export function LegalAssistant({
     try {
       setShowVaultHint(localStorage.getItem(VAULT_HINT_KEY) !== "1");
       setShowFirstPlaybook(localStorage.getItem(FIRST_PLAYBOOK_KEY) !== "1");
-      // Fail-closed: only explicit "1" enables Team / Library (opt-in).
+      // Fail-closed: only explicit "1" enables Team; Library defaults to None.
       setWorkforceMode(localStorage.getItem(WORKFORCE_KEY) === "1");
-      setLibraryOn(localStorage.getItem(LIBRARY_KEY) === "1");
+      const storedLib = (localStorage.getItem(LIBRARY_COLLECTION_KEY) || "").trim();
+      if (storedLib && storedLib !== LIBRARY_NONE) {
+        setLibraryKey(storedLib);
+      } else if (localStorage.getItem(LIBRARY_KEY_LEGACY) === "1") {
+        // Legacy On without a collection → stay None until lawyer picks one (fail-closed).
+        setLibraryKey("");
+      } else {
+        setLibraryKey("");
+      }
       setDebugOn(localStorage.getItem(ASSISTANT_DEBUG_KEY) === "1");
     } catch {
       setShowVaultHint(true);
       setShowFirstPlaybook(true);
       setWorkforceMode(false);
-      setLibraryOn(false);
+      setLibraryKey("");
       setDebugOn(false);
     }
   }, []);
@@ -326,7 +338,7 @@ export function LegalAssistant({
       setRunSource("");
       setRunWorkforce(false);
       setUploadNote("");
-          setWorkflowId("");
+      setWorkflowId("");
       setPlaybookKey("");
       setPromoteOpen(false);
       setPromoteProposals([]);
@@ -426,6 +438,20 @@ export function LegalAssistant({
     }));
     setPlaybooks(pb.playbooks || []);
 
+    const libs = await api<{ collections: LibraryCollection[] }>("/libraries/collections").catch(
+      () => ({ collections: [] as LibraryCollection[] }),
+    );
+    const cols = libs.collections || [];
+    setLibraryCollections(
+      cols.length
+        ? cols
+        : [
+            { key: "legislation", name: "Legislation" },
+            { key: "forms", name: "Forms" },
+            { key: "precedents", name: "Precedents" },
+          ],
+    );
+
     setReady(true);
   }, [openMatter, resumeConvoId, resumeMatterId, queryClient]);
 
@@ -456,9 +482,10 @@ export function LegalAssistant({
           run: true,
           // Single (default) → Counsel tool loop with skill-slug tools; Team → specialist plan.
           workforce: workforceMode === true,
-          // F3/L4: Library On/Off (+ optional library_key for selected Library).
-          library_retrieval: libraryOn === true,
-          ...(libraryOn && libraryKey ? { library_key: libraryKey } : {}),
+          // F4: Library selector → opt-in when a collection is chosen (None = off).
+          // F3 API: library_key scopes enrichment; library_retrieval mirrors selection.
+          library_retrieval: Boolean(libraryKey),
+          ...(libraryKey ? { library_key: libraryKey } : {}),
           ...extra,
         },
         (ev: ChatEvent) => {
@@ -656,16 +683,15 @@ export function LegalAssistant({
     });
   }
 
-  function toggleLibrary() {
-    setLibraryOn((on) => {
-      const next = !on;
-      try {
-        localStorage.setItem(LIBRARY_KEY, next ? "1" : "0");
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
+  function setLibrarySelection(key: string) {
+    const next = key === LIBRARY_NONE ? "" : key;
+    setLibraryKey(next);
+    try {
+      localStorage.setItem(LIBRARY_COLLECTION_KEY, next);
+      localStorage.setItem(LIBRARY_KEY_LEGACY, next ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
   }
 
   function toggleDebug() {
@@ -715,8 +741,11 @@ export function LegalAssistant({
   }
 
   function onPickPlaybook(key: string) {
+    if (!key || key === PLAYBOOK_NONE) {
+      setPlaybookKey("");
+      return;
+    }
     setPlaybookKey(key);
-    if (!key) return;
     void startPlaybook(key);
   }
 
@@ -901,22 +930,31 @@ export function LegalAssistant({
             </SelectContent>
           </Select>
         </div>
-        <Button
-          variant={libraryOn ? "default" : "secondary"}
-          size="sm"
-          type="button"
-          aria-pressed={libraryOn}
-          title={
-            libraryOn
-              ? libraryKey
-                ? `Library on — ${libraryKey} files enrich agent with matter files`
-                : "Library on — firm Library files enrich agent with matter files"
-              : "Library off — agent uses matter files only (always available)"
-          }
-          onClick={toggleLibrary}
+        <Select
+          value={libraryKey || LIBRARY_NONE}
+          disabled={!ready}
+          onValueChange={setLibrarySelection}
         >
-          Library: {libraryOn ? (libraryKey ? libraryKey : "On") : "Off"}
-        </Button>
+          <SelectTrigger
+            className="donna-select-chip"
+            aria-label="Library"
+            title={
+              libraryKey
+                ? `Library on — ${(libraryCollections.find((c) => c.key === libraryKey)?.name || libraryKey)}`
+                : "Library off — Matter files + chat only"
+            }
+          >
+            <SelectValue placeholder="Library: None" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={LIBRARY_NONE}>Library: None</SelectItem>
+            {libraryCollections.map((c) => (
+              <SelectItem key={c.key} value={c.key}>
+                Library: {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button
           variant={workforceMode ? "default" : "secondary"}
           size="sm"
@@ -944,10 +982,8 @@ export function LegalAssistant({
       <p className="muted la-agent-context" role="status">
         Agent context:{" "}
         {matterId
-          ? libraryOn
-            ? libraryKey
-              ? `Matter files + Library ${libraryKey}`
-              : "Matter files + Library"
+          ? libraryKey
+            ? `Matter files + Library ${libraryKey}`
             : "Matter files"
           : "Choose a matter — matter files are always available once open"}
       </p>
@@ -1186,24 +1222,23 @@ export function LegalAssistant({
               ))}
             </SelectContent>
           </Select>
-          {playbooks.length ? (
-            <Select
-              value={playbookKey || undefined}
-              disabled={!canCompose || !matterId || pending}
-              onValueChange={(value) => onPickPlaybook(value)}
-            >
-              <SelectTrigger className="donna-select-chip" aria-label="Playbooks">
-                <SelectValue placeholder="Playbooks…" />
-              </SelectTrigger>
-              <SelectContent>
-                {playbooks.map((p) => (
-                  <SelectItem key={p.key} value={p.key}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
+          <Select
+            value={playbookKey || PLAYBOOK_NONE}
+            disabled={!canCompose || !matterId || pending}
+            onValueChange={(value) => onPickPlaybook(value)}
+          >
+            <SelectTrigger className="donna-select-chip" aria-label="Playbook">
+              <SelectValue placeholder="Playbook: None" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={PLAYBOOK_NONE}>Playbook: None</SelectItem>
+              {playbooks.map((p) => (
+                <SelectItem key={p.key} value={p.key}>
+                  Playbook: {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="chat-composer-box">
