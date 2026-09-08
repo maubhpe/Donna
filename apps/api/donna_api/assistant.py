@@ -72,6 +72,15 @@ def matter_context_pack(
         matter_id=matter.id,
     )
     lines.append(suffix or "Standing instructions: (none)")
+    # F1: inject enabled firm (+ actor user) skill contracts into Counsel context.
+    try:
+        from donna_api.skills_exec import skills_context_for_la
+
+        skills_block = skills_context_for_la(db, actor_id=actor_id or "")
+    except Exception:
+        skills_block = ""
+    if skills_block:
+        lines.append(skills_block)
     return "\n".join(lines)
 
 
