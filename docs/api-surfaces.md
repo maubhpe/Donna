@@ -64,13 +64,13 @@ Human install and product overview live in the root [README](../README.md). This
 - Security egress Admin left fail-closed.
 
 
-## Workforce mode (cw-6)
+## Legal Assistant run posture (shipped)
 
-- Opt-in only (`workforce=true` / Legal Assistant **Workforce** chip). Default remains single-agent; never silently enabled.
-- `POST /v1/matters/{id}/runs` with `{propose:true, workforce:true}` creates a planned journal run with specialist job-title steps (Coordinate → Ingest → Research → Draft → Review → Playbook). Mid-run **Review** gate keeps plan-approve gates.
-- `workforce=false` / omitted → existing demo propose path (Research → Review → Draft).
-- Playbook start may tag `workforce_mode` but keeps the playbook step graph; promote/vault upload unchanged.
-- Responses expose `workforce_mode` on journal run JSON (ids + titles only; no prompts/secrets). No Electron, no cloud, no AGPL deps.
+- Lawyer talks **only** to Legal Assistant (product UI label). Runs are always **Single** — there is no Team / Workforce chip in the composer.
+- Composer visible chips: **Prompts** | **Playbook** | **Workflow** (≤4). Cite and Libraries live under Prompts.
+- Sequenced multi-step matter jobs belong in **Workflows** (visual canvas edit + run), not a recycled Team toggle.
+- Send is approval (no plan-interrupt / Approve & run gate). Firm Library publish stays explicit Promote approve/reject.
+- Legacy `workforce=true` journal APIs may still exist in the tree for older cuts — do **not** document or revive them as the lawyer-facing path.
 
 ## Libraries + promote (cw-5) + L3 upload/browse
 
