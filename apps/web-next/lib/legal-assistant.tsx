@@ -1110,6 +1110,7 @@ export function LegalAssistant({
             </div>
           ) : null}
         </div>
+      </div>
       <div className="chat-thread" ref={threadRef}>
         {empty ? (
           <div className="chat-empty">

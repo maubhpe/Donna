@@ -397,7 +397,6 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .workflow-field { max-width: 16rem; }
 .chat-actions { display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; }
 .chat-quick-inline { justify-content: flex-start; margin: 0; }
-.chat-upload-note { max-width: 40rem; margin: 0.5rem 0; }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1320,7 +1319,6 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   max-height: 14rem;
   overflow: auto;
 }
-.chat-upload-note { white-space: pre-wrap; }
 
 /* cw-5 promote-to-library */
 .promote-card { margin-top: 0.75rem; }
