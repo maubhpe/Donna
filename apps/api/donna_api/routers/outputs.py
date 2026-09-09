@@ -13,6 +13,7 @@ from donna_api.citations import pin_from_citation
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, settings_dep
 from donna_api.docx_export import DOCX_MIME, build_docx, docx_filename
+from donna_api.office_produce import normalize_kind, produce_office
 from donna_api.models import AgentRun, Citation, Conversation, Message, ObjectStoreConfig, Output
 from donna_api.routers.matters import _can_edit, _get_matter
 from donna_api.s3store import ObjectStoreError, get_bytes, put_bytes, target_from_row
@@ -50,18 +51,27 @@ def _store_target(db: Session, org_id: str, config: dict):
     return target_from_row(store, config)
 
 
-def _put_output_bytes(db: Session, actor: Actor, config: dict, rec: Output, data: bytes, filename: str) -> str:
+def _put_output_bytes(
+    db: Session,
+    actor: Actor,
+    config: dict,
+    rec: Output,
+    data: bytes,
+    filename: str,
+    mime: str = DOCX_MIME,
+) -> str:
     target = _store_target(db, actor.org_id, config)
     key = f"{rec.matter_id}/outputs/{rec.id}/{filename}"
+    use_mime = mime or DOCX_MIME
     try:
-        object_key = put_bytes(target, config, key, data, DOCX_MIME)
+        object_key = put_bytes(target, config, key, data, use_mime)
     except EgressDenied:
         raise
     except ObjectStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     rec.object_key = object_key
     rec.byte_size = len(data)
-    rec.mime = DOCX_MIME
+    rec.mime = use_mime
     rec.filename = filename
     return object_key
 
@@ -314,6 +324,20 @@ def output_docx(
     return _file_response(data, filename, DOCX_MIME)
 
 
+def _rebuild_office_bytes(rec: Output) -> tuple[bytes, str, str] | None:
+    """Rebuild DOCX/XLSX/PPTX from text_body when object store is empty (local/tests)."""
+    kind = normalize_kind("", filename=rec.filename or "", mime=rec.mime or "")
+    if not kind:
+        return None
+    data, mime, name = produce_office(
+        kind=kind,
+        title=(rec.filename or "Donna deliverable").rsplit(".", 1)[0],
+        body=rec.text_body or "",
+        filename=rec.filename or "",
+    )
+    return data, mime, name
+
+
 @router.get("/outputs/{output_id}/download")
 def output_download(
     output_id: str,
@@ -325,18 +349,29 @@ def output_download(
     if rec is None:
         raise HTTPException(status_code=404, detail="output not found")
     _get_matter(db, actor, rec.matter_id)
-    if not rec.object_key:
-        raise HTTPException(status_code=404, detail="output has no stored object; POST /v1/outputs/{id}/docx first")
-    target = _store_target(db, actor.org_id, config)
-    try:
-        data = get_bytes(target, config, rec.object_key)
-    except EgressDenied as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ObjectStoreError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    name = rec.filename or "deliverable.docx"
-    mime = rec.mime or DOCX_MIME
-    return _file_response(data, name, mime)
+    if rec.object_key:
+        name = rec.filename or "deliverable.docx"
+        mime = rec.mime or DOCX_MIME
+        if rec.object_key.startswith("local:"):
+            from pathlib import Path as _Path
+
+            path = _Path(rec.object_key[len("local:"):])
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail="local output file missing")
+            return _file_response(path.read_bytes(), name, mime)
+        target = _store_target(db, actor.org_id, config)
+        try:
+            data = get_bytes(target, config, rec.object_key)
+        except EgressDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ObjectStoreError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return _file_response(data, name, mime)
+    rebuilt = _rebuild_office_bytes(rec)
+    if rebuilt is not None:
+        data, mime, name = rebuilt
+        return _file_response(data, name, mime)
+    raise HTTPException(status_code=404, detail="output has no stored object; POST /v1/outputs/{id}/docx first")
 
 
 @router.get("/matters/{matter_id}/exports/docx")

@@ -1,6 +1,7 @@
 """Local Word (.docx) and review CSV builders.
 
-stdlib zip + OOXML only. No conversion SaaS, no Graph, no python-docx at runtime.
+stdlib zip + OOXML builder for export routes. U4 richer produce uses python-docx
+in office_produce.py. No conversion SaaS, no Graph.
 """
 
 from __future__ import annotations

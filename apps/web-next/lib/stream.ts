@@ -1,5 +1,16 @@
 import { csrfToken } from "./api";
 
+export type ArtifactChip = {
+  id?: string;
+  output_id?: string;
+  filename?: string;
+  mime?: string;
+  download_url?: string;
+  url?: string;
+  byte_size?: number;
+  format?: string;
+};
+
 export type CitationPin = {
   file_id?: string | null;
   chunk_id?: string | null;
@@ -23,6 +34,8 @@ export type ChatEvent = {
   run_id?: string;
   status?: string;
   citations?: CitationPin[];
+  artifact?: ArtifactChip;
+  artifacts?: ArtifactChip[];
   run?: { id?: string; status?: string };
   steps?: { id: string; worker_type?: string; label?: string; instruction?: string; status?: string; order?: number }[];
   plan?: {

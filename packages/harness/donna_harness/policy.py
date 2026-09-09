@@ -10,6 +10,7 @@ CLOSED_TOOLS = {
     "write_output",
     "edit_output",
     "cite",
+    "produce_office",
 }
 
 FORBIDDEN_TOOLS = {
@@ -31,6 +32,7 @@ SKILL_FOR_TOOL = {
     "cite": "cite_sources",
     "write_output": "write_deliverable",
     "edit_output": "write_deliverable",
+    "produce_office": "write_deliverable",
 }
 
 TOOL_ALIASES = {
@@ -38,6 +40,8 @@ TOOL_ALIASES = {
     "search_vault": "vault_search",
     "cite_sources": "cite",
     "write_deliverable": "write_output",
+    "draft_docx": "produce_office",
+    "draft_office": "produce_office",
 }
 
 

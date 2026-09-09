@@ -34,6 +34,7 @@ class Sandbox:
         actor_id: str = "",
         *,
         org_id: str = "",
+        conversation_id: str = "",
         library_retrieval: bool = False,
         library_key: str = "",
         library_id: str = "",
@@ -47,6 +48,7 @@ class Sandbox:
         self.matter_id = matter_id
         self.actor_id = actor_id
         self.org_id = org_id or ""
+        self.conversation_id = conversation_id or ""
         # F3/L4/U1: Library shelf opt-in + selected collection(s) for this run.
         self.library_keys, self.library_ids = normalize_library_keys(
             library_key, library_id, library_keys=library_keys, library_ids=library_ids
@@ -259,18 +261,86 @@ class Sandbox:
         self.citations.append(item)
         return ToolResult(ok=True, data=item)
 
+    def _store_output_bytes(self, rec: Output, data: bytes, filename: str, mime: str) -> str:
+        """Best-effort put into the allowlisted object store; local file fallback when store is down."""
+        from pathlib import Path as _Path
+
+        from donna_api.models import ObjectStoreConfig
+        from donna_api.s3store import ObjectStoreError, put_bytes, target_from_row
+        from donna_shared.egress import EgressDenied
+
+        store = (
+            self.db.query(ObjectStoreConfig)
+            .filter(ObjectStoreConfig.org_id == self.org_id, ObjectStoreConfig.is_active.is_(True))
+            .first()
+        )
+        object_key = ""
+        try:
+            target = target_from_row(store, self.config)
+            key = f"{rec.matter_id}/outputs/{rec.id}/{filename}"
+            object_key = put_bytes(target, self.config, key, data, mime)
+        except (EgressDenied, ObjectStoreError, Exception):
+            object_key = ""
+        if not object_key:
+            # Local-only fallback so form-fill / pptx bytes survive without MinIO.
+            root = _Path(str((self.config.get("paths") or {}).get("data") or "./data"))
+            if not root.is_absolute():
+                root = _Path.cwd() / root
+            dest = root / "outputs" / rec.matter_id / rec.id / filename
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+                object_key = "local:" + str(dest)
+            except OSError:
+                object_key = ""
+        if object_key:
+            rec.object_key = object_key
+        rec.byte_size = len(data)
+        rec.mime = mime
+        rec.filename = filename
+        return object_key
+
+    def _artifact_view(self, rec: Output) -> dict:
+        download = f"/v1/outputs/{rec.id}/download"
+        if not (rec.object_key or "").strip():
+            # Docx can still be rebuilt from text_body via the docx route.
+            name = (rec.filename or "").lower()
+            if name.endswith(".docx") or (rec.mime or "").endswith("wordprocessingml.document"):
+                download = f"/v1/outputs/{rec.id}/docx"
+        return {
+            "id": rec.id,
+            "output_id": rec.id,
+            "filename": rec.filename,
+            "mime": rec.mime,
+            "byte_size": rec.byte_size,
+            "download_url": download,
+            "object_key": rec.object_key or "",
+        }
+
     def write_output(self, filename: str = "deliverable.md", content: str = "", mime: str = "text/markdown", **_kwargs) -> ToolResult:
+        from donna_api.office_produce import normalize_kind, produce_office
+
+        fname = filename or "deliverable.md"
+        kind = normalize_kind("", filename=fname, mime=mime or "")
+        if kind:
+            return self.produce_office(
+                format=kind,
+                filename=fname,
+                title=fname.rsplit(".", 1)[0],
+                content=content or "",
+                **{k: v for k, v in _kwargs.items() if k in {"fields", "template_item_id", "source", "pins", "rows", "headers", "slides"}},
+            )
         rec = Output(
             matter_id=self.matter_id,
-            filename=filename or "deliverable.md",
-            mime=mime,
+            filename=fname,
+            mime=mime or "text/markdown",
             text_body=content or "",
             byte_size=len((content or "").encode("utf-8")),
             created_by=self.actor_id,
         )
         self.db.add(rec)
         self.db.flush()
-        return ToolResult(ok=True, data={"id": rec.id, "filename": rec.filename, "byte_size": rec.byte_size})
+        return ToolResult(ok=True, data=self._artifact_view(rec))
 
     def edit_output(self, output_id: str = "", content: str = "", **_kwargs) -> ToolResult:
         rec = self.db.get(Output, output_id)
@@ -278,4 +348,127 @@ class Sandbox:
             return ToolResult(ok=False, error="output not found")
         rec.text_body = content
         rec.byte_size = len((content or "").encode("utf-8"))
-        return ToolResult(ok=True, data={"id": rec.id, "filename": rec.filename})
+        return ToolResult(ok=True, data=self._artifact_view(rec))
+
+    def produce_office(
+        self,
+        format: str = "docx",
+        filename: str = "",
+        title: str = "",
+        content: str = "",
+        fields: dict | None = None,
+        template_item_id: str = "",
+        source: str = "content",
+        pins: list | None = None,
+        rows: list | None = None,
+        headers: list | None = None,
+        slides: list | None = None,
+        **_kwargs,
+    ) -> ToolResult:
+        """Draft / form-fill / export-last-answer into a matter Office artifact."""
+        from donna_api.models import Conversation, LibraryItem, Message
+        from donna_api.office_produce import normalize_kind, produce_office
+        from donna_api.library_store import read_library_item_bytes
+
+        kind = normalize_kind(format or _kwargs.get("kind") or "docx", filename=filename) or "docx"
+        body = content or str(_kwargs.get("body") or "")
+        heading = (title or "").strip()
+        src = (source or "content").strip().lower()
+        if src in {"last_answer", "answer", "last_reply", "export_answer"}:
+            convo_id = self.conversation_id or ""
+            msg = None
+            if convo_id:
+                msg = (
+                    self.db.query(Message)
+                    .filter(Message.conversation_id == convo_id, Message.role == "assistant")
+                    .order_by(Message.created_at.desc())
+                    .first()
+                )
+            if msg is None:
+                convo = (
+                    self.db.query(Conversation)
+                    .filter(Conversation.matter_id == self.matter_id)
+                    .order_by(Conversation.created_at.desc())
+                    .first()
+                )
+                if convo is not None:
+                    msg = (
+                        self.db.query(Message)
+                        .filter(Message.conversation_id == convo.id, Message.role == "assistant")
+                        .order_by(Message.created_at.desc())
+                        .first()
+                    )
+            if msg is None or not (msg.content or "").strip():
+                return ToolResult(ok=False, error="no assistant reply to export")
+            from donna_api.message_artifacts import split_artifacts
+
+            body, _ = split_artifacts(msg.content or "")
+            heading = heading or "Cited answer"
+
+        field_map: dict[str, str] = {}
+        raw_fields = fields if isinstance(fields, dict) else _kwargs.get("fields")
+        if isinstance(raw_fields, dict):
+            field_map = {str(k): str(v) for k, v in raw_fields.items()}
+
+        template_bytes = None
+        template_note = ""
+        item_id = (template_item_id or str(_kwargs.get("library_item_id") or "")).strip()
+        if item_id:
+            item = self.db.get(LibraryItem, item_id)
+            if item is None or (self.org_id and item.org_id != self.org_id):
+                return ToolResult(ok=False, error="library template not found")
+            try:
+                template_bytes = read_library_item_bytes(self.db, self.config, item)
+            except Exception as exc:
+                return ToolResult(ok=False, error=f"could not read library template: {exc}")
+            if not template_bytes and (item.body_text or "").strip():
+                # Text-only shelf row: synthesize a thin DOCX from body then fill.
+                from donna_api.office_produce import produce_docx
+
+                template_bytes = produce_docx(title=item.filename or "template", body=item.body_text or "")
+            if not template_bytes:
+                return ToolResult(ok=False, error="library template has no bytes")
+            kind = "docx"
+            template_note = item.filename or item_id
+            if not heading:
+                heading = (item.filename or "Form").rsplit(".", 1)[0]
+
+        if not heading:
+            heading = (filename or "Donna deliverable").rsplit(".", 1)[0] or "Donna deliverable"
+
+        try:
+            data, mime, safe_name = produce_office(
+                kind=kind,
+                title=heading,
+                body=body,
+                filename=filename or heading,
+                pins=list(pins or []),
+                rows=list(rows or []) if rows else None,
+                headers=list(headers or []) if headers else None,
+                slides=list(slides or []) if slides else None,
+                template_bytes=template_bytes,
+                fields=field_map or None,
+            )
+        except Exception as exc:
+            return ToolResult(ok=False, error=f"office produce failed: {exc}")
+
+        rec = Output(
+            matter_id=self.matter_id,
+            filename=safe_name,
+            mime=mime,
+            text_body=body or "",
+            byte_size=len(data),
+            created_by=self.actor_id,
+            object_key="",
+        )
+        self.db.add(rec)
+        self.db.flush()
+        self._store_output_bytes(rec, data, safe_name, mime)
+        view = self._artifact_view(rec)
+        view["format"] = kind
+        if template_note:
+            view["template"] = template_note
+            view["filled"] = True
+        if src in {"last_answer", "answer", "last_reply", "export_answer"}:
+            view["source"] = "last_answer"
+        return ToolResult(ok=True, data=view)
