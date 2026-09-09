@@ -39,6 +39,8 @@ def matter_context_pack(
     library_retrieval: bool = False,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> str:
     from donna_api.library_context import format_library_context_lines, library_opt_in
 
@@ -64,6 +66,8 @@ def matter_context_pack(
         library_retrieval=library_retrieval,
         library_key=library_key,
         library_id=library_id,
+        library_keys=library_keys,
+        library_ids=library_ids,
     )
     lines.extend(
         format_library_context_lines(
@@ -72,6 +76,8 @@ def matter_context_pack(
             library_on=use_library,
             library_key=library_key,
             library_id=library_id,
+            library_keys=library_keys,
+            library_ids=library_ids,
         )
     )
     suffix = memory_system_suffix(
@@ -194,18 +200,26 @@ def run_assistant_turn(
     library_retrieval: bool = False,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> dict:
     """Matter-scoped Counsel ReAct turn. Production planner. Send runs."""
-    from donna_api.library_context import library_opt_in, normalize_library_key
+    from donna_api.library_context import library_opt_in, normalize_library_keys
 
     agent = _counsel_agent(db, org_id)
     if agent_id is None and agent is not None:
         agent_id = agent.id
-    lib_key, lib_id = normalize_library_key(library_key, library_id)
+    lib_keys, lib_ids = normalize_library_keys(
+        library_key, library_id, library_keys=library_keys, library_ids=library_ids
+    )
+    lib_key = lib_keys[0] if lib_keys else ""
+    lib_id = lib_ids[0] if lib_ids else ""
     use_library = library_opt_in(
         library_retrieval=library_retrieval,
         library_key=lib_key,
         library_id=lib_id,
+        library_keys=lib_keys,
+        library_ids=lib_ids,
     )
     box = Sandbox(
         db,
@@ -216,6 +230,8 @@ def run_assistant_turn(
         library_retrieval=use_library,
         library_key=lib_key,
         library_id=lib_id,
+        library_keys=lib_keys,
+        library_ids=lib_ids,
     )
     slugs = enabled_slugs(db)
     state = LoopState()
@@ -226,6 +242,8 @@ def run_assistant_turn(
         "library_retrieval": use_library,
         "library_key": lib_key,
         "library_id": lib_id,
+        "library_keys": lib_keys,
+        "library_ids": lib_ids,
     }
     if run is None:
         run = AgentRun(
@@ -256,6 +274,8 @@ def run_assistant_turn(
             library_retrieval=use_library,
             library_key=lib_key,
             library_id=lib_id,
+            library_keys=lib_keys,
+            library_ids=lib_ids,
         ),
         state=state,
         enabled_slugs=slugs,
@@ -286,16 +306,28 @@ def resume_assistant_turn(
         raise ValueError("matter not found")
     org_id = str(payload.get("org_id") or getattr(matter, "org_id", "") or "")
     agent = _counsel_agent(db, org_id) if org_id else None
-    from donna_api.library_context import library_opt_in, normalize_library_key
+    from donna_api.library_context import library_opt_in, normalize_library_keys
 
-    lib_key, lib_id = normalize_library_key(
+    raw_keys = payload.get("library_keys") or []
+    raw_ids = payload.get("library_ids") or []
+    if not isinstance(raw_keys, list):
+        raw_keys = []
+    if not isinstance(raw_ids, list):
+        raw_ids = []
+    lib_keys, lib_ids = normalize_library_keys(
         str(payload.get("library_key") or ""),
         str(payload.get("library_id") or ""),
+        library_keys=[str(k) for k in raw_keys],
+        library_ids=[str(i) for i in raw_ids],
     )
+    lib_key = lib_keys[0] if lib_keys else ""
+    lib_id = lib_ids[0] if lib_ids else ""
     use_library = library_opt_in(
         library_retrieval=bool(payload.get("library_retrieval")),
         library_key=lib_key,
         library_id=lib_id,
+        library_keys=lib_keys,
+        library_ids=lib_ids,
     )
     box = Sandbox(
         db,
@@ -306,6 +338,8 @@ def resume_assistant_turn(
         library_retrieval=use_library,
         library_key=lib_key,
         library_id=lib_id,
+        library_keys=lib_keys,
+        library_ids=lib_ids,
     )
     result = run_assistant_graph(
         invoke_llm=_invoke_llm_factory(db, config, agent),
@@ -319,6 +353,8 @@ def resume_assistant_turn(
             library_retrieval=use_library,
             library_key=lib_key,
             library_id=lib_id,
+            library_keys=lib_keys,
+            library_ids=lib_ids,
         ),
         state=state,
         enabled_slugs=enabled_slugs(db),

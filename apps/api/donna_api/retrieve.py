@@ -12,7 +12,7 @@ and does not use pgvector.
 L4/F3: optional Library shelf retrieval is gated by library_retrieval / library_on.
 When off, only matter vault hits are returned. When on, approved org Library
 items (title/summary/body_text) are merged with matter hits. An optional
-library_key / library_id filters to that selected Library only (F3). Chat history
+library_key(s) / library_id(s) filter to the selected Library/Libraries (F3/U1). Chat history
 is supplied by the chat/tool loop separately — not by this module.
 """
 
@@ -106,11 +106,13 @@ def library_retrieve(
     k: int = 8,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> list[dict]:
-    """Opt-in firm Library shelf search (L4/F3). No-op when library_on is false.
+    """Opt-in firm Library shelf search (L4/F3/U1). No-op when library_on is false.
 
     Keyword match over approved LibraryItem title/summary/body_text for the org.
-    When library_key / library_id is set, only that selected Library is searched.
+    When library_key(s) / library_id(s) are set, only those selected Libraries are searched.
     Does not touch Matter vault chunks or object-store bytes.
     """
     if not library_on:
@@ -129,6 +131,8 @@ def library_retrieve(
         library_on=True,
         library_key=library_key,
         library_id=library_id,
+        library_keys=library_keys,
+        library_ids=library_ids,
     )
     scored: list[tuple[float, LibraryItem]] = []
     for item, _coll in pairs:
@@ -196,12 +200,14 @@ def hybrid_retrieve(
     library_on: bool | None = None,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> list[dict]:
-    """Matter vault hybrid retrieve; optionally merge Library shelf when opted in (L4/F3).
+    """Matter vault hybrid retrieve; optionally merge Library shelf when opted in (L4/F3/U1).
 
     library_retrieval / library_on default false — Library is never queried unless
-    the Legal Assistant Library chip (or library_key selection) is on.
-    library_key / library_id narrows enrichment to that selected Library.
+    the Legal Assistant Library control (or library_key(s) selection) is on.
+    library_key(s) / library_id(s) narrow enrichment to those selected Libraries.
     """
     from donna_api.library_context import library_opt_in
 
@@ -209,6 +215,8 @@ def hybrid_retrieve(
         library_retrieval=bool(library_retrieval if library_on is None else library_on),
         library_key=library_key,
         library_id=library_id,
+        library_keys=library_keys,
+        library_ids=library_ids,
     )
     matter_hits = _matter_hybrid(db, config, matter_id, query, k)
     if not use_library:
@@ -221,6 +229,8 @@ def hybrid_retrieve(
         k=k,
         library_key=library_key,
         library_id=library_id,
+        library_keys=library_keys,
+        library_ids=library_ids,
     )
     if not lib_hits:
         return matter_hits

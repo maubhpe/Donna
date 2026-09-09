@@ -67,13 +67,15 @@ class ChatIn(BaseModel):
     steps: list[PlanStepIn] = []
     # cw-6 / B5: Team = specialist plan path; Single (default) = Counsel tool loop
     workforce: bool = False
-    # L4/F3: Library shelf opt-in for this run (Legal Assistant Library chip / selection).
+    # L4/F3/U1: Library shelf opt-in for this run (Legal Assistant Library multi-select).
     # Prefer library_retrieval; use_libraries is an accepted alias.
-    # library_key / library_id select a specific Library collection (F3; F4 dropdown sends these).
+    # library_keys / library_ids select one or more collections (single key/id still accepted).
     library_retrieval: bool = False
     use_libraries: bool = False
     library_key: str = ""
     library_id: str = ""
+    library_keys: list[str] = []
+    library_ids: list[str] = []
 
     def wants_library(self) -> bool:
         from donna_api.library_context import library_opt_in
@@ -83,13 +85,39 @@ class ChatIn(BaseModel):
             use_libraries=self.use_libraries,
             library_key=self.library_key,
             library_id=self.library_id,
+            library_keys=self.library_keys,
+            library_ids=self.library_ids,
         )
 
     def selected_library_key(self) -> str:
-        return (self.library_key or "").strip()
+        keys = self.selected_library_keys()
+        return keys[0] if keys else ""
 
     def selected_library_id(self) -> str:
-        return (self.library_id or "").strip()
+        ids = self.selected_library_ids()
+        return ids[0] if ids else ""
+
+    def selected_library_keys(self) -> list[str]:
+        from donna_api.library_context import normalize_library_keys
+
+        keys, _ids = normalize_library_keys(
+            self.library_key,
+            self.library_id,
+            library_keys=list(self.library_keys or []),
+            library_ids=list(self.library_ids or []),
+        )
+        return keys
+
+    def selected_library_ids(self) -> list[str]:
+        from donna_api.library_context import normalize_library_keys
+
+        _keys, ids = normalize_library_keys(
+            self.library_key,
+            self.library_id,
+            library_keys=list(self.library_keys or []),
+            library_ids=list(self.library_ids or []),
+        )
+        return ids
 
 
 class PlanIn(BaseModel):
@@ -116,6 +144,8 @@ class RetrieveIn(BaseModel):
     use_libraries: bool = False
     library_key: str = ""
     library_id: str = ""
+    library_keys: list[str] = []
+    library_ids: list[str] = []
 
     def wants_library(self) -> bool:
         from donna_api.library_context import library_opt_in
@@ -125,6 +155,8 @@ class RetrieveIn(BaseModel):
             use_libraries=self.use_libraries,
             library_key=self.library_key,
             library_id=self.library_id,
+            library_keys=self.library_keys,
+            library_ids=self.library_ids,
         )
 
 
@@ -147,6 +179,8 @@ class ToolIn(BaseModel):
     use_libraries: bool = False
     library_key: str = ""
     library_id: str = ""
+    library_keys: list[str] = []
+    library_ids: list[str] = []
 
     def wants_library(self) -> bool:
         from donna_api.library_context import library_opt_in
@@ -156,6 +190,8 @@ class ToolIn(BaseModel):
             use_libraries=self.use_libraries,
             library_key=self.library_key,
             library_id=self.library_id,
+            library_keys=self.library_keys,
+            library_ids=self.library_ids,
         )
 
 
@@ -284,6 +320,8 @@ def invoke_closed_tool(
             library_retrieval=body.wants_library(),
             library_key=getattr(body, "library_key", "") or "",
             library_id=getattr(body, "library_id", "") or "",
+            library_keys=list(getattr(body, "library_keys", None) or []),
+            library_ids=list(getattr(body, "library_ids", None) or []),
         )
         mode = "fts"
         if hits:
@@ -313,6 +351,8 @@ def invoke_closed_tool(
                     library_on=True,
                     library_key=getattr(body, "library_key", "") or "",
                     library_id=getattr(body, "library_id", "") or "",
+                    library_keys=list(getattr(body, "library_keys", None) or []),
+                    library_ids=list(getattr(body, "library_ids", None) or []),
                 )
             )
         return {
@@ -320,6 +360,7 @@ def invoke_closed_tool(
             "files": rows,
             "library_retrieval": body.wants_library(),
             "library_key": getattr(body, "library_key", "") or "",
+            "library_keys": list(getattr(body, "library_keys", None) or []),
         }
     if name == "read_file":
         if not body.file_id:
@@ -394,6 +435,8 @@ def retrieve(
         library_retrieval=body.wants_library(),
         library_key=getattr(body, "library_key", "") or "",
         library_id=getattr(body, "library_id", "") or "",
+        library_keys=list(getattr(body, "library_keys", None) or []),
+        library_ids=list(getattr(body, "library_ids", None) or []),
     )
     mode = "fts"
     if any(h.get("source") == "hybrid" for h in hits):
@@ -467,6 +510,41 @@ def list_messages(conversation_id: str, db: Session = Depends(get_db), actor: Ac
             }
         )
     return {"messages": out, "model_name": convo.model_name}
+
+
+class ConversationNoteIn(BaseModel):
+    content: str
+    role: str = "assistant"
+
+
+@router.post("/conversations/{conversation_id}/messages")
+def append_conversation_message(
+    conversation_id: str,
+    body: ConversationNoteIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    """Append a short assistant note (U2 ingest/promote status) into an existing thread."""
+    convo = db.get(Conversation, conversation_id)
+    if convo is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    _get_matter(db, actor, convo.matter_id)
+    role = (body.role or "assistant").strip().lower()
+    if role != "assistant":
+        raise HTTPException(status_code=400, detail="only assistant notes are allowed")
+    content = (body.content or "").strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="content required")
+    if len(content) > 2000:
+        content = content[:2000]
+    msg = Message(conversation_id=convo.id, role="assistant", content=content)
+    db.add(msg)
+    db.flush()
+    audit(db, actor.id, actor.org_id, "conversation.note", "message", msg.id)
+    db.commit()
+    db.refresh(msg)
+    return {"message": {"id": msg.id, "role": msg.role, "content": msg.content, "citations": []}}
+
 
 
 def _ensure_convo(db: Session, matter, actor: Actor, body_convo_id: str | None, title: str, agent_id: str, model: str):
@@ -731,6 +809,8 @@ def chat_stream(
                 library_retrieval=body.wants_library(),
                 library_key=body.selected_library_key(),
                 library_id=body.selected_library_id(),
+                library_keys=body.selected_library_keys(),
+                library_ids=body.selected_library_ids(),
             )
         except (InferenceNotConfigured, EgressDenied) as exc:
             counsel_view = {
@@ -833,6 +913,8 @@ def chat_stream(
             library_retrieval=body.wants_library(),
             library_key=body.selected_library_key(),
             library_id=body.selected_library_id(),
+            library_keys=body.selected_library_keys(),
+            library_ids=body.selected_library_ids(),
         )
     prior = (
         db.query(Message)

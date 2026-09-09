@@ -1,9 +1,9 @@
-"""F3: Matter + Library agent context helpers.
+"""F3/U1: Matter + Library agent context helpers.
 
 Matter vault files are always available to Counsel on an open matter.
-When a Library is enabled/selected for the Legal Assistant run, ALL files in
-that library (or the whole firm shelf when only the On flag is set) become
-available for context packing, list/read tools, and retrieval — not chrome-only.
+When one or more Libraries are selected for the Legal Assistant run, ALL files
+in those libraries become available for context packing, list/read tools, and
+retrieval — not chrome-only. Empty selection = Library off (fail-closed).
 """
 
 from __future__ import annotations
@@ -14,25 +14,53 @@ from donna_api.memory import library_retrievable
 from donna_api.models import LibraryCollection, LibraryItem
 
 
+def _dedupe(values: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for v in values:
+        if v in seen:
+            continue
+        seen.add(v)
+        out.append(v)
+    return out
+
+
+def normalize_library_key(library_key: str = "", library_id: str = "") -> tuple[str, str]:
+    """Return (key, id) stripped; empty strings when unset."""
+    return (library_key or "").strip(), (library_id or "").strip()
+
+
+def normalize_library_keys(
+    library_key: str = "",
+    library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Merge single + multi selectors into ordered unique (keys, ids)."""
+    keys = [str(k).strip() for k in (library_keys or []) if str(k or "").strip()]
+    ids = [str(i).strip() for i in (library_ids or []) if str(i or "").strip()]
+    k, lid = normalize_library_key(library_key, library_id)
+    if k:
+        keys = [k, *keys]
+    if lid:
+        ids = [lid, *ids]
+    return _dedupe(keys), _dedupe(ids)
+
+
 def library_opt_in(
     *,
     library_retrieval: bool = False,
     use_libraries: bool = False,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> bool:
     """True when the run opted into Library enrichment (flag and/or selection)."""
-    return bool(
-        library_retrieval
-        or use_libraries
-        or (library_key or "").strip()
-        or (library_id or "").strip()
+    keys, ids = normalize_library_keys(
+        library_key, library_id, library_keys=library_keys, library_ids=library_ids
     )
-
-
-def normalize_library_key(library_key: str = "", library_id: str = "") -> tuple[str, str]:
-    """Return (key, id) stripped; empty strings when unset."""
-    return (library_key or "").strip(), (library_id or "").strip()
+    return bool(library_retrieval or use_libraries or keys or ids)
 
 
 def resolve_library_collection(
@@ -57,6 +85,36 @@ def resolve_library_collection(
     return None
 
 
+def resolve_library_collections(
+    db: Session,
+    org_id: str,
+    *,
+    library_key: str = "",
+    library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
+) -> list[LibraryCollection]:
+    """Resolve zero or more selected Library collections (U1 multi-select)."""
+    keys, ids = normalize_library_keys(
+        library_key, library_id, library_keys=library_keys, library_ids=library_ids
+    )
+    if not keys and not ids:
+        return []
+    found: list[LibraryCollection] = []
+    seen: set[str] = set()
+    for lid in ids:
+        coll = resolve_library_collection(db, org_id, library_id=lid)
+        if coll is not None and coll.id not in seen:
+            seen.add(coll.id)
+            found.append(coll)
+    for key in keys:
+        coll = resolve_library_collection(db, org_id, library_key=key)
+        if coll is not None and coll.id not in seen:
+            seen.add(coll.id)
+            found.append(coll)
+    return found
+
+
 def library_items_for_run(
     db: Session,
     org_id: str,
@@ -64,27 +122,36 @@ def library_items_for_run(
     library_on: bool,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> list[tuple[LibraryItem, LibraryCollection | None]]:
     """ALL retrievable Library files for this run (empty when Library off).
 
     - Off → [].
-    - On + library_key/library_id → that collection only.
-    - On without selection → all approved org shelf items (compat until F4 dropdown).
+    - On + one/more library_key(s)/library_id(s) → union of those collections.
+    - On without selection → all approved org shelf items (compat until F4/U1).
     """
     if not library_on or not (org_id or "").strip():
         return []
-    key, lid = normalize_library_key(library_key, library_id)
+    keys, ids = normalize_library_keys(
+        library_key, library_id, library_keys=library_keys, library_ids=library_ids
+    )
     q = db.query(LibraryItem).filter(LibraryItem.org_id == org_id)
-    coll: LibraryCollection | None = None
-    if key or lid:
-        coll = resolve_library_collection(db, org_id, library_key=key, library_id=lid)
-        if coll is None:
-            return []
-        q = q.filter(LibraryItem.collection_id == coll.id)
-    items = q.order_by(LibraryItem.created_at.desc()).all()
     coll_cache: dict[str, LibraryCollection | None] = {}
-    if coll is not None:
-        coll_cache[coll.id] = coll
+    if keys or ids:
+        colls = resolve_library_collections(
+            db,
+            org_id,
+            library_keys=keys,
+            library_ids=ids,
+        )
+        if not colls:
+            return []
+        coll_ids = [c.id for c in colls]
+        for c in colls:
+            coll_cache[c.id] = c
+        q = q.filter(LibraryItem.collection_id.in_(coll_ids))
+    items = q.order_by(LibraryItem.created_at.desc()).all()
     out: list[tuple[LibraryItem, LibraryCollection | None]] = []
     for item in items:
         if not library_retrievable(item, library_on=True):
@@ -104,6 +171,8 @@ def library_file_rows(
     library_on: bool,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> list[dict]:
     """Serializable Library file descriptors for tools / context."""
     rows: list[dict] = []
@@ -113,6 +182,8 @@ def library_file_rows(
         library_on=library_on,
         library_key=library_key,
         library_id=library_id,
+        library_keys=library_keys,
+        library_ids=library_ids,
     ):
         fname = (item.filename or "").strip() or (item.title or "library-item")
         rows.append(
@@ -138,6 +209,8 @@ def format_library_context_lines(
     library_on: bool,
     library_key: str = "",
     library_id: str = "",
+    library_keys: list[str] | None = None,
+    library_ids: list[str] | None = None,
 ) -> list[str]:
     """Human-readable context lines for Counsel system pack."""
     if not library_on:
@@ -151,23 +224,28 @@ def format_library_context_lines(
         library_on=True,
         library_key=library_key,
         library_id=library_id,
+        library_keys=library_keys,
+        library_ids=library_ids,
     )
-    key, lid = normalize_library_key(library_key, library_id)
-    if key or lid:
-        coll = resolve_library_collection(db, org_id, library_key=key, library_id=lid)
-        label = (coll.name if coll else "") or key or lid
-        names = ", ".join(
-            ((item.filename or "").strip() or (item.title or "library-item")) for item, _ in pairs
-        ) or "(no files)"
-        return [
-            f"Library retrieval: on — selected Library '{label}' ({coll.key if coll else key or lid}).",
-            f"Library files (auto-available with Matter files): {names}",
-            "Use list_files / read_file / search_vault to work Matter + this Library. "
-            "Chat history is already in the thread.",
-        ]
+    keys, ids = normalize_library_keys(
+        library_key, library_id, library_keys=library_keys, library_ids=library_ids
+    )
     names = ", ".join(
         ((item.filename or "").strip() or (item.title or "library-item")) for item, _ in pairs
     ) or "(no files)"
+    if keys or ids:
+        colls = resolve_library_collections(
+            db, org_id, library_keys=keys, library_ids=ids
+        )
+        labels = [((c.name or "").strip() or c.key) for c in colls] or (keys or ids)
+        label = ", ".join(labels)
+        keys_joined = ", ".join(c.key for c in colls) or ", ".join(keys or ids)
+        return [
+            f"Library retrieval: on — selected Libraries: {label} ({keys_joined}).",
+            f"Library files (auto-available with Matter files): {names}",
+            "Use list_files / read_file / search_vault to work Matter + these Libraries. "
+            "Chat history is already in the thread.",
+        ]
     return [
         "Library retrieval: on — firm Library shelf files are auto-available with Matter files.",
         f"Library files: {names}",
