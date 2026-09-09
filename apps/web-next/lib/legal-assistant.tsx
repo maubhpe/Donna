@@ -1508,18 +1508,18 @@ export function LegalAssistant({
             >
               <SelectTrigger
                 className="h-9 w-9 shrink-0 justify-center gap-0 px-0 shadow-sm hover:bg-[var(--surface)] [&>svg]:hidden"
-                aria-label={model ? `Model: ${model}` : "Model"}
-                title={model || "Model"}
+                aria-label={`Model: ${model || "unconfigured"}`}
+                title={model || "unconfigured"}
               >
                 <span className="pointer-events-none flex items-center justify-center" aria-hidden>
                   <Icon.Robot />
                 </span>
-                <SelectValue placeholder="Model" className="sr-only" />
+                <SelectValue placeholder="unconfigured" className="sr-only" />
               </SelectTrigger>
-              <SelectContent align="start" className="min-w-[12rem]">
+              <SelectContent side="top" align="start" className="min-w-[12rem]">
                 {models.map((m) => (
                   <SelectItem key={m} value={m}>
-                    {m}
+                    {m || "unconfigured"}
                   </SelectItem>
                 ))}
               </SelectContent>
