@@ -1307,16 +1307,22 @@ export function LegalAssistant({
               <Icon.Plus />
             </Button>
 
-            <span className="sr-only">Model</span>
             <Select
               value={model || undefined}
               disabled={!models.length}
               onValueChange={(value) => setModel(value)}
             >
-              <SelectTrigger className="h-9 min-w-[8rem] max-w-full" aria-label="Model">
-                <SelectValue placeholder="Model" />
+              <SelectTrigger
+                className="h-9 w-9 shrink-0 justify-center gap-0 px-0 shadow-sm hover:bg-[var(--surface)] [&>svg]:hidden"
+                aria-label={model ? `Model: ${model}` : "Model"}
+                title={model || "Model"}
+              >
+                <span className="pointer-events-none flex items-center justify-center" aria-hidden>
+                  <Icon.Robot />
+                </span>
+                <SelectValue placeholder="Model" className="sr-only" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent align="start" className="min-w-[12rem]">
                 {models.map((m) => (
                   <SelectItem key={m} value={m}>
                     {m}
