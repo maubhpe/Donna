@@ -15,7 +15,7 @@ from donna_harness.policy import (
     resolve_tool as canonical_tool,
 )
 
-WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable"})
+WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable", "produce_office", "draft_docx", "draft_office"})
 MAX_STEPS = 8
 
 InvokeTool = Callable[..., Any]
@@ -78,6 +78,9 @@ _TOOL_HELP = {
     "write_output": "Write a deliverable into the matter output folder.",
     "write_deliverable": "Draft a deliverable into the local output folder.",
     "edit_output": "Replace an existing deliverable by output_id.",
+    "produce_office": "Produce a local DOCX/XLSX/PPTX matter artifact (Draft DOCX, form-fill, or export last answer) and return a download chip URL.",
+    "draft_docx": "Alias of produce_office for drafting a Word file.",
+    "draft_office": "Alias of produce_office.",
 }
 
 
@@ -134,6 +137,32 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
             "mime": {"type": "string"},
         },
         "edit_output": {"output_id": {"type": "string"}, "content": {"type": "string"}},
+        "produce_office": {
+            "format": {"type": "string", "description": "docx | xlsx | pptx"},
+            "filename": {"type": "string"},
+            "title": {"type": "string"},
+            "content": {"type": "string"},
+            "fields": {"type": "object", "description": "Form-Template placeholder values"},
+            "template_item_id": {"type": "string", "description": "Library item id for Form-Template fill"},
+            "source": {"type": "string", "description": "content (default) | last_answer"},
+        },
+        "draft_docx": {
+            "filename": {"type": "string"},
+            "title": {"type": "string"},
+            "content": {"type": "string"},
+            "fields": {"type": "object"},
+            "template_item_id": {"type": "string"},
+            "source": {"type": "string"},
+        },
+        "draft_office": {
+            "format": {"type": "string"},
+            "filename": {"type": "string"},
+            "title": {"type": "string"},
+            "content": {"type": "string"},
+            "fields": {"type": "object"},
+            "template_item_id": {"type": "string"},
+            "source": {"type": "string"},
+        },
     }
     required = {
         "vault_search": ["query"],
@@ -145,6 +174,9 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
         "write_output": ["content"],
         "write_deliverable": ["content"],
         "edit_output": ["output_id", "content"],
+        "produce_office": [],
+        "draft_docx": [],
+        "draft_office": [],
     }
     names = sorted(set(CLOSED_TOOLS) | set(TOOL_ALIASES))
     out = []
@@ -220,7 +252,7 @@ def run_tool_loop(
             result = _exec_tool(invoke_tool, call, slugs, box)
             box.events.append({"type": "tool", "name": call["name"], "status": "approved"})
             canon = canonical_tool(call["name"])
-            if canon in {"write_output", "edit_output"} and isinstance(result, dict):
+            if canon in {"write_output", "edit_output", "produce_office"} and isinstance(result, dict):
                 box.artifacts.append(result)
         box.pending_writes = []
         box.status = "running"
@@ -250,13 +282,13 @@ def run_tool_loop(
                 box.messages.append({"role": "tool", "name": name, "content": str(exc)})
                 continue
             call = {**call, "name": canon}
-            if require_approve_writes and canon in {"write_output", "edit_output"}:
+            if require_approve_writes and canon in {"write_output", "edit_output", "produce_office"}:
                 held.append(call)
                 box.events.append({"type": "interrupt", "name": canon, "status": "awaiting_approval"})
                 continue
             result = _exec_tool(invoke_tool, call, slugs, box)
             box.events.append({"type": "tool", "name": canon, "status": "ok"})
-            if canon in {"write_output", "edit_output"} and isinstance(result, dict):
+            if canon in {"write_output", "edit_output", "produce_office"} and isinstance(result, dict):
                 box.artifacts.append(result)
         if held:
             box.pending_writes = held

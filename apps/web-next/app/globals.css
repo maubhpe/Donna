@@ -1187,6 +1187,43 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
   background: var(--elevated);
 }
+
+/* U4: Office produce download chip under assistant reply */
+.chat-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+.chat-download-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary, #5b7cfa) 35%, var(--border));
+  background: color-mix(in srgb, var(--primary, #5b7cfa) 10%, var(--surface));
+  box-shadow: var(--shadow-soft);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-download-chip:hover {
+  border-color: color-mix(in srgb, var(--primary, #5b7cfa) 55%, var(--border));
+  background: var(--elevated);
+}
+.chat-download-chip::before {
+  content: "↓";
+  margin-right: 0.35rem;
+  opacity: 0.75;
+  font-weight: 700;
+}
 .cite-sheet {
   gap: 0.85rem;
 }

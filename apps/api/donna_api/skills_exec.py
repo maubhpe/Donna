@@ -17,7 +17,7 @@ SKILL_TO_TOOLS = {
     "read_matter_files": ["read_file", "list_files"],
     "search_vault": ["vault_search"],
     "cite_sources": ["cite"],
-    "write_deliverable": ["write_output"],
+    "write_deliverable": ["write_output", "produce_office"],
     "web_search": ["web_search"],
     "fetch_url": ["http_fetch", "fetch_url"],
     "bash_sandbox": ["bash", "bash_sandbox"],

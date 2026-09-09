@@ -10,13 +10,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { api } from "./api";
+import { api, csrfToken } from "./api";
 import { CitationChips } from "./citations";
 import { AssistantMarkdown } from "./markdown";
 import { queryKeys } from "./query";
 import * as Icon from "./icons";
 import { type MatterRow, touchRecent } from "./recents";
-import { streamChat, type ChatEvent, type CitationPin } from "./stream";
+import { streamChat, type ArtifactChip, type ChatEvent, type CitationPin } from "./stream";
 
 type AgentRow = {
   id: string;
@@ -26,7 +26,7 @@ type AgentRow = {
   enabled?: boolean;
 };
 
-type Msg = { id: string; role: string; content: string; citations?: CitationPin[] };
+type Msg = { id: string; role: string; content: string; citations?: CitationPin[]; artifacts?: ArtifactChip[] };
 
 type PlanStep = {
   id: string;
@@ -80,6 +80,78 @@ const WORKER_LABELS: Record<string, string> = {
   playbook: "Playbook",
   chief_of_staff: "Coordinate",
 };
+
+
+function normalizeArtifact(raw: ArtifactChip | null | undefined): ArtifactChip | null {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id || raw.output_id || "").trim();
+  const filename = String(raw.filename || "").trim() || "download";
+  let download = String(raw.download_url || raw.url || "").trim();
+  if (!download && id) download = `/v1/outputs/${id}/download`;
+  if (!download) return null;
+  return {
+    id,
+    filename,
+    mime: raw.mime || "",
+    download_url: download,
+    byte_size: raw.byte_size,
+    format: raw.format,
+  };
+}
+
+async function downloadArtifact(art: ArtifactChip) {
+  const href = art.download_url || art.url;
+  if (!href) throw new Error("missing download url");
+  const res = await fetch(href, { credentials: "include", headers: { "X-CSRF-Token": csrfToken() } });
+  const buf = await res.arrayBuffer();
+  if (!res.ok) {
+    const text = new TextDecoder().decode(buf);
+    let detail = res.statusText || "download failed";
+    try {
+      const data = JSON.parse(text) as { detail?: unknown };
+      if (typeof data.detail === "string") detail = data.detail;
+    } catch {
+      if (text.trim()) detail = text.slice(0, 200);
+    }
+    throw new Error(detail);
+  }
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = /filename="([^"]+)"/i.exec(cd);
+  const filename = m?.[1] || art.filename || "download";
+  const blob = new Blob([buf], { type: art.mime || "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function DownloadChips({ artifacts }: { artifacts?: ArtifactChip[] }) {
+  const chips = (artifacts || []).map(normalizeArtifact).filter(Boolean) as ArtifactChip[];
+  if (!chips.length) return null;
+  return (
+    <div className="chat-downloads" aria-label="Downloads">
+      {chips.map((art, i) => (
+        <button
+          key={`${art.id || art.download_url || art.filename}-${i}`}
+          type="button"
+          className="chat-download-chip"
+          title={`Download ${art.filename}`}
+          onClick={() => {
+            void downloadArtifact(art).catch((err) => {
+              console.error(err);
+            });
+          }}
+        >
+          {art.filename}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function stepLabel(s: PlanStep): string {
   if (s.label?.trim()) return s.label.trim();
@@ -350,6 +422,7 @@ export function LegalAssistant({
       (hist.messages || []).map((m) => ({
         ...m,
         citations: Array.isArray(m.citations) ? m.citations : [],
+        artifacts: Array.isArray((m as Msg).artifacts) ? (m as Msg).artifacts : [],
       })),
     );
     if (hist.model_name) setModel(hist.model_name);
@@ -546,6 +619,35 @@ export function LegalAssistant({
               }
               return next;
             });
+          }
+          if (ev.type === "artifact" && ev.artifact) {
+            const chip = normalizeArtifact(ev.artifact);
+            if (chip) {
+              setMessages((m) => {
+                const next = [...m];
+                const last = next[next.length - 1];
+                if (last && (last.id === "stream" || last.role === "assistant")) {
+                  const prev = Array.isArray(last.artifacts) ? last.artifacts : [];
+                  const dup = prev.some(
+                    (a) =>
+                      (a.id && chip.id && a.id === chip.id) ||
+                      (a.download_url && a.download_url === chip.download_url),
+                  );
+                  next[next.length - 1] = {
+                    ...last,
+                    artifacts: dup ? prev : [...prev, chip],
+                  };
+                } else {
+                  next.push({
+                    id: "stream",
+                    role: "assistant",
+                    content: assistant,
+                    artifacts: [chip],
+                  });
+                }
+                return next;
+              });
+            }
           }
           if (ev.type === "token" && ev.text) {
             assistant += ev.text;
@@ -1139,6 +1241,7 @@ export function LegalAssistant({
         {messages.map((m) => (
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-msg"}>
             {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
+            {m.role === "user" ? null : <DownloadChips artifacts={m.artifacts} />}
             {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
           </div>
         ))}

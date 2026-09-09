@@ -175,6 +175,13 @@ class ToolIn(BaseModel):
     ordinal: int | None = None
     start: int | None = None
     end: int | None = None
+    # U4 office produce
+    format: str = ""
+    title: str = ""
+    source: str = "content"
+    template_item_id: str = ""
+    fields: dict = {}
+    conversation_id: str | None = None
     library_retrieval: bool = False
     use_libraries: bool = False
     library_key: str = ""
@@ -374,31 +381,46 @@ def invoke_closed_tool(
         return {"tool": name, "filename": f.filename, "content": "\n".join(c.text for c in chunks[:12])}
     if name == "grep_files":
         return {"tool": name, "hits": _grep(db, matter.id, body.pattern or body.query)}
-    if name in {"write_output", "edit_output"}:
+    if name in {"write_output", "edit_output", "produce_office"}:
         if not _can_edit(db, actor, matter):
             raise HTTPException(status_code=403, detail="cannot write outputs")
-        if name == "edit_output" and body.output_id:
-            row = db.get(Output, body.output_id)
-            if row is None or row.matter_id != matter.id:
-                raise HTTPException(status_code=404, detail="output not found")
-            row.filename = body.filename or row.filename
-            if body.content:
-                row.text_body = body.content
-                row.byte_size = len(body.content.encode("utf-8"))
-            db.commit()
-            return {"tool": name, "output": {"id": row.id, "filename": row.filename, "byte_size": row.byte_size}}
-        content = body.content or ""
-        row = Output(
-            matter_id=matter.id,
-            filename=body.filename or "deliverable.md",
-            mime="text/markdown" if (body.filename or "").endswith(".md") else "text/plain",
-            text_body=content,
-            byte_size=len(content.encode("utf-8")),
-            created_by=actor.id,
+        from donna_api.sandbox import Sandbox
+
+        box = Sandbox(
+            db,
+            config,
+            matter.id,
+            actor.id,
+            org_id=actor.org_id,
+            conversation_id=body.conversation_id or "",
+            library_retrieval=body.wants_library(),
+            library_key=body.library_key or "",
+            library_id=body.library_id or "",
+            library_keys=list(body.library_keys or []),
+            library_ids=list(body.library_ids or []),
         )
-        db.add(row)
+        if name == "edit_output":
+            result = box.edit_output(output_id=body.output_id or "", content=body.content or "")
+        elif name == "produce_office":
+            result = box.produce_office(
+                format=body.format or "docx",
+                filename=body.filename or "",
+                title=body.title or "",
+                content=body.content or "",
+                fields=dict(body.fields or {}),
+                template_item_id=body.template_item_id or "",
+                source=body.source or "content",
+            )
+        else:
+            result = box.write_output(
+                filename=body.filename or "deliverable.md",
+                content=body.content or "",
+                mime="text/markdown" if (body.filename or "").endswith(".md") else "text/plain",
+            )
+        if not result.ok:
+            raise HTTPException(status_code=400, detail=result.error or "tool failed")
         db.commit()
-        return {"tool": name, "output": {"id": row.id, "filename": row.filename, "byte_size": row.byte_size}}
+        return {"tool": name, "output": result.data, "artifact": result.data}
     if name == "cite":
         pin = emit_cite(
             db,
@@ -498,15 +520,19 @@ def list_messages(conversation_id: str, db: Session = Depends(get_db), actor: Ac
         raise HTTPException(status_code=404, detail="conversation not found")
     _get_matter(db, actor, convo.matter_id)
     msgs = db.query(Message).filter(Message.conversation_id == convo.id).order_by(Message.created_at).all()
+    from donna_api.message_artifacts import artifact_payload, split_artifacts
+
     out = []
     for m in msgs:
         cites = db.query(Citation).filter(Citation.message_id == m.id).all()
+        display, arts = split_artifacts(m.content or "")
         out.append(
             {
                 "id": m.id,
                 "role": m.role,
-                "content": m.content,
+                "content": display if m.role == "assistant" else m.content,
                 "citations": [pin_from_citation(c) for c in cites],
+                "artifacts": [artifact_payload(a) for a in arts],
             }
         )
     return {"messages": out, "model_name": convo.model_name}
@@ -974,9 +1000,11 @@ def chat_stream(
             # Counsel tool loop already ran; stream final text (+ any tool events).
             for ev in list(stored_counsel.get("events") or []):
                 yield _sse(ev if isinstance(ev, dict) else {"type": "tool", "raw": str(ev)})
+            from donna_api.message_artifacts import artifact_payload as _art_payload
+
             for art in list(stored_counsel.get("artifacts") or []):
                 if isinstance(art, dict):
-                    yield _sse({"type": "artifact", "artifact": art})
+                    yield _sse({"type": "artifact", "artifact": _art_payload(art)})
             counsel_text = str(stored_counsel.get("text") or "")
             if counsel_text:
                 parts.append(counsel_text)
@@ -1033,7 +1061,20 @@ def chat_stream(
             tokens_estimated = True
         db2 = session_factory()()
         try:
-            assistant = Message(conversation_id=convo_id, role="assistant", content=text)
+            from donna_api.message_artifacts import attach_artifacts, artifact_payload
+
+            counsel_arts = []
+            if stored_use_counsel and stored_counsel is not None:
+                counsel_arts = [
+                    artifact_payload(a)
+                    for a in list(stored_counsel.get("artifacts") or [])
+                    if isinstance(a, dict)
+                ]
+            assistant = Message(
+                conversation_id=convo_id,
+                role="assistant",
+                content=attach_artifacts(text, counsel_arts),
+            )
             db2.add(assistant)
             db2.flush()
             if stored_hits:
