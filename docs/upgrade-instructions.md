@@ -1,8 +1,12 @@
+> **Historical execution spec.** Phases below describe an earlier upgrade track (including opt-in workforce / Team). **Shipped posture:** Legal Assistant always Single (no Team chip); Send is approval; multi-step jobs use **Workflows** canvas; see [product-ui.md](product-ui.md) and [update-status.md](update-status.md). Keep Apache-2.0 / MIT — never AGPL. Use this file only as background for harness/playbook contracts; do not revive Team as the lawyer path.
+
+---
+
 # Upgrade instructions (for coding agents)
 
 Read this file **end to end** before editing code. Then execute **one phase per branch/PR**. Do not start phase N+1 until phase N definition of done passes. If a check fails, stop and report the failing check plus the files you touched.
 
-**Pending / done / Test Pending is tracked in [`docs/update-status.md`](update-status.md).** That file is the source of truth for what is already landed and what is still open. This file is the execution spec (contracts, files to touch, stop-ifs). After reading this spec, open `update-status.md` and execute the next unfinished phase.
+**Current tip posture** is summarized in [`docs/update-status.md`](update-status.md). The long workforce-era checklist is archived at [`docs/archive/update-status-2026-09-04.md`](archive/update-status-2026-09-04.md). This file remains an execution-spec archive (contracts / stop-ifs), not live Team-chip instructions.
 
 This document turns Donna from a Harvey-shaped control plane (nav labels + FastAPI glue) into a matter-native legal work engine. It is an execution spec, not product marketing.
 

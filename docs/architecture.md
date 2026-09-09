@@ -28,16 +28,16 @@ Donna is a local-first Harvey.AI-like legal work platform. The model is replacea
 - `apps/web` — legacy Python donna_web kept in tree (not the Compose primary UI).
 - `apps/api` — FastAPI. `/health` and `/ready` load `DONNA_CONFIG`.
 - `apps/worker` — ARQ on in-cluster Redis (DB poll fallback if `arq` is missing).
-- `packages/harness` — sandbox policy, SKILL.md, CoS planner.
+- `packages/harness` — sandbox policy, SKILL.md, Legal Assistant planner.
 - `packages/skills` — pack loader for `skills/*/SKILL.md`.
 - `packages/connectors` — Graph, MCP, generic HTTP, web_search, fetch_url remain off; enable refused.
 - `apps/office` — Word task pane served at `/office` on the API.
-- `skills/*/SKILL.md` — catalog packs. Enabled: read_matter_files, search_vault, cite_sources, write_deliverable. Disabled: web_search, fetch_url, bash_sandbox.
+- `skills/*/SKILL.md` — catalog packs (firm + system). Typical enabled closed packs: read_matter_files, search_vault, cite_sources, write_deliverable (includes `produce_office` for DOCX/XLSX/PPTX). Disabled by default: web_search, fetch_url, bash_sandbox. Administration → **Skills** Enable/Disable gates firm packs into Legal Assistant runs.
 
 ## Multi-agent
 
-Users chat with Chief of Staff. CoS plans and may assign Retriever, Reviewer, Drafter, Researcher, or custom workers. Specialists run in a network-off sandbox with closed tools. Per-agent fallback is allowlist-gated.
+Lawyers chat with **Legal Assistant** (Chief-of-Staff instructions by default). LA plans and may coordinate specialist Legal Workers. Specialists answer only to LA — they never face the user — and run in a network-off sandbox with closed tools. Per-agent fallback is allowlist-gated.
 
 ## Phases on disk
 
-P0: repo, config, installers, Compose, Helm, health. P1: auth, vault, cited CoS chat. P2: workers in use, skills CRUD, review tables, workflows, Admin skills/worker config. P3: Word add-in, connectors off, PCAI import recipes.
+Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Admin Skills / Agents; Review Tables; Workflows canvas; Word add-in path; connectors off until named.

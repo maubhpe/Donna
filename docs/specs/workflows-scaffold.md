@@ -12,7 +12,7 @@ Workflows are sequenced matter work on a **visual canvas**: edit nodes/edges, sa
 
 1. **Tools** — closed local capabilities the agent may call on a matter run
 2. **Files** — matter store (case vault inputs / run outputs for that matter)
-3. **Libraries** — opt-in firm shelf (**Library: None** or a named collection on the Legal Assistant matter bar)
+3. **Libraries** — opt-in firm shelf on the Legal Assistant matter bar (**Library: None** / **Library: (n)** / **Library: All**; multi-select checkboxes)
 4. **Matters** — open matter context; every workflow run is matter-scoped
 5. **Agent** — Legal Assistant (Chief of Staff) plans/coordinates; specialists answer only to LA (never face the user)
 6. **Skills** — user/firm catalog packs; **SPDX MIT / Apache / BSD only** (no AGPL)
