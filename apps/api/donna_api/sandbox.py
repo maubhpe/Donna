@@ -37,20 +37,28 @@ class Sandbox:
         library_retrieval: bool = False,
         library_key: str = "",
         library_id: str = "",
+        library_keys: list[str] | None = None,
+        library_ids: list[str] | None = None,
     ):
-        from donna_api.library_context import library_opt_in, normalize_library_key
+        from donna_api.library_context import library_opt_in, normalize_library_keys
 
         self.db = db
         self.config = config
         self.matter_id = matter_id
         self.actor_id = actor_id
         self.org_id = org_id or ""
-        # F3/L4: Library shelf opt-in + optional selected collection for this run.
-        self.library_key, self.library_id = normalize_library_key(library_key, library_id)
+        # F3/L4/U1: Library shelf opt-in + selected collection(s) for this run.
+        self.library_keys, self.library_ids = normalize_library_keys(
+            library_key, library_id, library_keys=library_keys, library_ids=library_ids
+        )
+        self.library_key = self.library_keys[0] if self.library_keys else ""
+        self.library_id = self.library_ids[0] if self.library_ids else ""
         self.library_retrieval = library_opt_in(
             library_retrieval=library_retrieval,
             library_key=self.library_key,
             library_id=self.library_id,
+            library_keys=self.library_keys,
+            library_ids=self.library_ids,
         )
         self.citations: list[dict] = []
         self._slugs = enabled_slugs(db)
@@ -94,6 +102,8 @@ class Sandbox:
                     library_on=True,
                     library_key=self.library_key,
                     library_id=self.library_id,
+                    library_keys=self.library_keys,
+                    library_ids=self.library_ids,
                 )
             )
         return ToolResult(
@@ -102,6 +112,7 @@ class Sandbox:
                 "files": rows,
                 "library_retrieval": self.library_retrieval,
                 "library_key": self.library_key,
+                "library_keys": self.library_keys,
             },
         )
 
@@ -138,6 +149,8 @@ class Sandbox:
                     library_on=True,
                     library_key=self.library_key,
                     library_id=self.library_id,
+                    library_keys=self.library_keys,
+                    library_ids=self.library_ids,
                 )
             }
             item = self.db.get(LibraryItem, file_id)
@@ -169,6 +182,8 @@ class Sandbox:
             library_retrieval=self.library_retrieval,
             library_key=self.library_key,
             library_id=self.library_id,
+            library_keys=self.library_keys,
+            library_ids=self.library_ids,
         )
         self.citations.extend(hits)
         return ToolResult(
@@ -177,6 +192,7 @@ class Sandbox:
                 "hits": hits,
                 "library_retrieval": self.library_retrieval,
                 "library_key": self.library_key,
+                "library_keys": self.library_keys,
                 "sources": sorted({str(h.get("source") or "") for h in hits if h.get("source")}),
             },
         )

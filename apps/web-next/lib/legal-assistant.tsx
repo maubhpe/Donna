@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
@@ -101,14 +101,51 @@ const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
 /** Legacy Team toggle key — cleared and ignored; LA always runs Single. */
 const WORKFORCE_KEY = "donna.workforceMode";
-/** Selected library collection key; empty = Library: None (fail-closed opt-out). */
+/** Selected library collection keys (JSON string[]); empty = Library: None (fail-closed). */
+const LIBRARY_COLLECTION_KEYS = "donna.libraryCollectionKeys";
+/** Legacy single-key F4 storage — migrated into LIBRARY_COLLECTION_KEYS. */
 const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
-/** Legacy L4 on/off flag — migrated once into LIBRARY_COLLECTION_KEY. */
+/** Legacy L4 on/off flag — migrated once into LIBRARY_COLLECTION_KEYS. */
 const LIBRARY_KEY_LEGACY = "donna.libraryRetrievalOn";
 export const ASSISTANT_DEBUG_KEY = "donna.assistantDebug";
 const LIBRARY_NONE = "none";
 const PLAYBOOK_NONE = "none";
 const WORKFLOW_NONE = "none";
+
+function readStoredLibraryKeys(): string[] {
+  try {
+    const rawMulti = (localStorage.getItem(LIBRARY_COLLECTION_KEYS) || "").trim();
+    if (rawMulti) {
+      const parsed = JSON.parse(rawMulti) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map((k) => String(k || "").trim()).filter(Boolean);
+      }
+    }
+    const single = (localStorage.getItem(LIBRARY_COLLECTION_KEY) || "").trim();
+    if (single && single !== LIBRARY_NONE) return [single];
+    if (localStorage.getItem(LIBRARY_KEY_LEGACY) === "1") return [];
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function persistLibraryKeys(keys: string[]) {
+  try {
+    localStorage.setItem(LIBRARY_COLLECTION_KEYS, JSON.stringify(keys));
+    localStorage.setItem(LIBRARY_COLLECTION_KEY, keys[0] || "");
+    localStorage.setItem(LIBRARY_KEY_LEGACY, keys.length ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+}
+
+function libraryControlLabel(keys: string[], collections: LibraryCollection[]): string {
+  const total = collections.length;
+  if (!keys.length) return "Library: None";
+  if (total > 0 && keys.length >= total) return "Library: All";
+  return `Library: (${keys.length})`;
+}
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
 const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
@@ -202,8 +239,10 @@ export function LegalAssistant({
   const [playbookKey, setPlaybookKey] = useState("");
   const [promptsSelectKey, setPromptsSelectKey] = useState(0);
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
-  /** F4: selected Library collection key; empty = Library: None (opt-out). */
-  const [libraryKey, setLibraryKey] = useState("");
+  /** U1: selected Library collection keys; empty = Library: None (opt-out). */
+  const [libraryKeys, setLibraryKeys] = useState<string[]>([]);
+  const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
+  const libraryMenuRef = useRef<HTMLDivElement>(null);
   const [debugOn, setDebugOn] = useState(false);
   const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
@@ -213,7 +252,6 @@ export function LegalAssistant({
   const [libraryCollections, setLibraryCollections] = useState<LibraryCollection[]>([]);
   const [promoteProposals, setPromoteProposals] = useState<PromoteProposal[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [uploadNote, setUploadNote] = useState("");
   const [showVaultHint, setShowVaultHint] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -225,20 +263,12 @@ export function LegalAssistant({
       setShowFirstPlaybook(localStorage.getItem(FIRST_PLAYBOOK_KEY) !== "1");
       // WF1: always Single — clear legacy Team toggle; do not read it.
       localStorage.removeItem(WORKFORCE_KEY);
-      const storedLib = (localStorage.getItem(LIBRARY_COLLECTION_KEY) || "").trim();
-      if (storedLib && storedLib !== LIBRARY_NONE) {
-        setLibraryKey(storedLib);
-      } else if (localStorage.getItem(LIBRARY_KEY_LEGACY) === "1") {
-        // Legacy On without a collection → stay None until lawyer picks one (fail-closed).
-        setLibraryKey("");
-      } else {
-        setLibraryKey("");
-      }
+      setLibraryKeys(readStoredLibraryKeys());
       setDebugOn(localStorage.getItem(ASSISTANT_DEBUG_KEY) === "1");
     } catch {
       setShowVaultHint(true);
       setShowFirstPlaybook(true);
-      setLibraryKey("");
+      setLibraryKeys([]);
       setDebugOn(false);
     }
   }, []);
@@ -270,7 +300,7 @@ export function LegalAssistant({
     const el = threadRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, pending, planSteps, planStatus, uploadNote, error, promoteProposals, promoteOpen]);
+  }, [messages, pending, planSteps, planStatus, error, promoteProposals, promoteOpen]);
 
   function dismissVaultHint() {
     setShowVaultHint(false);
@@ -294,7 +324,6 @@ export function LegalAssistant({
     setJournalRunId("");
     setRunSource("");
     setRunWorkforce(false);
-    setUploadNote("");
     setPromoteOpen(false);
     setPromotePreview("");
     setWorkflowId("");
@@ -337,7 +366,6 @@ export function LegalAssistant({
       setJournalRunId("");
       setRunSource("");
       setRunWorkforce(false);
-      setUploadNote("");
       setWorkflowId("");
       setPlaybookKey("");
       setPromoteOpen(false);
@@ -482,10 +510,12 @@ export function LegalAssistant({
           run: true,
           // WF1: always Single (Counsel tool loop); Team toggle removed.
           workforce: false,
-          // F4: Library selector → opt-in when a collection is chosen (None = off).
-          // F3 API: library_key scopes enrichment; library_retrieval mirrors selection.
-          library_retrieval: Boolean(libraryKey),
-          ...(libraryKey ? { library_key: libraryKey } : {}),
+          // U1: Library multi-select → opt-in when any collection chosen (None = off).
+          // F3/U1 API: library_keys scopes enrichment; library_retrieval mirrors selection.
+          library_retrieval: libraryKeys.length > 0,
+          ...(libraryKeys.length
+            ? { library_keys: libraryKeys, library_key: libraryKeys[0] }
+            : {}),
           ...extra,
         },
         (ev: ChatEvent) => {
@@ -645,7 +675,8 @@ export function LegalAssistant({
       });
       setPromoteProposals((prev) => prev.filter((p) => p.id !== id));
       if (res.proposal?.in_libraries) {
-        setUploadNote("In library");
+        const coll = res.proposal.collection_key || "library";
+        void appendAssistantNote(`In library (${coll})`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Promote approve failed");
@@ -671,14 +702,42 @@ export function LegalAssistant({
     }
   }
 
-  function setLibrarySelection(key: string) {
-    const next = key === LIBRARY_NONE ? "" : key;
-    setLibraryKey(next);
+  function setLibrarySelectionKeys(next: string[]) {
+    const uniq = Array.from(new Set(next.map((k) => k.trim()).filter(Boolean)));
+    setLibraryKeys(uniq);
+    persistLibraryKeys(uniq);
+  }
+
+  function clearLibrarySelection() {
+    setLibrarySelectionKeys([]);
+  }
+
+  function selectAllLibraries() {
+    setLibrarySelectionKeys(libraryCollections.map((c) => c.key));
+  }
+
+  function toggleLibraryKey(key: string) {
+    const on = libraryKeys.includes(key);
+    const next = on ? libraryKeys.filter((k) => k !== key) : [...libraryKeys, key];
+    setLibrarySelectionKeys(next);
+  }
+
+  async function appendAssistantNote(content: string) {
+    const note = (content || "").trim();
+    if (!note) return;
+    const localId = `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setMessages((m) => [...m, { id: localId, role: "assistant", content: note }]);
+    if (!convoId) return;
     try {
-      localStorage.setItem(LIBRARY_COLLECTION_KEY, next);
-      localStorage.setItem(LIBRARY_KEY_LEGACY, next ? "1" : "0");
+      const res = await api<{ message: Msg }>(`/conversations/${convoId}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ content: note, role: "assistant" }),
+      });
+      if (res.message?.id) {
+        setMessages((m) => m.map((row) => (row.id === localId ? { ...row, id: res.message.id } : row)));
+      }
     } catch {
-      /* ignore */
+      /* local bubble is enough if persist fails */
     }
   }
 
@@ -895,11 +954,11 @@ export function LegalAssistant({
     }
     dismissVaultHint();
     setUploading(true);
-    setUploadNote("");
     setError("");
-    const names: string[] = [];
     try {
       for (const file of Array.from(fileList)) {
+        const displayName = file.name;
+        await appendAssistantNote(`File ${displayName} uploaded, proceeding with ingest`);
         const fd = new FormData();
         fd.append("upload", file);
         const res = await api<{
@@ -911,22 +970,17 @@ export function LegalAssistant({
             ingest_engine?: string;
           };
         }>(`/matters/${matterId}/files`, { method: "POST", body: fd });
-        const fname = res.file?.filename || file.name;
+        const fname = res.file?.filename || displayName;
         const engine = res.file?.ingest_engine;
         const chunks = res.file?.chunk_count;
-        const extra =
-          res.file?.deduped
-            ? " (already in vault)"
-            : engine
-              ? ` · ${engine}${typeof chunks === "number" ? ` · ${chunks} chunk${chunks === 1 ? "" : "s"}` : ""}`
-              : "";
-        names.push(`${fname}${extra}`);
+        const bits: string[] = [`File ${fname} ingested into matter RAG`];
+        if (res.file?.deduped) bits.push("(already in vault)");
+        else {
+          if (engine) bits.push(engine);
+          if (typeof chunks === "number") bits.push(`${chunks} chunk${chunks === 1 ? "" : "s"}`);
+        }
+        await appendAssistantNote(bits.join(" · "));
       }
-      setUploadNote(
-        names.length === 1
-          ? `Ingested ${names[0]} into ${matterTitle || "this matter"} vault (matter RAG).`
-          : `Ingested ${names.length} files into ${matterTitle || "this matter"} vault (matter RAG).\n${names.join("\n")}`,
-      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
@@ -934,6 +988,32 @@ export function LegalAssistant({
       if (fileInput.current) fileInput.current.value = "";
     }
   }
+
+  const allLibrariesSelected =
+    libraryCollections.length > 0 && libraryKeys.length >= libraryCollections.length;
+  const libraryLabel = useMemo(
+    () => libraryControlLabel(libraryKeys, libraryCollections),
+    [libraryKeys, libraryCollections],
+  );
+
+  useEffect(() => {
+    if (!libraryMenuOpen) return;
+    function onDoc(ev: MouseEvent) {
+      const el = libraryMenuRef.current;
+      if (el && ev.target instanceof Node && !el.contains(ev.target)) {
+        setLibraryMenuOpen(false);
+      }
+    }
+    function onEsc(ev: globalThis.KeyboardEvent) {
+      if (ev.key === "Escape") setLibraryMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [libraryMenuOpen]);
 
   const empty = messages.length === 0;
   const helloName = helloUserLabel(sessionDisplayName, sessionEmail);
@@ -971,54 +1051,66 @@ export function LegalAssistant({
             </SelectContent>
           </Select>
         </div>
-        <Select
-          value={libraryKey || LIBRARY_NONE}
-          disabled={!ready}
-          onValueChange={setLibrarySelection}
-        >
-          <SelectTrigger
-            className="donna-select-chip"
+        <div className="la-library-menu" ref={libraryMenuRef}>
+          <button
+            type="button"
+            className="donna-select-chip la-library-trigger"
             aria-label="Library"
+            aria-haspopup="listbox"
+            aria-expanded={libraryMenuOpen}
+            disabled={!ready}
             title={
-              libraryKey
-                ? `Library on — ${(libraryCollections.find((c) => c.key === libraryKey)?.name || libraryKey)}`
+              libraryKeys.length
+                ? `Library on — ${libraryKeys
+                    .map((k) => libraryCollections.find((c) => c.key === k)?.name || k)
+                    .join(", ")}`
                 : "Library off — Matter files + chat only"
             }
+            onClick={() => setLibraryMenuOpen((o) => !o)}
           >
-            <SelectValue placeholder="Library: None" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={LIBRARY_NONE}>Library: None</SelectItem>
-            {libraryCollections.map((c) => (
-              <SelectItem key={c.key} value={c.key}>
-                Library: {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button
-          variant={debugOn ? "default" : "secondary"}
-          size="sm"
-          type="button"
-          aria-pressed={debugOn}
-          title={debugOn ? "Debug on — show Run / tool timeline" : "Debug off — Q&A only"}
-          onClick={() => toggleDebug()}
-        >
-          Debug: {debugOn ? "On" : "Off"}
-        </Button>
-        <Button variant="secondary" size="sm" type="button" disabled={!ready} onClick={newChat}>
-          New chat
-        </Button>
+            <span>{libraryLabel}</span>
+            <Icon.Chevron className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
+          </button>
+          {libraryMenuOpen ? (
+            <div className="la-library-panel" role="listbox" aria-label="Library collections">
+              <label className="la-library-option">
+                <input
+                  type="checkbox"
+                  checked={libraryKeys.length === 0}
+                  onChange={() => clearLibrarySelection()}
+                />
+                <span>None</span>
+              </label>
+              <label className="la-library-option">
+                <input
+                  type="checkbox"
+                  checked={allLibrariesSelected}
+                  disabled={!libraryCollections.length}
+                  onChange={(e) => {
+                    if (e.target.checked) selectAllLibraries();
+                    else clearLibrarySelection();
+                  }}
+                />
+                <span>All</span>
+              </label>
+              <div className="la-library-divider" />
+              {libraryCollections.map((c) => {
+                const checked = libraryKeys.includes(c.key);
+                return (
+                  <label key={c.key} className="la-library-option">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleLibraryKey(c.key)}
+                    />
+                    <span>{c.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       </div>
-      <p className="muted la-agent-context" role="status">
-        Agent context:{" "}
-        {matterId
-          ? libraryKey
-            ? `Matter files + Library ${libraryKey}`
-            : "Matter files"
-          : "Choose a matter — matter files are always available once open"}
-      </p>
-
       <div className="chat-thread" ref={threadRef}>
         {empty ? (
           <div className="chat-empty">
@@ -1188,7 +1280,6 @@ export function LegalAssistant({
             ) : null}
           </div>
         ))}
-        {uploadNote ? <p className="muted chat-upload-note">{uploadNote}</p> : null}
         {error ? (
           <p className="danger" role="alert">
             {error}

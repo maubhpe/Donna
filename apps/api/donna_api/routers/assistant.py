@@ -22,6 +22,8 @@ class AssistantIn(BaseModel):
     library_retrieval: bool = False
     library_key: str = ""
     library_id: str = ""
+    library_keys: list[str] = []
+    library_ids: list[str] = []
 
 
 class ResumeIn(BaseModel):
@@ -49,9 +51,17 @@ def counsel_turn(
             query=body.text,
             conversation_id=body.conversation_id,
             require_approve_writes=body.require_approve_writes,
-            library_retrieval=bool(body.library_retrieval or body.library_key or body.library_id),
+            library_retrieval=bool(
+                body.library_retrieval
+                or body.library_key
+                or body.library_id
+                or body.library_keys
+                or body.library_ids
+            ),
             library_key=(body.library_key or "").strip(),
             library_id=(body.library_id or "").strip(),
+            library_keys=list(body.library_keys or []),
+            library_ids=list(body.library_ids or []),
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
