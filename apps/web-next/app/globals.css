@@ -812,7 +812,8 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 
 /* Workflows — visual canvas (WF2/WF3) */
 .workflows-layout { min-height: 55vh; }
-.wf-layout { min-height: 62vh; }
+.wf-layout { min-height: 62vh; width: 100%; }
+.wf-layout > .history-detail { width: 100%; min-width: 0; }
 .wf-list-head {
   display: flex;
   align-items: center;
@@ -825,13 +826,20 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   gap: 0.35rem;
   flex-wrap: wrap;
 }
-.wf-detail { min-width: 0; }
+.wf-detail {
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .wf-editor {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
   min-height: 0;
   flex: 1;
+  width: 100%;
 }
 .wf-toolbar {
   display: flex;
@@ -856,6 +864,8 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   color: var(--muted);
 }
 .wf-canvas-shell {
+  width: 100%;
+  flex: 1 1 auto;
   height: min(58vh, 560px);
   min-height: 280px;
   border: 1px solid var(--border);

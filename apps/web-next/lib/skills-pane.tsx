@@ -586,7 +586,6 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
               </Button>
             </div>
           </div>
-          <Note>Enable a firm skill to make it available to Legal Assistant runs. Disabled firm skills stay in the catalog but are not offered to LA.</Note>
           {firmSkills.length === 0 ? (
             <Note>No firm skills seeded yet.</Note>
           ) : (
