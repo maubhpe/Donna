@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DragEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
@@ -336,6 +336,7 @@ export function LegalAssistant({
   const [libraryCollections, setLibraryCollections] = useState<LibraryCollection[]>([]);
   const [promoteProposals, setPromoteProposals] = useState<PromoteProposal[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [composerDragDepth, setComposerDragDepth] = useState(0);
   const [showVaultHint, setShowVaultHint] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1126,6 +1127,46 @@ export function LegalAssistant({
     }
   }
 
+  function dataTransferHasFiles(dt: DataTransfer | null | undefined): boolean {
+    if (!dt) return false;
+    return Array.from(dt.types || []).includes("Files");
+  }
+
+  function onComposerDragEnter(ev: DragEvent<HTMLDivElement>) {
+    if (!dataTransferHasFiles(ev.dataTransfer)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    setComposerDragDepth((d) => d + 1);
+  }
+
+  function onComposerDragOver(ev: DragEvent<HTMLDivElement>) {
+    if (!dataTransferHasFiles(ev.dataTransfer)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    // Same gate as (+): copy when upload can proceed; otherwise show "none".
+    const allow = ready && !pending && !uploading && Boolean(matterId);
+    ev.dataTransfer.dropEffect = allow ? "copy" : "none";
+  }
+
+  function onComposerDragLeave(ev: DragEvent<HTMLDivElement>) {
+    if (!dataTransferHasFiles(ev.dataTransfer)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    setComposerDragDepth((d) => Math.max(0, d - 1));
+  }
+
+  function onComposerDrop(ev: DragEvent<HTMLDivElement>) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    setComposerDragDepth(0);
+    const files = ev.dataTransfer?.files ?? null;
+    if (!files?.length) return;
+    // Mirror (+) availability: ignore while busy; onUploadSelected still
+    // owns matter-missing error + ingest chat messages.
+    if (!ready || pending || uploading) return;
+    void onUploadSelected(files);
+  }
+
   const allLibrariesSelected =
     libraryCollections.length > 0 && libraryKeys.length >= libraryCollections.length;
   const libraryLabel = useMemo(
@@ -1498,7 +1539,15 @@ export function LegalAssistant({
           </Select>
         </div>
 
-        <div className="chat-composer-box">
+        <div
+          className={
+            composerDragDepth > 0 ? "chat-composer-box chat-composer-box-dragover" : "chat-composer-box"
+          }
+          onDragEnter={onComposerDragEnter}
+          onDragOver={onComposerDragOver}
+          onDragLeave={onComposerDragLeave}
+          onDrop={onComposerDrop}
+        >
           <textarea
             ref={draftRef}
             value={draft}
