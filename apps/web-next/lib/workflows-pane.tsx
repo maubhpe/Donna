@@ -321,11 +321,13 @@ function StageBindPanel({
   const skillSet = new Set(skills);
 
   function toggleTool(name: string) {
+    if (!node) return;
     const next = toolSet.has(name) ? tools.filter((t) => t !== name) : [...tools, name];
     onChangeBinds(node.id, next, skills);
   }
 
   function toggleSkill(slug: string) {
+    if (!node) return;
     const next = skillSet.has(slug) ? skills.filter((s) => s !== slug) : [...skills, slug];
     onChangeBinds(node.id, tools, next);
   }
