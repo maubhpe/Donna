@@ -330,6 +330,11 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   line-height: 1.45;
 }
 .chat-composer-box textarea:focus { outline: none; }
+.chat-composer-box-dragover {
+  border-color: color-mix(in srgb, var(--accent, #4f46e5) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent, #4f46e5) 8%, var(--elevated));
+  box-shadow: var(--shadow-soft), 0 0 0 1px color-mix(in srgb, var(--accent, #4f46e5) 35%, transparent);
+}
 .chat-composer-toolbar {
   display: flex;
   align-items: center;
