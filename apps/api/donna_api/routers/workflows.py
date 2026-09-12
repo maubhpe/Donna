@@ -13,6 +13,7 @@ from donna_api.models import ReviewTable, Skill, Workflow, WorkflowRun
 from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_table
 from donna_api.routers.matters import _get_matter
 from donna_api.skills_exec import SkillDenied, assert_skill_runnable
+from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, resolve_tool
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
 
@@ -40,11 +41,64 @@ class RunIn(BaseModel):
     matter_id: str
 
 
+# Fixed MVP stages (TU5). Custom create/delete stages are out of this cut.
+STAGE_KINDS = frozenset({"ingest", "research", "draft", "review", "produce"})
+
+
+def _normalize_bind_list(raw) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        items = [raw]
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    else:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        name = str(item or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        out.append(name)
+    return out
+
+
+def _normalize_tool_binds(raw) -> list[str]:
+    """Keep only closed canonical tools (TU1 recognition); drop forbidden/unknown."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for name in _normalize_bind_list(raw):
+        if name in FORBIDDEN_TOOLS:
+            continue
+        canon = resolve_tool(name)
+        if canon in FORBIDDEN_TOOLS or canon not in CLOSED_TOOLS:
+            continue
+        if canon in seen:
+            continue
+        seen.add(canon)
+        out.append(canon)
+    return out
+
+
+def _normalize_skill_binds(raw) -> list[str]:
+    return _normalize_bind_list(raw)
+
+
 def _normalize_steps(steps: list[dict]) -> list[dict]:
     normalized = []
     for i, step in enumerate(steps):
         item = dict(step)
         item["order"] = int(item.get("order") or i + 1)
+        tools = _normalize_tool_binds(item.get("tools"))
+        skills = _normalize_skill_binds(item.get("skills"))
+        if item.get("skill"):
+            skills = _normalize_skill_binds([*skills, item["skill"]])
+        elif item.get("slug"):
+            skills = _normalize_skill_binds([*skills, item["slug"]])
+        item["tools"] = tools
+        item["skills"] = skills
         normalized.append(item)
     normalized.sort(key=lambda s: s.get("order", 0))
     return normalized
@@ -117,19 +171,43 @@ def _steps_from_graph(graph: dict | None) -> list[dict]:
         for key in ("skill", "slug", "worker_type", "prompt", "schema"):
             if data.get(key) is not None:
                 step[key] = data[key]
+        tools = _normalize_tool_binds(data.get("tools"))
+        skills = _normalize_skill_binds(data.get("skills"))
+        # Back-compat: single skill/slug field counts as a skill bind.
+        if step.get("skill"):
+            skills = _normalize_skill_binds([*skills, step["skill"]])
+        elif step.get("slug"):
+            skills = _normalize_skill_binds([*skills, step["slug"]])
+        step["tools"] = tools
+        step["skills"] = skills
+        if kind == "skill" and not step.get("skill") and skills:
+            step["skill"] = skills[0]
         if kind == "skill" and not step.get("skill") and step.get("slug"):
             step["skill"] = step["slug"]
         steps.append(step)
     return steps
 
 
+def _sanitize_graph(graph: dict | None) -> dict | None:
+    """Persist closed-tool / skill binds on each node (TU5)."""
+    if graph is None:
+        return None
+    nodes = []
+    for node in list(graph.get("nodes") or []):
+        item = dict(node)
+        data = dict(item.get("data") or {})
+        data["tools"] = _normalize_tool_binds(data.get("tools"))
+        data["skills"] = _normalize_skill_binds(data.get("skills"))
+        item["data"] = data
+        nodes.append(item)
+    return {"nodes": nodes, "edges": list(graph.get("edges") or [])}
+
+
 def _def(steps: list[dict], graph: dict | None = None) -> str:
+    clean_graph = _sanitize_graph(graph)
     payload: dict = {"steps": _normalize_steps(steps)}
-    if graph is not None:
-        payload["graph"] = {
-            "nodes": list(graph.get("nodes") or []),
-            "edges": list(graph.get("edges") or []),
-        }
+    if clean_graph is not None:
+        payload["graph"] = clean_graph
         if not payload["steps"] and payload["graph"]["nodes"]:
             payload["steps"] = _normalize_steps(_steps_from_graph(payload["graph"]))
     return json.dumps(payload)
@@ -248,6 +326,13 @@ def run_workflow(
     results: list[dict] = []
     for step in steps:
         kind = str(step.get("kind") or "skill")
+        tools = _normalize_tool_binds(step.get("tools"))
+        skills = _normalize_skill_binds(step.get("skills"))
+        if step.get("skill"):
+            skills = _normalize_skill_binds([*skills, step["skill"]])
+        elif step.get("slug"):
+            skills = _normalize_skill_binds([*skills, step["slug"]])
+
         if kind == "tabular_review":
             schema = step.get("schema") or []
             try:
@@ -258,24 +343,44 @@ def run_workflow(
             db.add(table)
             db.flush()
             rows = run_review_table(db, table)
-            results.append({"kind": "tabular_review", "table_id": table.id, "rows": rows})
+            results.append(
+                {
+                    "kind": "tabular_review",
+                    "table_id": table.id,
+                    "rows": rows,
+                    "tools": tools,
+                    "skills": skills,
+                }
+            )
             continue
-        slug = str(step.get("skill") or step.get("slug") or "")
-        if kind in {"skill", "skills"} and slug:
+
+        skill_results: list[dict] = []
+        for slug in skills:
             skill = db.query(Skill).filter(Skill.slug == slug).first()
             try:
                 assert_skill_runnable(skill, actor, config)
             except SkillDenied as exc:
-                results.append({"kind": "skill", "slug": slug, "denied": str(exc)})
+                skill_results.append({"slug": slug, "denied": str(exc)})
                 continue
-            results.append({"kind": "skill", "slug": slug, "ok": True})
+            skill_results.append({"slug": slug, "ok": True})
+
+        if kind in {"skill", "skills"} and skills and not tools:
+            # Pure skill step (legacy single-skill tiles).
+            for sr in skill_results:
+                row = {"kind": "skill", **sr}
+                results.append(row)
             continue
-        # Non-skill building blocks (Tools / Files / Libraries / Matters / Agent): record as ok stubs.
+
+        # Stage tiles (ingest/research/draft/review/produce) and other stubs:
+        # record binds so run consumers see which tools/skills the lawyer attached.
         results.append(
             {
                 "kind": kind,
                 "name": step.get("name"),
                 "worker_type": step.get("worker_type"),
+                "tools": tools,
+                "skills": skills,
+                "skill_results": skill_results,
                 "ok": True,
             }
         )
