@@ -270,9 +270,9 @@ export function LibrariesPane({
   if (creating) {
     return (
       <div className="stack libraries-pane">
-        <button className="text-btn" type="button" onClick={() => setCreating(false)}>
+        <Button variant="secondary" className="text-btn" type="button" onClick={() => setCreating(false)}>
           ← Back to libraries
-        </button>
+        </Button>
         <h2 className="matter-workspace-section">Create New Library</h2>
         <form className="stack" onSubmit={(e) => void onCreate(e)}>
           <label className="field">
@@ -295,7 +295,8 @@ export function LibrariesPane({
   if (open) {
     return (
       <div className="stack libraries-pane">
-        <button
+        <Button
+          variant="secondary"
           className="text-btn"
           type="button"
           onClick={() => {
@@ -310,7 +311,7 @@ export function LibrariesPane({
           }}
         >
           ← All libraries
-        </button>
+        </Button>
         <h2 className="matter-workspace-section">{open.name}</h2>
         <label className="field">
           Name
@@ -376,7 +377,8 @@ export function LibrariesPane({
             <h2 className="workflows-section-title">View file</h2>
             {viewMeta ? <p className="muted">{viewMeta}</p> : null}
             <pre className="file-preview-body">{viewBody || "(empty)"}</pre>
-            <button
+            <Button
+              variant="secondary"
               className="text-btn"
               type="button"
               onClick={() => {
@@ -386,7 +388,7 @@ export function LibrariesPane({
               }}
             >
               Close view
-            </button>
+            </Button>
           </div>
         ) : null}
         <div className="stack libraries-upload">
@@ -444,9 +446,9 @@ export function LibrariesPane({
             <p className="muted">Select one or more files, then Upload.</p>
           )}
           {pendingFiles.length > 0 ? (
-            <button className="text-btn" type="button" disabled={pending} onClick={() => clearPendingFiles()}>
+            <Button variant="secondary" className="text-btn" type="button" disabled={pending} onClick={() => clearPendingFiles()}>
               Clear selection
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>

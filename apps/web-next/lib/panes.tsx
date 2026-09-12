@@ -27,6 +27,7 @@ import { LibrariesPane } from "./libraries-pane";
 import { SkillsPane } from "./skills-pane";
 import { WorkflowsPane } from "./workflows-pane";
 import * as Icon from "./icons";
+import { Pencil } from "./icons";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { MatterCollectionCard } from "./matter/collection-card";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
@@ -326,9 +327,9 @@ function MattersPane({
   if (creating && !searchOnly) {
     return (
       <div className="stack matters-pane">
-        <button className="text-btn" type="button" onClick={() => setCreating(false)}>
+        <Button variant="secondary" className="text-btn" type="button" onClick={() => setCreating(false)}>
           ← Back to matters
-        </button>
+        </Button>
         <NewMatterPane
           onCreated={async (id, title) => {
             setCreating(false);
@@ -343,9 +344,9 @@ function MattersPane({
   if (editing) {
     return (
       <div className="stack matters-pane">
-        <button className="text-btn" type="button" onClick={() => setEditing(null)}>
+        <Button variant="secondary" className="text-btn" type="button" onClick={() => setEditing(null)}>
           ← Back to matters
-        </button>
+        </Button>
         <h2 className="matter-workspace-section">Edit matter</h2>
         <form className="stack" onSubmit={(e) => void saveEdit(e)}>
           <label className="field">
@@ -1341,15 +1342,16 @@ function ProfilePane({
               <span className="admin-card-name">Display Name</span>
               <span className="admin-card-status">{displayName || name || "—"}</span>
             </div>
-            <button
+            <Button
+              variant="secondary"
               className="icon-btn"
               type="button"
               aria-label={nameOpen ? "Collapse display name" : "Edit display name"}
               aria-expanded={nameOpen}
               onClick={() => setNameOpen((v) => !v)}
             >
-              <Icon.Chevron open={nameOpen} />
-            </button>
+              <Pencil />
+            </Button>
           </div>
           {nameOpen ? (
             <form className="admin-card-body" onSubmit={(e) => void saveName(e)}>
@@ -1375,15 +1377,16 @@ function ProfilePane({
             <div className="admin-card-titleblock">
               <span className="admin-card-name">Change Password</span>
             </div>
-            <button
+            <Button
+              variant="secondary"
               className="icon-btn"
               type="button"
               aria-label={pwOpen ? "Collapse change password" : "Change password"}
               aria-expanded={pwOpen}
               onClick={() => setPwOpen((v) => !v)}
             >
-              <Icon.Chevron open={pwOpen} />
-            </button>
+              <Pencil />
+            </Button>
           </div>
           {pwOpen ? (
             <form className="admin-card-body" onSubmit={(e) => void changePassword(e)}>

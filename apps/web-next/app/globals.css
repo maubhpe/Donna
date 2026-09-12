@@ -220,7 +220,17 @@ button:not(:disabled) { cursor: pointer; }
 .stack { display: flex; flex-direction: column; gap: 0.85rem; max-width: 36rem; }
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
-.text-btn { background: none; border: 0; padding: 0.35rem 0; text-align: left; color: inherit; }
+.text-btn {
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  height: auto !important;
+  padding: 0.35rem 0 !important;
+  text-align: left;
+  color: inherit;
+  font-weight: inherit;
+}
+.text-btn:hover:not(:disabled) { background: none !important; filter: none; text-decoration: underline; }
 .kv { display: grid; grid-template-columns: 8rem 1fr; gap: 0.4rem 1rem; margin: 0; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
@@ -1125,9 +1135,9 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .review-column-card {
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 0.85rem;
+  padding: 0.85rem 1rem; /* UC7: match .admin-card padding */
   background: var(--surface);
-  gap: 0.65rem;
+  gap: 0.75rem;
 }
 .review-column-card textarea {
   resize: vertical;
@@ -1191,7 +1201,7 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .admin-card-body .field input,
 .admin-card-body .field select { text-align: left; }
 
-.profile-pane { max-width: 480px; }
+.profile-pane { max-width: 40rem; } /* UC7: match .admin-cards-pane / Vector DB */
 .profile-block { padding-top: 0.5rem; border-top: 1px solid var(--border); }
 
 /* Command Center (cc-3 shell) */
@@ -1217,8 +1227,8 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .cc-metric-label { color: var(--muted); font-size: 0.8rem; }
 .cc-metric-value { font-family: var(--display); font-size: 1.35rem; font-weight: 400; }
 .cc-card {
-  margin-top: 0.5rem;
-  padding: 1rem 1.1rem;
+  margin-top: 0.65rem;
+  padding: 0.85rem 1rem; /* UC7: match .admin-card-head rhythm */
   border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -1475,9 +1485,13 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .libraries-item-meta { font-size: 0.8rem; margin: 0.35rem 0 0; }
 
 
-/* B7 — Skills System / User panes */
-.skills-pane { gap: 1.25rem; }
-.skills-section { display: flex; flex-direction: column; gap: 0.55rem; }
+/* B7 — Skills / System Tools panes (UC7: reuse .admin-card-list chrome) */
+.skills-pane {
+  gap: 1.25rem;
+  max-width: 40rem; /* match .admin-cards-pane / Vector DB */
+  width: 100%;
+}
+.skills-section { display: flex; flex-direction: column; gap: 0.65rem; }
 .skills-section-head {
   justify-content: space-between;
   align-items: center;
@@ -1485,42 +1499,6 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   gap: 0.5rem;
 }
 .skills-section-head .workflows-section-title { margin: 0; }
-.skills-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-.skills-card {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--elevated);
-  overflow: hidden;
-}
-.skills-card.is-open { background: var(--surface); }
-.skills-card-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding-right: 0.65rem;
-}
-.skills-card-toggle {
-  appearance: none;
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0.75rem 1rem;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-.skills-card-toggle:hover { background: var(--elevated); }
 .skills-enable {
   display: inline-flex;
   align-items: center;
@@ -1536,20 +1514,11 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   min-width: 1.5rem;
   text-align: right;
 }
-.skills-card-title { font-weight: 600; }
-.skills-card-meta { font-size: 0.82rem; color: var(--muted); }
-.skills-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  padding: 0 1rem 0.85rem;
-  border-top: 1px solid var(--border);
-}
 .skills-desc { margin: 0.55rem 0 0; font-size: 0.9rem; }
 .skills-contents {
   margin: 0;
   padding: 0.65rem 0.75rem;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--elevated);
   font-size: 0.82rem;
@@ -1589,7 +1558,6 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 }
 .libraries-collection-card,
 .libraries-item,
-.skills-card,
 .admin-card,
 .cc-card,
 .cc-metric,
