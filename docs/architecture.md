@@ -40,4 +40,4 @@ Lawyers chat with **Legal Assistant** (Chief-of-Staff instructions by default). 
 
 ## Phases on disk
 
-Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Admin Skills / Agents; Review Tables; Workflows canvas; Word add-in path; connectors off until named.
+Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Admin Skills / Models; agent name/instructions under User → Settings; Review Tables; Workflows canvas; Word add-in path; connectors off until named.
