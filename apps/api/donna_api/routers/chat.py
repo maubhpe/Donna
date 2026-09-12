@@ -209,11 +209,11 @@ def _inf(config: dict) -> dict:
 def _cos(db: Session, org_id: str) -> Agent:
     agent = (
         db.query(Agent)
-        .filter(Agent.org_id == org_id, Agent.kind == "chief_of_staff", Agent.enabled.is_(True))
+        .filter(Agent.org_id == org_id, Agent.kind.in_(["legal_assistant", "chief_of_staff"]), Agent.enabled.is_(True))
         .first()
     )
     if agent is None:
-        raise HTTPException(status_code=500, detail="Chief of Staff is not configured")
+        raise HTTPException(status_code=500, detail="Legal Assistant is not configured")
     return agent
 
 
@@ -802,7 +802,7 @@ def chat_stream(
         conversation_id=convo.id,
         agent_id=cos.id,
         status="running",
-        summary="Chief of Staff turn",
+        summary="Legal Assistant turn",
         kind="chat",
     )
     db.add(chat_run)
@@ -976,7 +976,7 @@ def chat_stream(
                 "type": "meta",
                 "conversation_id": convo_id,
                 "model": display_model,
-                "agent": "Chief of Staff",
+                "agent": "Legal Assistant",
                 "run_id": plan_run_id,
             }
         )
@@ -1019,7 +1019,7 @@ def chat_stream(
             try:
                 cos_row = db3.get(Agent, stored_cos_id)
                 if cos_row is None:
-                    text = "Chief of Staff is not configured"
+                    text = "Legal Assistant is not configured"
                     parts.append(text)
                     yield _sse({"type": "error", "error": text})
                 else:

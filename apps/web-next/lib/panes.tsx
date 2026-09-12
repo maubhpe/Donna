@@ -1441,32 +1441,29 @@ function SettingsPane({ admin = false }: { admin?: boolean }) {
   }
   return (
     <div className="stack">
-      <label className="field">
-        Theme
-        <select
-          value={prefs.theme}
-          onChange={(e) => patch({ ...prefs, theme: e.target.value === "light" ? "light" : "dark" })}
-        >
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-        </select>
-      </label>
-      <label className="field">
-        Font size
-        <input
-          type="number"
-          min={12}
-          max={22}
-          value={prefs.fontPx}
-          onChange={(e) => patch({ ...prefs, fontPx: Number(e.target.value) || 16 })}
-        />
-      </label>
-      {admin ? (
-        <>
-          <h2 className="matter-workspace-section">Agents</h2>
-          <AgentsPane />
-        </>
-      ) : null}
+      <div className="settings-prefs-row">
+        <label className="field settings-pref-field">
+          Theme
+          <select
+            value={prefs.theme}
+            onChange={(e) => patch({ ...prefs, theme: e.target.value === "light" ? "light" : "dark" })}
+          >
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+        </label>
+        <label className="field settings-pref-field">
+          Font size
+          <input
+            type="number"
+            min={12}
+            max={22}
+            value={prefs.fontPx}
+            onChange={(e) => patch({ ...prefs, fontPx: Number(e.target.value) || 16 })}
+          />
+        </label>
+      </div>
+      {admin ? <AgentsPane /> : null}
     </div>
   );
 }

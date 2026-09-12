@@ -54,6 +54,7 @@ WORKER_LABELS = {
     "reviewer": "Review",
     "drafter": "Draft",
     "researcher": "Research",
+    "legal_assistant": "Coordinate",
     "chief_of_staff": "Coordinate",
     "ingest": "Ingest",
     "playbook": "Playbook",

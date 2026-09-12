@@ -71,14 +71,14 @@ function providerStatus(p: ProviderRow, cos: AgentRow | null): string {
 
 async function bindCos(providerId: string, modelName: string) {
   const listed = await api<{ agents: AgentRow[] }>("/agents");
-  const cos = (listed.agents || []).find((a) => a.kind === "chief_of_staff");
+  const cos = (listed.agents || []).find((a) => (a.kind === "legal_assistant" || a.kind === "chief_of_staff"));
   if (!cos) return;
   await api(`/agents/${cos.id}`, {
     method: "PATCH",
     body: JSON.stringify({
       name: cos.name,
       kind: cos.kind,
-      worker_type: cos.worker_type || "chief_of_staff",
+      worker_type: cos.worker_type || "legal_assistant",
       instructions: cos.instructions || "",
       provider_id: providerId,
       model_name: modelName,
@@ -113,7 +113,7 @@ export function ProvidersPane() {
     ]);
     const list = prov.providers || [];
     setRows(list);
-    const chief = (agents.agents || []).find((a) => a.kind === "chief_of_staff") || null;
+    const chief = (agents.agents || []).find((a) => (a.kind === "legal_assistant" || a.kind === "chief_of_staff")) || null;
     setCos(chief);
     setEdits((prev) => {
       const next: typeof prev = {};

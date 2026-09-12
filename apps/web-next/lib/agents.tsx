@@ -4,14 +4,17 @@ import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
-/** Keep in sync with apps/api/donna_api/agent_defaults.py (F5). */
+/** Keep in sync with apps/api/donna_api/agent_defaults.py (UC4). */
 const LEGAL_ASSISTANT_INSTRUCTIONS =
-  "You are the Chief of Staff. Analyse the User question, use your skills and tools where needed, and provide a response according to the question asked by the User.\n" +
+  "You are the Legal Assistant. Analyse the User question, use your skills and tools where needed, and provide a response according to the question asked by the User.\n" +
   "Unless requested otherwise, be concise in your first response, and offer the User with the option to request further information (for example: Citations leveraged, Tables, Templates, Further Documents, etc)\n" +
   "The user talks only to you.\n" +
   "You can plan and coordinate specialist workers as required.";
 const LEGAL_WORKER_INSTRUCTIONS =
-  "You are the Specialist worker. Use Tools and Skills to answer to the Chief of Staff. The Chief of Staff always talks to you.";
+  "You are the Specialist Worker. Use Tools and Skills to answer to the Legal Assistant. The Legal Assistant always talks to you.";
+
+const KIND_LEGAL_ASSISTANT = "legal_assistant";
+const WORKER_SPECIALIST = "specialist_worker";
 
 type AgentRow = {
   id: string;
@@ -53,13 +56,23 @@ function fromRow(row: AgentRow | null, fallbackName: string, fallbackInstruction
   };
 }
 
+function isLegalAssistant(a: AgentRow) {
+  return a.kind === KIND_LEGAL_ASSISTANT || a.kind === "chief_of_staff";
+}
+
+function isSpecialistWorker(a: AgentRow) {
+  if (isLegalAssistant(a)) return false;
+  const wt = (a.worker_type || "").trim();
+  if (wt === WORKER_SPECIALIST || wt === "legal_worker") return true;
+  return a.name === "Specialist Worker" || a.name === "Legal Worker";
+}
+
 function patchBody(row: AgentRow, draft: Draft, kind: string, workerType: string) {
   return {
     name: draft.name.trim() || row.name,
     kind,
-    worker_type: row.worker_type || workerType,
+    worker_type: workerType,
     instructions: draft.instructions,
-    // Model / Enabled assignment moves to Models pack (AM2); preserve server values.
     provider_id: row.provider_id || null,
     model_name: row.model_name || "",
     fallback_provider_id: row.fallback_provider_id || null,
@@ -70,44 +83,44 @@ function patchBody(row: AgentRow, draft: Draft, kind: string, workerType: string
   };
 }
 
-/** Legal Assistant + Legal Worker chips (Name + Instructions + Save). Hosted under User Settings. */
+/** Chat Agent + Worker Agent chips (Name + Instructions + Save). Hosted under User Settings. */
 export function AgentsPane() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [cos, setCos] = useState<AgentRow | null>(null);
   const [worker, setWorker] = useState<AgentRow | null>(null);
-  const [cosDraft, setCosDraft] = useState<Draft>(fromRow(null, "Chief of Staff", LEGAL_ASSISTANT_INSTRUCTIONS));
-  const [workerDraft, setWorkerDraft] = useState<Draft>(fromRow(null, "Legal Worker", LEGAL_WORKER_INSTRUCTIONS));
+  const [cosDraft, setCosDraft] = useState<Draft>(fromRow(null, "Legal Assistant", LEGAL_ASSISTANT_INSTRUCTIONS));
+  const [workerDraft, setWorkerDraft] = useState<Draft>(
+    fromRow(null, "Specialist Worker", LEGAL_WORKER_INSTRUCTIONS),
+  );
 
   async function reload() {
     const listed = await api<{ agents: AgentRow[] }>("/agents");
     let rows = listed.agents || [];
-    let chief = rows.find((a) => a.kind === "chief_of_staff") || null;
+    let chief = rows.find(isLegalAssistant) || null;
     if (!chief) {
       await api("/agents", {
         method: "POST",
         body: JSON.stringify({
-          name: "Chief of Staff",
-          kind: "chief_of_staff",
-          worker_type: "chief_of_staff",
+          name: "Legal Assistant",
+          kind: KIND_LEGAL_ASSISTANT,
+          worker_type: KIND_LEGAL_ASSISTANT,
           enabled: true,
           instructions: LEGAL_ASSISTANT_INSTRUCTIONS,
         }),
       });
       rows = (await api<{ agents: AgentRow[] }>("/agents")).agents || [];
-      chief = rows.find((a) => a.kind === "chief_of_staff") || null;
+      chief = rows.find(isLegalAssistant) || null;
     }
-    let legal =
-      rows.find((a) => a.kind !== "chief_of_staff" && (a.worker_type === "legal_worker" || a.name === "Legal Worker")) ||
-      null;
+    let legal = rows.find(isSpecialistWorker) || null;
     if (!legal) {
       await api("/agents", {
         method: "POST",
         body: JSON.stringify({
-          name: "Legal Worker",
+          name: "Specialist Worker",
           kind: "worker",
-          worker_type: "legal_worker",
+          worker_type: WORKER_SPECIALIST,
           enabled: true,
           provider_id: chief?.provider_id || null,
           model_name: chief?.model_name || "",
@@ -115,14 +128,12 @@ export function AgentsPane() {
         }),
       });
       rows = (await api<{ agents: AgentRow[] }>("/agents")).agents || [];
-      legal =
-        rows.find((a) => a.kind !== "chief_of_staff" && (a.worker_type === "legal_worker" || a.name === "Legal Worker")) ||
-        null;
+      legal = rows.find(isSpecialistWorker) || null;
     }
     setCos(chief);
     setWorker(legal);
-    setCosDraft(fromRow(chief, "Chief of Staff", LEGAL_ASSISTANT_INSTRUCTIONS));
-    setWorkerDraft(fromRow(legal, "Legal Worker", LEGAL_WORKER_INSTRUCTIONS));
+    setCosDraft(fromRow(chief, "Legal Assistant", LEGAL_ASSISTANT_INSTRUCTIONS));
+    setWorkerDraft(fromRow(legal, "Specialist Worker", LEGAL_WORKER_INSTRUCTIONS));
   }
 
   useEffect(() => {
@@ -140,10 +151,15 @@ export function AgentsPane() {
       await api(`/agents/${row.id}`, {
         method: "PATCH",
         body: JSON.stringify(
-          patchBody(row, draft, which === "cos" ? "chief_of_staff" : "worker", which === "cos" ? "chief_of_staff" : "legal_worker"),
+          patchBody(
+            row,
+            draft,
+            which === "cos" ? KIND_LEGAL_ASSISTANT : "worker",
+            which === "cos" ? KIND_LEGAL_ASSISTANT : WORKER_SPECIALIST,
+          ),
         ),
       });
-      setNote(which === "cos" ? "Legal Assistant saved" : "Legal Worker saved");
+      setNote(which === "cos" ? "Legal Assistant saved" : "Specialist Worker saved");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "save failed");
@@ -181,8 +197,8 @@ export function AgentsPane() {
 
   return (
     <div className="provider-split">
-      {card("Legal Assistant", cosDraft, setCosDraft, "cos", Boolean(cos))}
-      {card("Legal Worker", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
+      {card("Chat Agent", cosDraft, setCosDraft, "cos", Boolean(cos))}
+      {card("Worker Agent", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
       <div className="provider-col" style={{ gridColumn: "1 / -1" }}>
         <Err text={error} />
         {note ? <p className="muted">{note}</p> : null}

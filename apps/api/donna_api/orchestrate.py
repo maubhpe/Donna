@@ -1,4 +1,4 @@
-"""Chief of Staff coordinates specialist workers. User never chats a specialist directly."""
+"""Legal Assistant coordinates specialist workers. User never chats a specialist directly."""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ SPECIALIST_INSTRUCTIONS = {
     "reviewer": "Review documents against the request. Use only closed read/search tools.",
     "drafter": "Draft a deliverable from retrieved context. Write outputs only, never original files.",
     "researcher": "Additional matter research. Web search stays off. Vault only.",
+    "specialist_worker": LEGAL_WORKER_INSTRUCTIONS,
     "legal_worker": LEGAL_WORKER_INSTRUCTIONS,
 }
 
@@ -228,7 +229,7 @@ def persist_plan(
         conversation_id=conversation_id,
         agent_id=agent_id,
         status=STATUS_AWAITING,
-        summary="Chief of Staff plan",
+        summary="Legal Assistant plan",
         kind="plan",
         payload_json=json.dumps(payload),
     )
@@ -625,7 +626,7 @@ def synthesize(
     base, key, model, fb_base, fb_key, fb_model = provider_pair(db, config, cos)
     if not (base or "").strip():
         # Fail closed: do not call a public host. Still return the coordinated result.
-        summary = ["Chief of Staff coordinated specialists without a bound inference endpoint."]
+        summary = ["Legal Assistant coordinated specialists without a bound inference endpoint."]
         summary.append(plan.rationale)
         for n in notes:
             label = n.get("agent_name") or n.get("worker_type")

@@ -58,8 +58,8 @@ def create_agent(
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("app_admin")),
 ) -> dict:
-    if body.kind == "chief_of_staff" and db.query(Agent).filter(Agent.org_id == actor.org_id, Agent.kind == "chief_of_staff").first():
-        raise HTTPException(status_code=409, detail="Chief of Staff already exists")
+    if body.kind in ("legal_assistant", "chief_of_staff") and db.query(Agent).filter(Agent.org_id == actor.org_id, Agent.kind.in_(["legal_assistant", "chief_of_staff"])).first():
+        raise HTTPException(status_code=409, detail="Legal Assistant already exists")
     instructions = (body.instructions or "").strip()
     if not instructions:
         instructions = default_instructions_for(kind=body.kind, worker_type=body.worker_type)

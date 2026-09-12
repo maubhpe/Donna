@@ -14,6 +14,7 @@ const LABELS: Record<string, string> = {
   researcher: "Research",
   challenger: "Challenge assumptions",
   counsel: "Merge",
+  legal_assistant: "Coordinate",
   chief_of_staff: "Coordinate",
   ingest: "Ingest",
 };

@@ -168,7 +168,7 @@ def _enabled_models(db: Session, org_id: str, role: str) -> list[tuple[Provider,
 
 
 def _chief(db: Session, org_id: str) -> Agent | None:
-    return db.query(Agent).filter(Agent.org_id == org_id, Agent.kind == "chief_of_staff").first()
+    return db.query(Agent).filter(Agent.org_id == org_id, Agent.kind.in_(["legal_assistant", "chief_of_staff"])).first()
 
 
 def _legal_worker(db: Session, org_id: str) -> Agent | None:
@@ -177,8 +177,8 @@ def _legal_worker(db: Session, org_id: str) -> Agent | None:
         (
             a
             for a in rows
-            if a.kind != "chief_of_staff"
-            and (a.worker_type == "legal_worker" or a.name == "Legal Worker")
+            if a.kind not in ("legal_assistant", "chief_of_staff")
+            and (a.worker_type in ("specialist_worker", "legal_worker") or a.name in ("Specialist Worker", "Legal Worker"))
         ),
         None,
     )
