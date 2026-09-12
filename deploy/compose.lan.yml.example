@@ -1,0 +1,13 @@
+# Example LAN publish overlay (optional). Default install stays loopback-only.
+# Requires Docker Compose that supports ports !override (Compose Spec merge).
+# Publishes only web + api; postgres/redis/minio/qdrant remain 127.0.0.1 from the base file.
+# Do not bake live donna-run paths — pass this (or a copy) via --overlay.
+#   ./deploy/install-docker.sh --overlay deploy/compose.lan.yml.example
+#   ./deploy/update-docker.sh --overlay deploy/compose.lan.yml.example
+services:
+  web:
+    ports: !override
+      - "0.0.0.0:3000:3000"
+  api:
+    ports: !override
+      - "0.0.0.0:8080:8080"

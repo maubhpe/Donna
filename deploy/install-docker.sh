@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Docker-on-Ubuntu (or any Docker host) installer. Default: build-from-source.
 # Pass --pull to use deploy/compose.pull.yml (optional, non-default).
+# Pass --overlay PATH (repeatable) for extra compose files after the base.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,6 +11,11 @@ RUN_ROOT="${DONNA_RUN:-$(cd "${ROOT}/.." && pwd)/donna-run}"
 FILE="${ROOT}/deploy/compose.yml"
 EXAMPLE="${ROOT}/config/donna.yaml.example"
 START=1
+OVERLAYS=()
+
+usage() {
+  echo "Usage: deploy/install-docker.sh [--from-source|--pull] [--no-start] [--config PATH] [--overlay PATH]..." >&2
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -17,15 +23,36 @@ while [[ $# -gt 0 ]]; do
     --from-source) FILE="${ROOT}/deploy/compose.yml"; shift ;;
     --no-start) START=0; shift ;;
     --config)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "--config requires PATH" >&2
+        usage
+        exit 1
+      fi
       DONNA_CONFIG_OVERRIDE="$2"
+      shift 2
+      ;;
+    --overlay)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "--overlay requires PATH" >&2
+        usage
+        exit 1
+      fi
+      OVERLAYS+=("$2")
       shift 2
       ;;
     *)
       echo "Unknown flag: $1" >&2
-      echo "Usage: deploy/install-docker.sh [--from-source|--pull] [--no-start] [--config PATH]" >&2
+      usage
       exit 1
       ;;
   esac
+done
+
+for ov in "${OVERLAYS[@]}"; do
+  if [[ ! -f "${ov}" ]]; then
+    echo "Overlay not found: ${ov}" >&2
+    exit 1
+  fi
 done
 
 command -v docker >/dev/null 2>&1 || { echo "docker is required" >&2; exit 1; }
@@ -80,6 +107,11 @@ if [[ -z "${PUBLIC_URL}" ]]; then
 fi
 HEALTH_URL="http://${BIND}:${API_PORT}/health"
 
+COMPOSE_FILES=(-f "${FILE}")
+for ov in "${OVERLAYS[@]}"; do
+  COMPOSE_FILES+=(-f "${ov}")
+done
+
 if [[ "${START}" -eq 0 ]]; then
   echo "Config only. Web URL from config: ${PUBLIC_URL}"
   exit 0
@@ -87,9 +119,9 @@ fi
 
 export DONNA_CONFIG_FILE="${CONFIG_PATH}"
 if [[ "${FILE}" == *compose.pull.yml ]]; then
-  "${COMPOSE[@]}" -f "${FILE}" --env-file "${ENV_FILE}" up -d
+  "${COMPOSE[@]}" "${COMPOSE_FILES[@]}" --env-file "${ENV_FILE}" up -d
 else
-  "${COMPOSE[@]}" -f "${FILE}" --env-file "${ENV_FILE}" up --build -d
+  "${COMPOSE[@]}" "${COMPOSE_FILES[@]}" --env-file "${ENV_FILE}" up --build -d
 fi
 
 echo "Waiting for ${HEALTH_URL}"

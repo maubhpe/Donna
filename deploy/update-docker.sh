@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # App-only Docker refresh: rebuild/recreate web, api, worker against an
 # existing Donna stack (infra left running). Requires prior install-docker.sh.
+# Pass --overlay PATH (repeatable) for extra compose files after the base.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -8,19 +9,45 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Override with DONNA_RUN or --config PATH. Example templates stay in the repo.
 RUN_ROOT="${DONNA_RUN:-$(cd "${ROOT}/.." && pwd)/donna-run}"
 FILE="${ROOT}/deploy/update-3-donna.yaml"
+OVERLAYS=()
+
+usage() {
+  echo "Usage: deploy/update-docker.sh [--config PATH] [--overlay PATH]..." >&2
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --config)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "--config requires PATH" >&2
+        usage
+        exit 1
+      fi
       DONNA_CONFIG_OVERRIDE="$2"
+      shift 2
+      ;;
+    --overlay)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "--overlay requires PATH" >&2
+        usage
+        exit 1
+      fi
+      OVERLAYS+=("$2")
       shift 2
       ;;
     *)
       echo "Unknown flag: $1" >&2
-      echo "Usage: deploy/update-docker.sh [--config PATH]" >&2
+      usage
       exit 1
       ;;
   esac
+done
+
+for ov in "${OVERLAYS[@]}"; do
+  if [[ ! -f "${ov}" ]]; then
+    echo "Overlay not found: ${ov}" >&2
+    exit 1
+  fi
 done
 
 command -v docker >/dev/null 2>&1 || { echo "docker is required" >&2; exit 1; }
@@ -78,8 +105,13 @@ if [[ -z "${PUBLIC_URL}" ]]; then
 fi
 HEALTH_URL="http://${BIND}:${API_PORT}/health"
 
+COMPOSE_FILES=(-f "${FILE}")
+for ov in "${OVERLAYS[@]}"; do
+  COMPOSE_FILES+=(-f "${ov}")
+done
+
 export DONNA_CONFIG_FILE="${CONFIG_PATH}"
-"${COMPOSE[@]}" -f "${FILE}" --env-file "${ENV_FILE}" up --build -d --no-deps --force-recreate web api worker
+"${COMPOSE[@]}" "${COMPOSE_FILES[@]}" --env-file "${ENV_FILE}" up --build -d --no-deps --force-recreate web api worker
 
 echo "Waiting for ${HEALTH_URL}"
 ok=0
