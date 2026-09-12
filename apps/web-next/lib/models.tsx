@@ -254,74 +254,72 @@ function RoleColumn({
       <p className="provider-lead">{title}</p>
       <article className="provider-card models-chip">
         {rows.length === 0 ? <p className="muted">No providers</p> : null}
-        <div className="admin-card-list">
-          {rows.map((p) => {
-            const names = (p.models || []).map((m) => m.name).filter(Boolean);
-            const on = isProviderOn(assign, p.id);
-            const enabled = enabledCount(assign, p.id, names);
-            const open = expandedId === p.id;
-            return (
-              <article key={p.id} className={`admin-card${open ? " admin-card-open" : ""}`}>
-                <div className="admin-card-head">
-                  <div className="admin-card-titleblock">
-                    <span className="admin-card-name">{p.name || "Provider"}</span>
-                    <span className="admin-card-status">
-                      {names.length} model{names.length === 1 ? "" : "s"} available, {enabled} model
-                      {enabled === 1 ? "" : "s"} enabled
-                    </span>
-                  </div>
-                  <div className="models-card-actions">
-                    <Switch
-                      checked={on}
-                      disabled={pending}
-                      aria-label={`${on ? "Disable" : "Enable"} ${p.name || "provider"} for ${title}`}
-                      onCheckedChange={(next) => onProvider(p.id, next)}
-                    />
-                    <Button
-                      variant="secondary"
-                      className="icon-btn"
-                      type="button"
-                      aria-label={open ? "Collapse models" : "Expand models"}
-                      aria-expanded={open}
-                      onClick={() => onToggleExpand(p.id)}
-                    >
-                      <Pencil />
-                    </Button>
-                  </div>
+        {rows.map((p) => {
+          const names = (p.models || []).map((m) => m.name).filter(Boolean);
+          const on = isProviderOn(assign, p.id);
+          const enabled = enabledCount(assign, p.id, names);
+          const open = expandedId === p.id;
+          return (
+            <div key={p.id} className="models-provider">
+              <div className="models-provider-head">
+                <div className="models-provider-title">
+                  <span className="models-provider-name">{p.name || "Provider"}</span>
+                  <span className="models-provider-status">
+                    {names.length} model{names.length === 1 ? "" : "s"} available, {enabled} model
+                    {enabled === 1 ? "" : "s"} enabled
+                  </span>
                 </div>
-                {open ? (
-                  <div className="admin-card-body">
-                    {showBulk ? (
-                      <div className="models-bulk">
-                        <Button variant="secondary" size="sm" type="button" disabled={pending || !names.length} onClick={() => onAll(p.id)}>
-                          All
-                        </Button>
-                        <Button variant="secondary" size="sm" type="button" disabled={pending || !names.length} onClick={() => onNone(p.id)}>
-                          None
-                        </Button>
+                <div className="models-card-actions">
+                  <Switch
+                    checked={on}
+                    disabled={pending}
+                    aria-label={`${on ? "Disable" : "Enable"} ${p.name || "provider"} for ${title}`}
+                    onCheckedChange={(next) => onProvider(p.id, next)}
+                  />
+                  <Button
+                    variant="secondary"
+                    className="icon-btn"
+                    type="button"
+                    aria-label={open ? "Collapse models" : "Expand models"}
+                    aria-expanded={open}
+                    onClick={() => onToggleExpand(p.id)}
+                  >
+                    <Pencil />
+                  </Button>
+                </div>
+              </div>
+              {open ? (
+                <div className="models-provider-body">
+                  {showBulk ? (
+                    <div className="models-bulk">
+                      <Button variant="secondary" size="sm" type="button" disabled={pending || !names.length} onClick={() => onAll(p.id)}>
+                        All
+                      </Button>
+                      <Button variant="secondary" size="sm" type="button" disabled={pending || !names.length} onClick={() => onNone(p.id)}>
+                        None
+                      </Button>
+                    </div>
+                  ) : null}
+                  {names.length === 0 ? <p className="muted">No models</p> : null}
+                  {names.map((name) => {
+                    const modelOn = isModelOn(assign, p.id, name);
+                    return (
+                      <div key={name} className="models-model-row">
+                        <span className="models-model-name">{name}</span>
+                        <Switch
+                          checked={modelOn}
+                          disabled={pending}
+                          aria-label={`${modelOn ? "Disable" : "Enable"} ${name} for ${title}`}
+                          onCheckedChange={(next) => onModel(p.id, name, next)}
+                        />
                       </div>
-                    ) : null}
-                    {names.length === 0 ? <p className="muted">No models</p> : null}
-                    {names.map((name) => {
-                      const modelOn = isModelOn(assign, p.id, name);
-                      return (
-                        <div key={name} className="models-model-row">
-                          <span className="models-model-name">{name}</span>
-                          <Switch
-                            checked={modelOn}
-                            disabled={pending}
-                            aria-label={`${modelOn ? "Disable" : "Enable"} ${name} for ${title}`}
-                            onCheckedChange={(next) => onModel(p.id, name, next)}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </article>
-            );
-          })}
-        </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </article>
     </section>
   );
