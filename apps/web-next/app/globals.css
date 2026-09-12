@@ -813,7 +813,11 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 /* Workflows — visual canvas (WF2/WF3) */
 .workflows-layout { min-height: 55vh; }
 .wf-layout { min-height: 62vh; width: 100%; }
-.wf-layout > .history-detail { width: 100%; min-width: 0; }
+.wf-layout > .history-detail {
+  width: 100%;
+  min-width: 0;
+  max-width: none; /* override .stack 36rem so canvas fills to stage scrollbar */
+}
 .wf-list-head {
   display: flex;
   align-items: center;
@@ -829,6 +833,7 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .wf-detail {
   min-width: 0;
   width: 100%;
+  max-width: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -864,6 +869,7 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   color: var(--muted);
 }
 .wf-canvas-shell {
+  position: relative;
   width: 100%;
   flex: 1 1 auto;
   height: min(58vh, 560px);
@@ -878,6 +884,17 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   height: min(66vh, 640px);
 }
 .wf-canvas { width: 100%; height: 100%; }
+/* UC5: actual React Flow root + pane fill shell (not only outer chrome) */
+.wf-canvas-shell .react-flow,
+.wf-canvas-shell .wf-canvas {
+  width: 100%;
+  height: 100%;
+}
+.wf-canvas-shell .react-flow__renderer,
+.wf-canvas-shell .react-flow__pane {
+  width: 100%;
+  height: 100%;
+}
 .wf-minimap {
   background: var(--surface) !important;
   border: 1px solid var(--border) !important;
@@ -1843,9 +1860,28 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   flex-wrap: wrap;
   gap: 0.85rem 1rem;
   align-items: flex-end;
+  max-width: 36rem; /* Theme/Font stay compact while .settings-pane widens for agents */
 }
 .settings-pref-field {
   flex: 0 1 40%;
   min-width: 9rem;
   max-width: 40%;
+}
+
+/* UC5: Settings chrome — extra gap before agent labels; chips ≈ Vector DB (.admin-cards-pane 40rem) */
+.settings-pane {
+  max-width: none; /* override .stack 36rem so agent chips can match Vector DB width */
+  width: 100%;
+}
+.settings-prefs-row + .provider-split {
+  margin-top: 1.15rem; /* one extra line beyond .stack gap */
+}
+.settings-pane .provider-split {
+  max-width: calc(40rem * 2 + 2rem); /* two Vector-DB-width columns + gap */
+  grid-template-columns: minmax(16rem, 40rem) minmax(16rem, 40rem);
+}
+.settings-pane .provider-card {
+  width: 100%;
+  max-width: 40rem; /* match .admin-cards-pane / Vector DB chip */
+  box-sizing: border-box;
 }

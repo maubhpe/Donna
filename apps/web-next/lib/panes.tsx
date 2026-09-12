@@ -1440,7 +1440,7 @@ function SettingsPane({ admin = false }: { admin?: boolean }) {
     savePrefs(next);
   }
   return (
-    <div className="stack">
+    <div className="stack settings-pane">
       <div className="settings-prefs-row">
         <label className="field settings-pref-field">
           Theme
