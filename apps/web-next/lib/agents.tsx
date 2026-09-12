@@ -25,17 +25,8 @@ type AgentRow = {
   skill_ids?: string[];
 };
 
-type ProviderRow = {
-  id: string;
-  name: string;
-  models: { id: string; name: string }[];
-};
-
 type Draft = {
   name: string;
-  providerId: string;
-  model: string;
-  enabled: boolean;
   instructions: string;
 };
 
@@ -48,16 +39,13 @@ function Err({ text }: { text: string }) {
 }
 
 function emptyDraft(): Draft {
-  return { name: "", providerId: "", model: "", enabled: true, instructions: "" };
+  return { name: "", instructions: "" };
 }
 
 function fromRow(row: AgentRow | null, fallbackName: string, fallbackInstructions = ""): Draft {
   if (!row) return { ...emptyDraft(), name: fallbackName, instructions: fallbackInstructions };
   return {
     name: row.name || fallbackName,
-    providerId: row.provider_id || "",
-    model: row.model_name || "",
-    enabled: row.enabled !== false,
     instructions: row.instructions || fallbackInstructions,
   };
 }
@@ -68,25 +56,26 @@ function patchBody(row: AgentRow, draft: Draft, kind: string, workerType: string
     kind,
     worker_type: row.worker_type || workerType,
     instructions: draft.instructions,
-    provider_id: draft.providerId || null,
-    model_name: draft.model,
+    // Model / Enabled assignment moves to Models pack (AM2); preserve server values.
+    provider_id: row.provider_id || null,
+    model_name: row.model_name || "",
     fallback_provider_id: row.fallback_provider_id || null,
     fallback_model_name: row.fallback_model_name || "",
-    enabled: draft.enabled,
+    enabled: row.enabled !== false,
     idle: row.idle !== false,
     skill_ids: row.skill_ids || [],
   };
 }
 
+/** Legal Assistant + Legal Worker chips (Name + Instructions + Save). Hosted under User Settings. */
 export function AgentsPane() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [cos, setCos] = useState<AgentRow | null>(null);
   const [worker, setWorker] = useState<AgentRow | null>(null);
-  const [cosDraft, setCosDraft] = useState<Draft>(fromRow(null, "Legal Assistant", LEGAL_ASSISTANT_INSTRUCTIONS));
+  const [cosDraft, setCosDraft] = useState<Draft>(fromRow(null, "Chief of Staff", LEGAL_ASSISTANT_INSTRUCTIONS));
   const [workerDraft, setWorkerDraft] = useState<Draft>(fromRow(null, "Legal Worker", LEGAL_WORKER_INSTRUCTIONS));
-  const [providers, setProviders] = useState<ProviderRow[]>([]);
 
   async function reload() {
     const listed = await api<{ agents: AgentRow[] }>("/agents");
@@ -96,7 +85,7 @@ export function AgentsPane() {
       await api("/agents", {
         method: "POST",
         body: JSON.stringify({
-          name: "Legal Assistant",
+          name: "Chief of Staff",
           kind: "chief_of_staff",
           worker_type: "chief_of_staff",
           enabled: true,
@@ -129,10 +118,8 @@ export function AgentsPane() {
     }
     setCos(chief);
     setWorker(legal);
-    setCosDraft(fromRow(chief, "Legal Assistant", LEGAL_ASSISTANT_INSTRUCTIONS));
+    setCosDraft(fromRow(chief, "Chief of Staff", LEGAL_ASSISTANT_INSTRUCTIONS));
     setWorkerDraft(fromRow(legal, "Legal Worker", LEGAL_WORKER_INSTRUCTIONS));
-    const prov = await api<{ providers: ProviderRow[] }>("/admin/providers").catch(() => ({ providers: [] as ProviderRow[] }));
-    setProviders(prov.providers || []);
   }
 
   useEffect(() => {
@@ -162,65 +149,14 @@ export function AgentsPane() {
     }
   }
 
-  function modelSelect(draft: Draft, set: (d: Draft) => void) {
-    const options: { providerId: string; name: string }[] = [];
-    for (const p of providers) {
-      for (const m of p.models || []) {
-        if (m.name) options.push({ providerId: p.id, name: m.name });
-      }
-    }
-    if (draft.model && !options.some((o) => o.providerId === draft.providerId && o.name === draft.model)) {
-      options.unshift({ providerId: draft.providerId, name: draft.model });
-    }
-    const value = draft.providerId && draft.model ? `${draft.providerId}::${draft.model}` : draft.model ? `::${draft.model}` : "";
-    return (
-      <select
-        value={value}
-        onChange={(e) => {
-          const raw = e.target.value;
-          const idx = raw.indexOf("::");
-          const providerId = idx >= 0 ? raw.slice(0, idx) : "";
-          const model = idx >= 0 ? raw.slice(idx + 2) : raw;
-          set({ ...draft, providerId, model });
-        }}
-        disabled={!options.length}
-      >
-        {options.length ? (
-          options.map((o) => (
-            <option key={`${o.providerId}::${o.name}`} value={`${o.providerId}::${o.name}`}>
-              {o.name}
-            </option>
-          ))
-        ) : (
-          <option value="">No models</option>
-        )}
-      </select>
-    );
-  }
-
-  function card(title: string, role: string, draft: Draft, set: (d: Draft) => void, which: "cos" | "worker", ready: boolean) {
+  function card(title: string, draft: Draft, set: (d: Draft) => void, which: "cos" | "worker", ready: boolean) {
     return (
       <section className="provider-col">
         <p className="provider-lead">{title}</p>
         <article className="provider-card">
-          <p className="faint">{role}</p>
           <label className="field">
             Name
             <input value={draft.name} onChange={(e) => set({ ...draft, name: e.target.value })} autoComplete="off" />
-          </label>
-          <label className="field">
-            Model
-            {modelSelect(draft, set)}
-          </label>
-          <label className="field">
-            Enabled
-            <select
-              value={draft.enabled ? "true" : "false"}
-              onChange={(e) => set({ ...draft, enabled: e.target.value === "true" })}
-            >
-              <option value="true">true</option>
-              <option value="false">false</option>
-            </select>
           </label>
           <label className="field">
             Instructions
@@ -242,8 +178,8 @@ export function AgentsPane() {
 
   return (
     <div className="provider-split">
-      {card("Legal Assistant", "Matter chat agent", cosDraft, setCosDraft, "cos", Boolean(cos))}
-      {card("Legal Worker", "Specialist worker", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
+      {card("Legal Assistant", cosDraft, setCosDraft, "cos", Boolean(cos))}
+      {card("Legal Worker", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
       <div className="provider-col" style={{ gridColumn: "1 / -1" }}>
         <Err text={error} />
         {note ? <p className="muted">{note}</p> : null}
