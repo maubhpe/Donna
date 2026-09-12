@@ -36,8 +36,8 @@ Donna is a local-first Harvey.AI-like legal work platform. The model is replacea
 
 ## Multi-agent
 
-Lawyers chat with **Legal Assistant** (Chief-of-Staff instructions by default). LA plans and may coordinate specialist Legal Workers. Specialists answer only to LA — they never face the user — and run in a network-off sandbox with closed tools. Per-agent fallback is allowlist-gated.
+Lawyers chat with **Legal Assistant** (default Chat Agent instructions). LA plans and may coordinate **Specialist Worker** agents. Specialists answer only to LA — they never face the user — and run in a network-off sandbox with closed tools. Per-agent fallback is allowlist-gated.
 
 ## Phases on disk
 
-Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Office/PDF read from Matter and Library; produce/fill → Matter Outputs only; Admin Skills / Models; agent name/instructions under User → Settings; Review Tables; Workflows canvas; Word add-in path; connectors off until named.
+Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Office/PDF read from Matter and Library; produce/fill → Matter Outputs only; Admin Skills / Models; Chat Agent / Worker Agent name/instructions under User → Settings; Review Tables; Workflows canvas; Word add-in path; connectors off until named.
