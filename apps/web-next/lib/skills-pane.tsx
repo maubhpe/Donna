@@ -12,6 +12,7 @@ export type SkillRow = {
   name: string;
   description?: string;
   body?: string;
+  tools?: string[];
   enabled?: boolean;
   closed?: boolean;
   requires_egress?: boolean;
@@ -21,6 +22,12 @@ export type SkillRow = {
   owner_user_id?: string | null;
   revertible?: boolean;
   deletable?: boolean;
+};
+
+type ClosedToolRow = {
+  name: string;
+  skill?: string;
+  description?: string;
 };
 
 function Err({ text }: { text: string }) {
@@ -57,6 +64,7 @@ type Mode = "list" | "create" | "import" | "inherit" | "edit";
 
 export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "firm" | "all" }) {
   const [systemSkills, setSystemSkills] = useState<SkillRow[]>([]);
+  const [closedTools, setClosedTools] = useState<ClosedToolRow[]>([]);
   const [firmSkills, setFirmSkills] = useState<SkillRow[]>([]);
   const [userSkills, setUserSkills] = useState<SkillRow[]>([]);
   const [openId, setOpenId] = useState("");
@@ -78,6 +86,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
       firm_skills?: SkillRow[];
       user_skills?: SkillRow[];
       skills?: SkillRow[];
+      closed_tools?: ClosedToolRow[];
     }>("/skills");
     const system = r.system_skills || (r.skills || []).filter((s) => s.builtin || s.kind === "system" || s.scope === "system");
     const firm =
@@ -89,6 +98,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
         (s) => !s.builtin && s.kind !== "system" && s.kind !== "firm" && s.scope !== "firm" && s.scope !== "system",
       );
     setSystemSkills(system);
+    setClosedTools(r.closed_tools || []);
     setFirmSkills(firm);
     setUserSkills(user);
   }
@@ -365,6 +375,11 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
         </div>
         {open ? (
           <div className="admin-card-body">
+            {skill.tools && skill.tools.length > 0 ? (
+              <p className="muted skills-tools-line">
+                Tools: {skill.tools.join(", ")}
+              </p>
+            ) : null}
             <pre className="skills-contents">{instructionsOnly(skill.body || "") || "(empty)"}</pre>
             <div className="row matters-toolbar skills-actions">
               <Button variant="secondary" type="button" disabled={pending} onClick={() => openEdit(skill)}>
@@ -574,6 +589,21 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
       {showSystem ? (
         <section className="skills-section">
           <h2 className="workflows-section-title">System Tools</h2>
+          {closedTools.length > 0 ? (
+            <div className="admin-card-list" style={{ marginBottom: "1rem" }}>
+              {closedTools.map((t) => (
+                <article key={t.name} className="admin-card">
+                  <div className="admin-card-head">
+                    <div className="admin-card-titleblock">
+                      <span className="admin-card-name">{t.name}</span>
+                      {t.skill ? <span className="admin-card-status">skill · {t.skill}</span> : null}
+                    </div>
+                  </div>
+                  {t.description ? <div className="admin-card-body"><p className="muted">{t.description}</p></div> : null}
+                </article>
+              ))}
+            </div>
+          ) : null}
           {systemSkills.length === 0 ? (
             <Note>No system tools seeded yet.</Note>
           ) : (

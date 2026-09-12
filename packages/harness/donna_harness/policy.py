@@ -32,7 +32,9 @@ SKILL_FOR_TOOL = {
     "cite": "cite_sources",
     "write_output": "write_deliverable",
     "edit_output": "write_deliverable",
-    "produce_office": "write_deliverable",
+    # TU1: produce_office is its own System Tools catalog entry; write_deliverable
+    # remains a back-compat enable gate for installs that only seeded that pack.
+    "produce_office": "produce_office",
 }
 
 TOOL_ALIASES = {
@@ -42,6 +44,10 @@ TOOL_ALIASES = {
     "write_deliverable": "write_output",
     "draft_docx": "produce_office",
     "draft_office": "produce_office",
+    "fill_form": "produce_office",
+    "fill_template": "produce_office",
+    "form_fill": "produce_office",
+    "produce_docx": "produce_office",
 }
 
 
@@ -54,6 +60,18 @@ def resolve_tool(name: str) -> str:
     return TOOL_ALIASES.get(raw, raw)
 
 
+def _skill_allows(tool: str, enabled_slugs: set[str]) -> bool:
+    slug = SKILL_FOR_TOOL.get(tool)
+    if not slug:
+        return True
+    if slug in enabled_slugs:
+        return True
+    # Pre-TU1 installs gated produce_office solely via write_deliverable.
+    if tool == "produce_office" and "write_deliverable" in enabled_slugs:
+        return True
+    return False
+
+
 def assert_closed_tool(name: str, enabled_slugs: set[str]) -> str:
     tool = resolve_tool(name)
     if tool in FORBIDDEN_TOOLS or name in FORBIDDEN_TOOLS:
@@ -63,7 +81,7 @@ def assert_closed_tool(name: str, enabled_slugs: set[str]) -> str:
         )
     if tool not in CLOSED_TOOLS:
         raise ToolDenied(f"unknown tool {name}: sandbox only exposes closed tools")
-    slug = SKILL_FOR_TOOL.get(tool)
-    if slug and slug not in enabled_slugs:
+    if not _skill_allows(tool, enabled_slugs):
+        slug = SKILL_FOR_TOOL.get(tool) or tool
         raise ToolDenied(f"skill {slug} is disabled")
     return tool

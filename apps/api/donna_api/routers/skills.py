@@ -150,6 +150,16 @@ def _out(s: Skill, config: dict | None = None) -> dict:
         deletable = not revertible
     else:
         deletable = True
+    tools: list[str] = []
+    raw_tools = getattr(s, "tools_json", None) or "[]"
+    try:
+        import json as _json
+
+        parsed = _json.loads(raw_tools) if isinstance(raw_tools, str) else raw_tools
+        if isinstance(parsed, list):
+            tools = [str(t).strip() for t in parsed if str(t).strip()]
+    except Exception:
+        tools = []
     return {
         "id": s.id,
         "slug": s.slug,
@@ -158,6 +168,7 @@ def _out(s: Skill, config: dict | None = None) -> dict:
         "closed": s.closed,
         "description": s.description,
         "body": s.body,
+        "tools": tools,
         "requires_egress": s.requires_egress,
         "builtin": bool(s.builtin),
         "kind": kind,
@@ -226,11 +237,15 @@ def list_skills(
         for s in rows
         if _scope_of(s) == "user" and not s.builtin
     ]
+    from donna_harness.loop import closed_tools_catalog
+
+    closed_tools = closed_tools_catalog()
     return {
         "skills": [_out(s, config) for s in rows],
         "system_skills": system_skills,
         "firm_skills": firm_skills,
         "user_skills": user_skills,
+        "closed_tools": closed_tools,
     }
 
 

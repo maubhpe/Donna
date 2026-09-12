@@ -464,6 +464,63 @@ class Sandbox:
         }
         return {k: v for k, v in out.items() if v}
 
+    def _resolve_library_template(self, name: str):
+        """Resolve a Library Form-Template by filename/title (NL form_f8 style)."""
+        from donna_api.library_context import library_items_for_run
+        from donna_api.models import LibraryCollection, LibraryItem
+
+        needle = (name or "").strip().lower()
+        if not needle:
+            return None
+        needle_stem = needle.rsplit(".", 1)[0]
+
+        def _match(item: LibraryItem) -> bool:
+            fname = ((item.filename or "").strip() or "").lower()
+            title = ((item.title or "").strip() or "").lower()
+            for cand in (fname, title):
+                if not cand:
+                    continue
+                if cand == needle or cand.rsplit(".", 1)[0] == needle_stem:
+                    return True
+                if needle_stem and needle_stem in cand:
+                    return True
+            return False
+
+        candidates: list = []
+        if self.library_retrieval:
+            for item, _coll in library_items_for_run(
+                self.db,
+                self.org_id or "",
+                library_on=True,
+                library_key=self.library_key,
+                library_id=self.library_id,
+                library_keys=self.library_keys,
+                library_ids=self.library_ids,
+            ):
+                candidates.append(item)
+        if self.org_id:
+            # Prefer Forms shelf, then any org library item.
+            forms = (
+                self.db.query(LibraryCollection)
+                .filter(LibraryCollection.org_id == self.org_id, LibraryCollection.key == "forms")
+                .first()
+            )
+            q = self.db.query(LibraryItem).filter(LibraryItem.org_id == self.org_id)
+            if forms is not None:
+                for item in q.filter(LibraryItem.collection_id == forms.id).all():
+                    candidates.append(item)
+            for item in q.all():
+                candidates.append(item)
+
+        seen: set[str] = set()
+        for item in candidates:
+            if item is None or item.id in seen:
+                continue
+            seen.add(item.id)
+            if _match(item):
+                return item
+        return None
+
     def produce_office(
         self,
         format: str = "docx",
@@ -472,6 +529,8 @@ class Sandbox:
         content: str = "",
         fields: dict | None = None,
         template_item_id: str = "",
+        template_name: str = "",
+        template_filename: str = "",
         source: str = "content",
         pins: list | None = None,
         rows: list | None = None,
@@ -531,10 +590,24 @@ class Sandbox:
         template_item_id_used = ""
         library_object_key_before = ""
         item_id = (template_item_id or str(_kwargs.get("library_item_id") or "")).strip()
+        template_name = str(
+            template_name
+            or template_filename
+            or _kwargs.get("template_name")
+            or _kwargs.get("template_filename")
+            or _kwargs.get("template")
+            or ""
+        ).strip()
+        item = None
         if item_id:
             item = self.db.get(LibraryItem, item_id)
             if item is None or (self.org_id and item.org_id != self.org_id):
                 return ToolResult(ok=False, error="library template not found")
+        elif template_name:
+            item = self._resolve_library_template(template_name)
+            if item is None:
+                return ToolResult(ok=False, error=f"library template not found: {template_name}")
+        if item is not None:
             library_object_key_before = (item.object_key or "").strip()
             try:
                 template_bytes = read_library_item_bytes(self.db, self.config, item)
@@ -548,7 +621,7 @@ class Sandbox:
             if not template_bytes:
                 return ToolResult(ok=False, error="library template has no bytes")
             kind = "docx"
-            template_note = (item.filename or "").strip() or item_id
+            template_note = (item.filename or "").strip() or item.id
             template_item_id_used = item.id
             if not heading:
                 heading = (item.filename or "Form").rsplit(".", 1)[0]

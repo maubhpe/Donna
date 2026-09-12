@@ -32,7 +32,7 @@ Donna is a local-first Harvey.AI-like legal work platform. The model is replacea
 - `packages/skills` — pack loader for `skills/*/SKILL.md`.
 - `packages/connectors` — Graph, MCP, generic HTTP, web_search, fetch_url remain off; enable refused.
 - `apps/office` — Word task pane served at `/office` on the API.
-- `skills/*/SKILL.md` — catalog packs (firm + system). Typical enabled closed packs: read_matter_files, search_vault, cite_sources, write_deliverable (includes `produce_office` for DOCX/XLSX/PPTX). Disabled by default: web_search, fetch_url, bash_sandbox. Administration → **Skills** Enable/Disable gates firm packs into Legal Assistant runs.
+- `skills/*/SKILL.md` — catalog packs (firm + system). Typical enabled closed packs: read_matter_files, search_vault, cite_sources, write_deliverable, produce_office (DOCX/XLSX/PPTX/CSV + Library Form-Template fill). Disabled by default: web_search, fetch_url, bash_sandbox. Administration → **System Tools** lists every closed tool LA can use (including `produce_office`). Administration → **Skills** Enable/Disable gates firm packs into Legal Assistant runs.
 
 ## Multi-agent
 

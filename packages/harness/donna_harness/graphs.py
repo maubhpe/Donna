@@ -57,18 +57,26 @@ ASSISTANT_GRAPH = _compile_assistant()
 
 # Fallback when caller omits agent instructions (matches donna_api.agent_defaults).
 _DEFAULT_LA_INSTRUCTIONS = (
-    "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
-    "The user always talks to you."
+    "You are the Legal Assistant. Analyse the User question, use your skills and tools where needed, "
+    "and provide a response according to the question asked by the User.\n"
+    "Unless requested otherwise, be concise in your first response, and offer the User with the option "
+    "to request further information (for example: Citations leveraged, Tables, Templates, Further Documents, etc)\n"
+    "The user talks only to you.\n"
+    "You can plan and coordinate specialist workers as required."
 )
 
 _CLOSED_TOOL_POLICY = (
     "Use only closed sandbox tools registered in this session. "
     "Cite vault locators. Never call web_search, fetch_url, bash, graph, mcp, or http. "
-    "Skill-slug tools are available when enabled: read_matter_files (list vault files), "
-    "search_vault, cite_sources, write_deliverable (draft into the matter output folder). "
-    "Canonical names list_files, read_file, vault_search, cite, write_output also work. "
-    "When the lawyer asks for matter files, call read_matter_files or list_files. "
-    "When they ask for a memo or deliverable, call write_deliverable or write_output."
+    "Closed tools (map natural-language asks to these — the lawyer need not name the tool): "
+    "list_files / read_file / read_matter_files (matter + opted-in Library files), "
+    "vault_search / search_vault / grep_files, cite / cite_sources, "
+    "write_output / write_deliverable / edit_output (markdown notes), "
+    "produce_office (DOCX/XLSX/PPTX/CSV Draft; Library Form-Template fill via template_item_id "
+    "or template_name such as form_f8 from Forms Library with matter/client fields). "
+    "Aliases fill_form / fill_template / draft_docx / draft_office also call produce_office. "
+    "When the lawyer asks to fill a form or template from the Forms Library, call produce_office "
+    "(with template_name or template_item_id) — do not ask them for the exact tool name."
 )
 
 

@@ -180,6 +180,8 @@ class ToolIn(BaseModel):
     title: str = ""
     source: str = "content"
     template_item_id: str = ""
+    template_name: str = ""
+    template_filename: str = ""
     fields: dict = {}
     conversation_id: str | None = None
     library_retrieval: bool = False
@@ -409,6 +411,7 @@ def invoke_closed_tool(
                 content=body.content or "",
                 fields=dict(body.fields or {}),
                 template_item_id=body.template_item_id or "",
+                template_name=body.template_name or body.template_filename or "",
                 source=body.source or "content",
             )
         else:

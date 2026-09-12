@@ -37,6 +37,13 @@ DEFAULT_SKILLS = [
     ("search_vault", "Search vault", True, True, "Closed tool: hybrid retrieval over the matter."),
     ("cite_sources", "Cite sources", True, True, "Closed tool: attach locators to answers."),
     ("write_deliverable", "Write deliverable", True, True, "Closed tool: write an output file."),
+    (
+        "produce_office",
+        "Produce Office",
+        True,
+        True,
+        "Closed tool: DOCX/XLSX/PPTX/CSV produce and Library Form-Template fill.",
+    ),
     ("web_search", "Web search", False, False, "Disabled. Web search stays off."),
     ("fetch_url", "Fetch URL", False, False, "Disabled generic HTTP connector."),
     ("bash_sandbox", "Bash sandbox", False, False, "Disabled host-shell tool."),
@@ -240,10 +247,29 @@ def seed_all(db: Session, config: dict) -> None:
                 if pack.get("body") and not row.body:
                     row.body = pack["body"]
                     row.tools_json = _json.dumps(pack.get("tools") or [])
-                if slug in {"read_matter_files", "search_vault", "cite_sources", "write_deliverable"}:
+                if slug in {
+                    "read_matter_files",
+                    "search_vault",
+                    "cite_sources",
+                    "write_deliverable",
+                    "produce_office",
+                }:
                     row.enabled = True
                 if slug in {"web_search", "fetch_url", "bash_sandbox"}:
                     row.enabled = False
+                # Keep system closed-tool contracts / tools_json aligned with disk packs.
+                if pack.get("tools") is not None and slug in {
+                    "read_matter_files",
+                    "search_vault",
+                    "cite_sources",
+                    "write_deliverable",
+                    "produce_office",
+                }:
+                    row.tools_json = _json.dumps(pack.get("tools") or [])
+                if pack.get("body") and slug == "produce_office" and not (row.body or "").strip():
+                    row.body = pack["body"]
+                    row.name = pack.get("name") or row.name
+                    row.description = pack.get("description") or row.description
     # Firm catalog (Administration → Skills): Donna-authored stubs from disk packs.
     from donna_api.skills_defaults import default_body_markdown
 
