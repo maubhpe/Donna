@@ -76,6 +76,7 @@ export function AppShell({ me }: Props) {
   const [userOpen, setUserOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [matterTitle, setMatterTitle] = useState("");
+  const [paneTitle, setPaneTitle] = useState("");
   const [railCollapsed, setRailCollapsed] = useState(false);
 
   useEffect(() => {
@@ -109,6 +110,7 @@ export function AppShell({ me }: Props) {
     const adminPanes = new Set<Pane>([
       "command-center",
       "admin-providers",
+      "admin-models",
       "admin-storage",
       "admin-knowledge",
       "admin-users",
@@ -122,6 +124,7 @@ export function AppShell({ me }: Props) {
 
   const adminPaneActive =
     pane === "admin-providers" ||
+    pane === "admin-models" ||
     pane === "admin-storage" ||
     pane === "admin-knowledge" ||
     pane === "admin-users" ||
@@ -180,7 +183,12 @@ export function AppShell({ me }: Props) {
     if (title) setMatterTitle(title);
   }, []);
 
-  const title = pane === "matter" ? matterTitle || "Matter" : PANE_TITLE[pane];
+  const title =
+    pane === "matter"
+      ? matterTitle || "Matter"
+      : pane === "admin-models"
+        ? paneTitle || PANE_TITLE[pane]
+        : PANE_TITLE[pane];
 
   async function signOut() {
     try {
@@ -315,6 +323,14 @@ export function AppShell({ me }: Props) {
                     </button>
                     <button
                       type="button"
+                      className={pane === "admin-models" ? "on" : undefined}
+                      tabIndex={adminOpen ? 0 : -1}
+                      onClick={() => go("admin-models")}
+                    >
+                      Models
+                    </button>
+                    <button
+                      type="button"
                       className={pane === "admin-storage" ? "on" : undefined}
                       tabIndex={adminOpen ? 0 : -1}
                       onClick={() => go("admin-storage")}
@@ -432,6 +448,7 @@ export function AppShell({ me }: Props) {
             onQuery={(q) => go("matters", { q })}
             onContinueConvo={(matter, convo) => go("home", { matter, convo })}
             onGo={go}
+            onPaneTitle={setPaneTitle}
           />
         </div>
       </section>

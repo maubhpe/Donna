@@ -9,6 +9,7 @@ from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, require_role
 from donna_api.models import Agent, AgentBinding, Skill
+from donna_api.role_models import list_assistant_picker
 
 router = APIRouter(tags=["agents"])
 
@@ -111,3 +112,7 @@ def update_agent(
     return {"ok": True}
 
 
+@router.get("/models/assistant")
+def list_assistant_models(db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> dict:
+    """Lawyer-facing Legal Assistant picker: Assistant-enabled models only."""
+    return {"models": list_assistant_picker(db, actor.org_id)}

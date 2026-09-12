@@ -127,6 +127,19 @@ class ProviderModel(Base):
     kind: Mapped[str] = mapped_column(String(32), default="chat")  # chat | embed
 
 
+class RoleModelEnable(Base):
+    """AM2: per-role enable flags. Empty model_name = provider On/Off for that role."""
+
+    __tablename__ = "role_model_enables"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id"), index=True)
+    role: Mapped[str] = mapped_column(String(32))  # assistant | worker | embedder
+    provider_id: Mapped[str] = mapped_column(ForeignKey("providers.id"), index=True)
+    model_name: Mapped[str] = mapped_column(String(200), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    __table_args__ = (UniqueConstraint("org_id", "role", "provider_id", "model_name"),)
+
+
 class SystemSetting(Base):
     __tablename__ = "system_settings"
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
