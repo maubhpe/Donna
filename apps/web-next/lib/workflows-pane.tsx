@@ -399,13 +399,6 @@ function WorkflowCanvasBody({
           </label>
           <Badge variant={dirty ? "secondary" : "muted"}>{dirty ? "Unsaved" : "Saved"}</Badge>
         </div>
-        <div className="wf-toolbar-blocks" role="group" aria-label="Add tile">
-          {TILE_TYPES.map((t) => (
-            <Button key={t} type="button" size="sm" variant="secondary" onClick={() => addTile(t)}>
-              {TILE_LABEL[t]}
-            </Button>
-          ))}
-        </div>
         <div className="wf-toolbar-actions">
           <label className="field wf-matter-field">
             <span className="sr-only">Matter</span>
@@ -435,6 +428,13 @@ function WorkflowCanvasBody({
           >
             {runPending ? "Running…" : "Run"}
           </Button>
+        </div>
+        <div className="wf-toolbar-blocks" role="group" aria-label="Add tile">
+          {TILE_TYPES.map((t) => (
+            <Button key={t} type="button" size="sm" variant="secondary" onClick={() => addTile(t)}>
+              {TILE_LABEL[t]}
+            </Button>
+          ))}
         </div>
       </form>
       <div className="wf-canvas-shell">
@@ -594,7 +594,6 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
             </Button>
           </div>
         </div>
-        <p className="muted matters-count">{rows.length}</p>
         <Err text={createError} />
         {rows.length === 0 ? (
           <p className="muted">None</p>

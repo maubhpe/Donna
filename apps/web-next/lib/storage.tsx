@@ -240,11 +240,6 @@ export function StoragePane() {
           New
         </Button>
       </div>
-      <p className="muted">
-        Two lanes on this endpoint: <strong>Matter</strong> bucket (vault files and Matter Outputs) and{" "}
-        <strong>Library</strong> bucket/prefix (shelf and templates — set in instance config as library_bucket /
-        library_prefix). Filled or new Office files go to Matter Outputs only.
-      </p>
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
 
