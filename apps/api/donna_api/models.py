@@ -269,7 +269,7 @@ class Agent(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     org_id: Mapped[str] = mapped_column(ForeignKey("orgs.id"), index=True)
     name: Mapped[str] = mapped_column(String(200))
-    kind: Mapped[str] = mapped_column(String(64), default="worker")  # chief_of_staff | worker
+    kind: Mapped[str] = mapped_column(String(64), default="worker")  # legal_assistant | worker
     worker_type: Mapped[str] = mapped_column(String(64), default="")  # retriever|reviewer|drafter|researcher|custom
     instructions: Mapped[str] = mapped_column(Text, default="")
     provider_id: Mapped[str | None] = mapped_column(ForeignKey("providers.id"), nullable=True)
@@ -374,7 +374,7 @@ class Output(Base):
 
 
 class AgentTask(Base):
-    """Shared task record when Chief of Staff assigns a specialist."""
+    """Shared task record when Legal Assistant assigns a specialist."""
 
     __tablename__ = "agent_tasks"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)

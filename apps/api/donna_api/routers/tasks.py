@@ -79,7 +79,7 @@ def create_task(
             raise HTTPException(status_code=403, detail=str(exc)) from exc
     cos = (
         db.query(Agent)
-        .filter(Agent.org_id == actor.org_id, Agent.kind == "chief_of_staff", Agent.enabled.is_(True))
+        .filter(Agent.org_id == actor.org_id, Agent.kind.in_(["legal_assistant", "chief_of_staff"]), Agent.enabled.is_(True))
         .first()
     )
     worker = None

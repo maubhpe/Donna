@@ -102,7 +102,7 @@ def matter_context_pack(
 def _counsel_agent(db: Session, org_id: str) -> Agent | None:
     return (
         db.query(Agent)
-        .filter(Agent.org_id == org_id, Agent.kind == "chief_of_staff", Agent.enabled.is_(True))
+        .filter(Agent.org_id == org_id, Agent.kind.in_(["legal_assistant", "chief_of_staff"]), Agent.enabled.is_(True))
         .first()
     )
 
@@ -110,7 +110,7 @@ def _counsel_agent(db: Session, org_id: str) -> Agent | None:
 def _invoke_llm_factory(db: Session, config: dict, agent: Agent | None) -> Callable:
     def invoke_llm(messages: list[dict], schemas: list[dict]) -> LlmDecision:
         if agent is None:
-            return LlmDecision(content="Chief of Staff is not configured.")
+            return LlmDecision(content="Legal Assistant is not configured.")
         base, key, model, fb_base, fb_key, fb_model = provider_pair(db, config, agent)
         raw = complete_chat_tools(
             config=config,

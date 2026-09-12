@@ -87,6 +87,7 @@ const WORKER_LABELS: Record<string, string> = {
   researcher: "Research",
   ingest: "Ingest",
   playbook: "Playbook",
+  legal_assistant: "Coordinate",
   chief_of_staff: "Coordinate",
 };
 
@@ -501,20 +502,20 @@ export function LegalAssistant({
     setError("");
     const agentsRes = await api<{ agents: AgentRow[] }>("/agents").catch(() => ({ agents: [] as AgentRow[] }));
     let agents = agentsRes.agents || [];
-    let cos = agents.find((a) => a.kind === "chief_of_staff" && a.enabled !== false);
+    let cos = agents.find((a) => (a.kind === "legal_assistant" || a.kind === "chief_of_staff") && a.enabled !== false);
     if (!cos) {
       try {
         await api("/agents", {
           method: "POST",
           body: JSON.stringify({
             name: "Legal Assistant",
-            kind: "chief_of_staff",
-            worker_type: "chief_of_staff",
+            kind: "legal_assistant",
+            worker_type: "legal_assistant",
             enabled: true,
           }),
         });
         agents = (await api<{ agents: AgentRow[] }>("/agents")).agents || [];
-        cos = agents.find((a) => a.kind === "chief_of_staff");
+        cos = agents.find((a) => (a.kind === "legal_assistant" || a.kind === "chief_of_staff"));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Legal Assistant is not configured");
       }

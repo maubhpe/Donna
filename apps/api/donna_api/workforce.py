@@ -33,7 +33,7 @@ WORKFORCE_ROLES: tuple[dict[str, Any], ...] = (
         "label": "Coordinate",
         "detail": "Planner scopes the workforce job and assigns specialist roles.",
         "task_class": "coordinate",
-        "worker_type": "chief_of_staff",
+        "worker_type": "legal_assistant",
         "gate": False,
     },
     {
@@ -70,7 +70,7 @@ WORKFORCE_ROLES: tuple[dict[str, Any], ...] = (
         "label": "Playbook",
         "detail": "Playbook wrap-up: package outcomes for the thread (no silent promote).",
         "task_class": "playbook",
-        "worker_type": "chief_of_staff",
+        "worker_type": "legal_assistant",
         "gate": False,
     },
 )

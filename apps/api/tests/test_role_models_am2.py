@@ -56,8 +56,8 @@ def _provider(db: Session, pid: str = "prov-1", name: str = "Local", models: lis
 
 
 def _agents(db: Session) -> tuple[Agent, Agent]:
-    cos = Agent(id="cos-1", org_id="org-1", name="Legal Assistant", kind="chief_of_staff", worker_type="chief_of_staff")
-    worker = Agent(id="w-1", org_id="org-1", name="Legal Worker", kind="worker", worker_type="legal_worker")
+    cos = Agent(id="cos-1", org_id="org-1", name="Legal Assistant", kind="legal_assistant", worker_type="legal_assistant")
+    worker = Agent(id="w-1", org_id="org-1", name="Specialist Worker", kind="worker", worker_type="specialist_worker")
     db.add_all([cos, worker])
     db.commit()
     return cos, worker

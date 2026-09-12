@@ -1,4 +1,4 @@
-"""F5/DI1: default Legal Assistant / Legal Worker system instructions."""
+"""UC4/DI1: default Legal Assistant / Specialist Worker system instructions."""
 
 from __future__ import annotations
 
@@ -11,9 +11,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent.parent / "packages" / "harness"))
 
 from donna_api.agent_defaults import (  # noqa: E402
+    KIND_LEGAL_ASSISTANT,
     LEGAL_ASSISTANT_INSTRUCTIONS,
     LEGAL_WORKER_INSTRUCTIONS,
+    WORKER_SPECIALIST,
     default_instructions_for,
+    is_legal_assistant_kind,
     resolve_legal_assistant_instructions,
     resolve_legal_worker_instructions,
     should_replace_assistant_instructions,
@@ -23,46 +26,60 @@ from donna_harness.graphs import run_assistant_graph  # noqa: E402
 from donna_harness.loop import LlmDecision, LoopState  # noqa: E402
 
 
-def test_di1_default_strings() -> None:
-    assert "Analyse the User question" in LEGAL_ASSISTANT_INSTRUCTIONS
-    assert "be concise in your first response" in LEGAL_ASSISTANT_INSTRUCTIONS
-    assert "The user talks only to you." in LEGAL_ASSISTANT_INSTRUCTIONS
-    assert "plan and coordinate specialist workers" in LEGAL_ASSISTANT_INSTRUCTIONS
-    assert LEGAL_WORKER_INSTRUCTIONS == (
-        "You are the Specialist worker. Use Tools and Skills to answer to the Chief of Staff. "
-        "The Chief of Staff always talks to you."
-    )
+def test_uc4_default_strings() -> None:
+    assert LEGAL_ASSISTANT_INSTRUCTIONS.startswith("You are the Legal Assistant.")
+    assert "Chief of Staff" not in LEGAL_ASSISTANT_INSTRUCTIONS
+    assert "Legal Worker" not in LEGAL_ASSISTANT_INSTRUCTIONS
+    assert LEGAL_WORKER_INSTRUCTIONS.startswith("You are the Specialist Worker.")
+    assert "Chief of Staff" not in LEGAL_WORKER_INSTRUCTIONS
+    assert "Legal Assistant" in LEGAL_WORKER_INSTRUCTIONS
 
 
 def test_default_instructions_for_roles() -> None:
+    assert default_instructions_for(kind=KIND_LEGAL_ASSISTANT) == LEGAL_ASSISTANT_INSTRUCTIONS
     assert default_instructions_for(kind="chief_of_staff") == LEGAL_ASSISTANT_INSTRUCTIONS
+    assert (
+        default_instructions_for(kind="worker", worker_type=WORKER_SPECIALIST) == LEGAL_WORKER_INSTRUCTIONS
+    )
     assert default_instructions_for(kind="worker", worker_type="legal_worker") == LEGAL_WORKER_INSTRUCTIONS
     assert default_instructions_for(kind="worker", worker_type="retriever") == ""
+    assert is_legal_assistant_kind("legal_assistant")
+    assert is_legal_assistant_kind("chief_of_staff")
 
 
 def test_resolve_prefers_agent_then_default() -> None:
-    custom = SimpleNamespace(instructions="Custom CoS.")
-    assert resolve_legal_assistant_instructions(custom) == "Custom CoS."
+    custom = SimpleNamespace(instructions="Custom LA.")
+    assert resolve_legal_assistant_instructions(custom) == "Custom LA."
     assert resolve_legal_assistant_instructions(SimpleNamespace(instructions="")) == LEGAL_ASSISTANT_INSTRUCTIONS
     assert resolve_legal_worker_instructions(None) == LEGAL_WORKER_INSTRUCTIONS
 
 
-def test_legacy_and_f5_assistant_seeds_are_replaceable() -> None:
-    legacy = (
-        "You are the Chief of Staff. Plan, coordinate specialist workers, and answer with citations "
-        "when the vault is used. The user always talks to you."
+def test_prior_defaults_are_replaceable() -> None:
+    di1 = (
+        "You are the Chief of Staff. Analyse the User question, use your skills and tools where needed, "
+        "and provide a response according to the question asked by the User.\n"
+        "Unless requested otherwise, be concise in your first response, and offer the User with the option "
+        "to request further information (for example: Citations leveraged, Tables, Templates, Further Documents, etc)\n"
+        "The user talks only to you.\n"
+        "You can plan and coordinate specialist workers as required."
     )
     f5 = (
         "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
         "The user always talks to you."
     )
-    assert should_replace_assistant_instructions(legacy)
+    old_worker = (
+        "You are the Specialist worker. Use Tools and Skills to answer to the Chief of Staff. "
+        "The Chief of Staff always talks to you."
+    )
+    assert should_replace_assistant_instructions(di1)
     assert should_replace_assistant_instructions(f5)
     assert should_replace_assistant_instructions("")
     assert not should_replace_assistant_instructions("Admin customized instructions.")
     assert not should_replace_assistant_instructions(LEGAL_ASSISTANT_INSTRUCTIONS)
     assert should_replace_worker_instructions("")
+    assert should_replace_worker_instructions(old_worker)
     assert not should_replace_worker_instructions("Keep me.")
+    assert not should_replace_worker_instructions(LEGAL_WORKER_INSTRUCTIONS)
 
 
 def test_assistant_graph_uses_system_instructions() -> None:
