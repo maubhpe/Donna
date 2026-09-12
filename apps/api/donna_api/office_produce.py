@@ -1,8 +1,9 @@
-"""Local Office produce (DOCX / XLSX / PPTX). MIT stack only — no Graph, no SaaS.
+"""Local Office produce (DOCX / XLSX / PPTX / CSV). MIT stack only — no Graph, no SaaS.
 
 Uses python-docx, openpyxl, and python-pptx (already in requirements.txt).
 Rejects docxtpl (LGPL). Simple {{key}} / {key} placeholder fill for Library
 Form-Templates — no docxtemplater dependency required.
+Filled templates and new files are Matter Outputs only — never mutate Library bytes.
 """
 
 from __future__ import annotations
@@ -14,11 +15,13 @@ from typing import Any
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+CSV_MIME = "text/csv; charset=utf-8"
 
 OFFICE_MIMES = {
     "docx": DOCX_MIME,
     "xlsx": XLSX_MIME,
     "pptx": PPTX_MIME,
+    "csv": CSV_MIME,
 }
 
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}|\{([A-Za-z0-9_.-]+)\}")
@@ -243,6 +246,42 @@ def fill_docx_template(template_bytes: bytes, fields: dict[str, str] | None = No
     return buf.getvalue()
 
 
+def produce_csv(
+    *,
+    title: str = "Donna export",
+    body: str = "",
+    rows: list[list[Any]] | None = None,
+    headers: list[str] | None = None,
+) -> bytes:
+    """Build a UTF-8 CSV (Matter Output). body alone becomes a single Notes column."""
+    import csv
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    if headers:
+        writer.writerow([str(h) for h in headers])
+    if rows:
+        for row in rows:
+            if isinstance(row, dict):
+                if headers:
+                    writer.writerow([row.get(h, "") for h in headers])
+                else:
+                    writer.writerow([str(v) for v in row.values()])
+            elif isinstance(row, (list, tuple)):
+                writer.writerow(list(row))
+            else:
+                writer.writerow([str(row)])
+    elif body:
+        if not headers:
+            writer.writerow(["Notes"])
+        for block in _paragraphs_from_body(body):
+            for line in block.split("\n"):
+                writer.writerow([line])
+    else:
+        writer.writerow([(title or "Donna export").strip() or "Donna export"])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")  # BOM for Excel-friendly CSV
+
+
 def produce_office(
     *,
     kind: str = "docx",
@@ -262,10 +301,14 @@ def produce_office(
     if template_bytes and fmt == "docx":
         data = fill_docx_template(template_bytes, fields)
         return data, mime_for(fmt), name
+    if template_bytes and fmt != "docx":
+        raise ValueError("Library Form-Template fill supports DOCX only")
     if fmt == "xlsx":
         data = produce_xlsx(title=title or name, body=body, rows=rows, headers=headers)
     elif fmt == "pptx":
         data = produce_pptx(title=title or name, body=body, slides=slides)
+    elif fmt == "csv":
+        data = produce_csv(title=title or name, body=body, rows=rows, headers=headers)
     else:
         data = produce_docx(title=title or name, body=body, pins=pins)
     return data, mime_for(fmt), name
