@@ -4,7 +4,7 @@ Configured providers are always enabled per role; only model toggles remain.
 Existing DBs may have model_name='' rows that previously gated the picker —
 delete them so configured providers behave as enabled.
 
-Revision ID: 0012_am4_drop_provider_role_flags
+Revision ID: 0012_am4_drop_prov_flags
 Revises: 0011_uc4_agent_rename
 Create Date: 2026-09-12
 """
@@ -12,7 +12,7 @@ Create Date: 2026-09-12
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0012_am4_drop_provider_role_flags"
+revision = "0012_am4_drop_prov_flags"
 down_revision = "0011_uc4_agent_rename"
 branch_labels = None
 depends_on = None
