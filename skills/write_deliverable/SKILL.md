@@ -1,7 +1,7 @@
 ---
 id: write_deliverable
 name: Write deliverable
-version: 1.2.0
+version: 1.3.0
 enabled_default: true
 requires_egress: false
 tools: [write_output, edit_output, produce_office]
@@ -12,12 +12,13 @@ license: MIT
 
 Write outputs into the **Matter** output folder (markdown notes and Office files). The sandbox may write Matter Outputs only — never mutate Library shelf bytes.
 
-When the lawyer asks to **Draft DOCX**, fill a Library Form-Template, or produce DOCX / XLSX / PPTX / CSV, call `produce_office` (or `write_output` with a matching filename). Bytes are built locally with python-docx / openpyxl / python-pptx / csv — no Graph, no conversion SaaS, no docxtpl.
+- Markdown / text notes: call `write_output` / `edit_output`.
+- Office produce and Library Form-Template fill: call `produce_office` (also cataloged as the **Produce Office** system tool). Natural-language asks such as “fill form_f8 from Forms Library with client info” map to `produce_office` — the lawyer does not need the exact tool name.
 
 `produce_office` arguments:
 - `format`: `docx` | `xlsx` | `pptx` | `csv`
 - `filename`, `title`, `content`
-- `template_item_id` + `fields` for Library Form-Template fill (`{{key}}` placeholders). Matter context (`matter_title`, `client_name`, aliases) is merged automatically; your `fields` override.
+- `template_item_id` or `template_name` / `template_filename` for Library Form-Template fill (`{{key}}` placeholders). Matter context (`matter_title`, `client_name`, aliases) is merged automatically; your `fields` override.
 - `source`: `content` (default) or `last_answer` to export the latest assistant reply as DOCX
 - `rows` / `headers` for XLSX or CSV grids
 

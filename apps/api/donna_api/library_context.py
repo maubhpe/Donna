@@ -230,9 +230,16 @@ def format_library_context_lines(
     keys, ids = normalize_library_keys(
         library_key, library_id, library_keys=library_keys, library_ids=library_ids
     )
-    names = ", ".join(
-        ((item.filename or "").strip() or (item.title or "library-item")) for item, _ in pairs
-    ) or "(no files)"
+    labeled = []
+    for item, _ in pairs:
+        fname = ((item.filename or "").strip() or (item.title or "library-item"))
+        labeled.append(f"{fname} [library_item_id={item.id}]")
+    names = ", ".join(labeled) or "(no files)"
+    fill_hint = (
+        "To fill a Form-Template (e.g. form_f8 from Forms Library) with matter/client info, "
+        "call produce_office with template_name or template_item_id — natural language is enough; "
+        "do not require the lawyer to name the tool."
+    )
     if keys or ids:
         colls = resolve_library_collections(
             db, org_id, library_keys=keys, library_ids=ids
@@ -244,11 +251,13 @@ def format_library_context_lines(
             f"Library retrieval: on — selected Libraries: {label} ({keys_joined}).",
             f"Library files (auto-available with Matter files): {names}",
             "Use list_files / read_file / search_vault to work Matter + these Libraries. "
-            "Chat history is already in the thread.",
+            + fill_hint
+            + " Chat history is already in the thread.",
         ]
     return [
         "Library retrieval: on — firm Library shelf files are auto-available with Matter files.",
         f"Library files: {names}",
         "Use list_files / read_file / search_vault for Matter + Library. "
-        "Chat history is already in the thread.",
+        + fill_hint
+        + " Chat history is already in the thread.",
     ]

@@ -15,7 +15,7 @@ from donna_harness.policy import (
     resolve_tool as canonical_tool,
 )
 
-WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable", "produce_office", "draft_docx", "draft_office"})
+WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable", "produce_office", "draft_docx", "draft_office", "fill_form", "fill_template", "form_fill", "produce_docx"})
 MAX_STEPS = 8
 
 InvokeTool = Callable[..., Any]
@@ -70,17 +70,26 @@ _TOOL_HELP = {
     "vault_search": "Search this matter vault and return cited passages.",
     "search_vault": "Search this matter vault (alias of vault_search).",
     "read_file": "Read one vault file by file_id.",
-    "list_files": "List files in this matter vault.",
+    "list_files": "List files in this matter vault (and opted-in Libraries).",
     "read_matter_files": "List and describe files in this matter vault.",
     "grep_files": "Search file text for a pattern.",
     "cite": "Attach a vault quote locator to the answer.",
     "cite_sources": "Attach vault quote locators (alias of cite).",
-    "write_output": "Write a deliverable into the matter output folder.",
-    "write_deliverable": "Draft a deliverable into the local output folder.",
+    "write_output": "Write a markdown/text deliverable into the matter output folder.",
+    "write_deliverable": "Draft a text deliverable into the local output folder (alias of write_output).",
     "edit_output": "Replace an existing deliverable by output_id.",
-    "produce_office": "Produce a local DOCX/XLSX/PPTX/CSV Matter Output (Draft, Library Form-Template fill, or export last answer). Never writes Library. Cite template filename in the reply; download chip URL in result.",
+    "produce_office": (
+        "Produce DOCX/XLSX/PPTX/CSV Matter Outputs. Use for Draft Office, fill a Library "
+        "Form-Template (e.g. natural language: fill form_f8 from Forms Library with client info), "
+        "or export last answer. Pass template_item_id or template_name/template_filename. "
+        "Never writes Library. Cite template filename in the reply; download chip URL in result."
+    ),
     "draft_docx": "Alias of produce_office for drafting a Word file.",
     "draft_office": "Alias of produce_office.",
+    "fill_form": "Alias of produce_office for Library Form-Template fill.",
+    "fill_template": "Alias of produce_office for Library Form-Template fill.",
+    "form_fill": "Alias of produce_office for Library Form-Template fill.",
+    "produce_docx": "Alias of produce_office.",
 }
 
 
@@ -94,7 +103,24 @@ def _tool_enabled(name: str, enabled_slugs: set[str] | None) -> bool:
     slug = SKILL_FOR_TOOL.get(canon)
     if not slug:
         return True
-    return slug in enabled_slugs
+    if slug in enabled_slugs:
+        return True
+    # TU1 back-compat: produce_office was gated only by write_deliverable.
+    if canon == "produce_office" and "write_deliverable" in enabled_slugs:
+        return True
+    return False
+
+
+def closed_tools_catalog() -> list[dict]:
+    """Admin System Tools catalog entries for every closed canonical tool."""
+    return [
+        {
+            "name": name,
+            "skill": SKILL_FOR_TOOL.get(name) or "",
+            "description": _TOOL_HELP.get(name, f"Closed sandbox tool {name}."),
+        }
+        for name in sorted(CLOSED_TOOLS)
+    ]
 
 
 def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
@@ -144,7 +170,14 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
             "content": {"type": "string"},
             "fields": {"type": "object", "description": "Form-Template placeholder values"},
             "template_item_id": {"type": "string", "description": "Library item id for Form-Template fill"},
+            "template_name": {
+                "type": "string",
+                "description": "Library template filename/title (e.g. form_f8) when id unknown",
+            },
+            "template_filename": {"type": "string", "description": "Alias of template_name"},
             "source": {"type": "string", "description": "content (default) | last_answer"},
+            "rows": {"type": "array"},
+            "headers": {"type": "array"},
         },
         "draft_docx": {
             "filename": {"type": "string"},
@@ -152,6 +185,7 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
             "content": {"type": "string"},
             "fields": {"type": "object"},
             "template_item_id": {"type": "string"},
+            "template_name": {"type": "string"},
             "source": {"type": "string"},
         },
         "draft_office": {
@@ -161,6 +195,34 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
             "content": {"type": "string"},
             "fields": {"type": "object"},
             "template_item_id": {"type": "string"},
+            "template_name": {"type": "string"},
+            "source": {"type": "string"},
+        },
+        "fill_form": {
+            "template_item_id": {"type": "string"},
+            "template_name": {"type": "string"},
+            "fields": {"type": "object"},
+            "filename": {"type": "string"},
+            "title": {"type": "string"},
+        },
+        "fill_template": {
+            "template_item_id": {"type": "string"},
+            "template_name": {"type": "string"},
+            "fields": {"type": "object"},
+            "filename": {"type": "string"},
+        },
+        "form_fill": {
+            "template_item_id": {"type": "string"},
+            "template_name": {"type": "string"},
+            "fields": {"type": "object"},
+        },
+        "produce_docx": {
+            "filename": {"type": "string"},
+            "title": {"type": "string"},
+            "content": {"type": "string"},
+            "template_item_id": {"type": "string"},
+            "template_name": {"type": "string"},
+            "fields": {"type": "object"},
             "source": {"type": "string"},
         },
     }
@@ -177,6 +239,10 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
         "produce_office": [],
         "draft_docx": [],
         "draft_office": [],
+        "fill_form": [],
+        "fill_template": [],
+        "form_fill": [],
+        "produce_docx": [],
     }
     names = sorted(set(CLOSED_TOOLS) | set(TOOL_ALIASES))
     out = []

@@ -7,6 +7,7 @@ from donna_harness.loop import (
     LoopState,
     assert_tool_name,
     closed_tool_schemas,
+    closed_tools_catalog,
     resume_loop,
     run_tool_loop,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "LoopState",
     "assert_tool_name",
     "closed_tool_schemas",
+    "closed_tools_catalog",
     "resume_loop",
     "run_tool_loop",
     "run_assistant_graph",

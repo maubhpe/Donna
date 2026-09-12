@@ -253,7 +253,7 @@ const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
     id: "write_deliverable",
     label: "Draft",
     prompt:
-      "Using the write_deliverable skill, draft a matter deliverable into the local output folder from the vault and chat context. Stay closed-tool; do not use web_search, fetch_url, HTTP, Graph, or MCP.",
+      "Draft a matter deliverable. For markdown notes use write_deliverable/write_output; for DOCX/XLSX/PPTX/CSV or filling a Library Form-Template (e.g. form_f8 with client info) call produce_office. Stay closed-tool; do not use web_search, fetch_url, HTTP, Graph, or MCP.",
   },
 ];
 

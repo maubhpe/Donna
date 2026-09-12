@@ -30,9 +30,12 @@ def test_uc4_default_strings() -> None:
     assert LEGAL_ASSISTANT_INSTRUCTIONS.startswith("You are the Legal Assistant.")
     assert "Chief of Staff" not in LEGAL_ASSISTANT_INSTRUCTIONS
     assert "Legal Worker" not in LEGAL_ASSISTANT_INSTRUCTIONS
+    assert "produce_office" in LEGAL_ASSISTANT_INSTRUCTIONS
+    assert "form_f8" in LEGAL_ASSISTANT_INSTRUCTIONS
     assert LEGAL_WORKER_INSTRUCTIONS.startswith("You are the Specialist Worker.")
     assert "Chief of Staff" not in LEGAL_WORKER_INSTRUCTIONS
     assert "Legal Assistant" in LEGAL_WORKER_INSTRUCTIONS
+    assert "produce_office" in LEGAL_WORKER_INSTRUCTIONS
 
 
 def test_default_instructions_for_roles() -> None:
@@ -67,17 +70,31 @@ def test_prior_defaults_are_replaceable() -> None:
         "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
         "The user always talks to you."
     )
+    pre_tu2 = (
+        "You are the Legal Assistant. Analyse the User question, use your skills and tools where needed, "
+        "and provide a response according to the question asked by the User.\n"
+        "Unless requested otherwise, be concise in your first response, and offer the User with the option "
+        "to request further information (for example: Citations leveraged, Tables, Templates, Further Documents, etc)\n"
+        "The user talks only to you.\n"
+        "You can plan and coordinate specialist workers as required."
+    )
     old_worker = (
         "You are the Specialist worker. Use Tools and Skills to answer to the Chief of Staff. "
         "The Chief of Staff always talks to you."
     )
+    pre_tu2_worker = (
+        "You are the Specialist Worker. Use Tools and Skills to answer to the Legal Assistant. "
+        "The Legal Assistant always talks to you."
+    )
     assert should_replace_assistant_instructions(di1)
     assert should_replace_assistant_instructions(f5)
+    assert should_replace_assistant_instructions(pre_tu2)
     assert should_replace_assistant_instructions("")
     assert not should_replace_assistant_instructions("Admin customized instructions.")
     assert not should_replace_assistant_instructions(LEGAL_ASSISTANT_INSTRUCTIONS)
     assert should_replace_worker_instructions("")
     assert should_replace_worker_instructions(old_worker)
+    assert should_replace_worker_instructions(pre_tu2_worker)
     assert not should_replace_worker_instructions("Keep me.")
     assert not should_replace_worker_instructions(LEGAL_WORKER_INSTRUCTIONS)
 
@@ -108,3 +125,4 @@ def test_assistant_graph_uses_system_instructions() -> None:
     assert seen[0].startswith(LEGAL_ASSISTANT_INSTRUCTIONS)
     assert "Donna Counsel" not in seen[0]
     assert "closed sandbox tools" in seen[0]
+    assert "produce_office" in seen[0]
