@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { Pencil } from "./icons";
 
 export type SkillRow = {
   id: string;
@@ -316,44 +317,54 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
     }
   }
 
+  function skillStatus(skill: SkillRow, pane: "system" | "user" | "firm") {
+    if (skill.enabled === false || skill.requires_egress) {
+      return [skill.enabled === false ? "disabled" : null, skill.requires_egress ? "egress" : null]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    if (pane === "firm") return "enabled · Legal Assistant";
+    return "";
+  }
+
   function skillCard(skill: SkillRow, pane: "system" | "user" | "firm") {
     const open = openId === skill.id;
     const isOn = skill.enabled !== false;
     const showEnableSwitch = pane === "firm" || pane === "user";
+    const status = skillStatus(skill, pane);
     return (
-      <li key={skill.id} className={`skills-card${open ? " is-open" : ""}`}>
-        <div className="skills-card-head">
-          <button
-            type="button"
-            className="skills-card-toggle"
-            aria-expanded={open}
-            onClick={() => setOpenId(open ? "" : skill.id)}
-          >
-            <span className="skills-card-title">{skill.name}</span>
-            {skill.enabled === false || skill.requires_egress ? (
-              <span className="skills-card-meta">
-                {[skill.enabled === false ? "disabled" : null, skill.requires_egress ? "egress" : null]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            ) : pane === "firm" ? (
-              <span className="skills-card-meta">enabled · Legal Assistant</span>
+      <article key={skill.id} className={`admin-card${open ? " admin-card-open" : ""}`}>
+        <div className="admin-card-head">
+          <div className="admin-card-titleblock">
+            <span className="admin-card-name">{skill.name}</span>
+            {status ? <span className="admin-card-status">{status}</span> : null}
+          </div>
+          <div className="models-card-actions">
+            {showEnableSwitch ? (
+              <label className="skills-enable" title={isOn ? "Disable skill" : "Enable skill for Legal Assistant"}>
+                <span className="skills-enable-label">{isOn ? "On" : "Off"}</span>
+                <Switch
+                  checked={isOn}
+                  disabled={pending}
+                  aria-label={`${isOn ? "Disable" : "Enable"} ${skill.name}`}
+                  onCheckedChange={(next) => void onToggleEnabled(skill, next)}
+                />
+              </label>
             ) : null}
-          </button>
-          {showEnableSwitch ? (
-            <label className="skills-enable" title={isOn ? "Disable skill" : "Enable skill for Legal Assistant"}>
-              <span className="skills-enable-label">{isOn ? "On" : "Off"}</span>
-              <Switch
-                checked={isOn}
-                disabled={pending}
-                aria-label={`${isOn ? "Disable" : "Enable"} ${skill.name}`}
-                onCheckedChange={(next) => void onToggleEnabled(skill, next)}
-              />
-            </label>
-          ) : null}
+            <Button
+              variant="secondary"
+              className="icon-btn"
+              type="button"
+              aria-label={open ? "Collapse skill" : "Expand skill"}
+              aria-expanded={open}
+              onClick={() => setOpenId(open ? "" : skill.id)}
+            >
+              <Pencil />
+            </Button>
+          </div>
         </div>
         {open ? (
-          <div className="skills-card-body">
+          <div className="admin-card-body">
             <pre className="skills-contents">{instructionsOnly(skill.body || "") || "(empty)"}</pre>
             <div className="row matters-toolbar skills-actions">
               <Button variant="secondary" type="button" disabled={pending} onClick={() => openEdit(skill)}>
@@ -372,7 +383,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
             </div>
           </div>
         ) : null}
-      </li>
+      </article>
     );
   }
 
@@ -471,28 +482,26 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
         {firmSkills.length === 0 ? (
           <Note>No firm skills available to inherit.</Note>
         ) : (
-          <ul className="skills-list">
+          <div className="admin-card-list">
             {firmSkills.map((skill) => (
-              <li key={skill.id} className="skills-card">
-                <div className="skills-card-body" style={{ display: "block" }}>
-                  <div className="row matters-toolbar" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                    <div>
-                      <strong className="skills-card-title">{skill.name}</strong>
-                      {skill.description ? <p className="muted">{skill.description}</p> : null}
-                    </div>
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      disabled={pending}
-                      onClick={() => void onInherit(skill)}
-                    >
-                      {pending ? "Copying…" : "Inherit"}
-                    </Button>
+              <article key={skill.id} className="admin-card">
+                <div className="admin-card-head">
+                  <div className="admin-card-titleblock">
+                    <span className="admin-card-name">{skill.name}</span>
+                    {skill.description ? <span className="admin-card-status">{skill.description}</span> : null}
                   </div>
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void onInherit(skill)}
+                  >
+                    {pending ? "Copying…" : "Inherit"}
+                  </Button>
                 </div>
-              </li>
+              </article>
             ))}
-          </ul>
+          </div>
         )}
       </div>
     );
@@ -568,7 +577,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
           {systemSkills.length === 0 ? (
             <Note>No system tools seeded yet.</Note>
           ) : (
-            <ul className="skills-list">{systemSkills.map((s) => skillCard(s, "system"))}</ul>
+            <div className="admin-card-list">{systemSkills.map((s) => skillCard(s, "system"))}</div>
           )}
         </section>
       ) : null}
@@ -589,7 +598,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
           {firmSkills.length === 0 ? (
             <Note>No firm skills seeded yet.</Note>
           ) : (
-            <ul className="skills-list">{firmSkills.map((s) => skillCard(s, "firm"))}</ul>
+            <div className="admin-card-list">{firmSkills.map((s) => skillCard(s, "firm"))}</div>
           )}
         </section>
       ) : null}
@@ -613,7 +622,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
           {userSkills.length === 0 ? (
             <Note>No user skills yet. Create, inherit from firm, or import a .md skill pack.</Note>
           ) : (
-            <ul className="skills-list">{userSkills.map((s) => skillCard(s, "user"))}</ul>
+            <div className="admin-card-list">{userSkills.map((s) => skillCard(s, "user"))}</div>
           )}
         </section>
       ) : null}

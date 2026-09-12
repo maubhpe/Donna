@@ -654,9 +654,9 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
       <div className="stack history-detail">
         {creating ? (
           <form className="stack" onSubmit={onCreate}>
-            <button className="text-btn" type="button" onClick={() => setCreating(false)}>
+            <Button variant="secondary" className="text-btn" type="button" onClick={() => setCreating(false)}>
               ← Back
-            </button>
+            </Button>
             <p className="matter-card-title">New review table</p>
             <p className="muted">
               Starts with columns for key facts and risks. After create, pick a primary file,
@@ -879,14 +879,15 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                         <li key={`${col.key}-${index}`} className="stack review-column-card">
                           <div className="row history-actions">
                             <strong>{columnLabel(col) || `Column ${index + 1}`}</strong>
-                            <button
+                            <Button
+                              variant="secondary"
                               className="text-btn"
                               type="button"
                               onClick={() => removeColumn(index)}
                               aria-label={`Delete column ${columnLabel(col)}`}
                             >
                               Delete
-                            </button>
+                            </Button>
                           </div>
                           <label className="field">
                             Label
