@@ -21,7 +21,7 @@ from donna_api.models import (
     User,
     VectorStoreConfig,
 )
-from donna_api.role_models import ModelsError, apply_patch, list_models_admin
+from donna_api.role_models import ModelsError, apply_embed_choice, apply_patch, list_models_admin
 from donna_api.usage import (
     usage_active_users,
     usage_by_business_unit,
@@ -94,27 +94,6 @@ def replace_provider_models(
         seen.add(name)
     # Discover sometimes omits the sticky embed name — keep it as kind=embed.
     if chosen and chosen not in seen:
-        db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
-
-
-def apply_embed_choice(db: Session, provider_id: str, embed_model: str) -> None:
-    """Mark the chosen model kind=embed; demote any other embed rows to chat."""
-    chosen = (embed_model or "").strip()
-    if not chosen:
-        return
-    rows = db.query(ProviderModel).filter(ProviderModel.provider_id == provider_id).all()
-    if not rows:
-        # Create path: no discovered models yet — still persist the sticky embed name.
-        db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
-        return
-    found = False
-    for m in rows:
-        if m.name == chosen:
-            m.kind = "embed"
-            found = True
-        elif m.kind == "embed":
-            m.kind = "chat"
-    if not found:
         db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
 
 
@@ -348,7 +327,7 @@ def admin_list_models(
     db: Session = Depends(get_db),
     actor: Actor = Depends(require_role("app_admin")),
 ) -> dict:
-    """AM2: providers + per-role enable flags. None enabled by default."""
+    """AM2/AM4: providers + per-role model enables. Configured providers always enabled; models none-on by default."""
     return list_models_admin(db, actor.org_id)
 
 

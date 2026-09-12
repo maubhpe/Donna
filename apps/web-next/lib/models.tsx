@@ -34,7 +34,7 @@ const ROLES: { id: Role; title: string }[] = [
 ];
 
 const TITLE_EMPTY = "Add a Model Provider to access Models";
-const TITLE_READY = "Assign Models to each Agent";
+const TITLE_READY = "Models";
 const EMBED_WARN =
   "Changing the embedder model can disrupt existing embeddings. Accept to continue, or Cancel to keep the current model.";
 
@@ -48,10 +48,6 @@ function Err({ text }: { text: string }) {
 
 function emptyAssign(): RoleAssign {
   return { providers: {}, models: [] };
-}
-
-function isProviderOn(assign: RoleAssign | undefined, providerId: string): boolean {
-  return Boolean(assign?.providers?.[providerId]);
 }
 
 function isModelOn(assign: RoleAssign | undefined, providerId: string, name: string): boolean {
@@ -81,9 +77,8 @@ export function ModelsPane({ onTitle }: { onTitle?: (title: string) => void }) {
   });
   const [embedWarn, setEmbedWarn] = useState<null | {
     provider_id: string;
-    model_name?: string;
-    provider_enabled?: boolean;
-    model_enabled?: boolean;
+    model_name: string;
+    model_enabled: boolean;
   }>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -139,20 +134,16 @@ export function ModelsPane({ onTitle }: { onTitle?: (title: string) => void }) {
 
   function requestEmbedChange(next: {
     provider_id: string;
-    model_name?: string;
-    provider_enabled?: boolean;
-    model_enabled?: boolean;
+    model_name: string;
+    model_enabled: boolean;
   }) {
     const cur = currentEmbed(snap.assignments.embedder);
     const changingModel =
-      next.model_name != null &&
       Boolean(cur) &&
       (next.model_enabled
         ? cur!.provider_id !== next.provider_id || cur!.name !== next.model_name
         : cur!.provider_id === next.provider_id && cur!.name === next.model_name);
-    const disablingHolder =
-      next.provider_enabled === false && cur != null && cur.provider_id === next.provider_id;
-    if (changingModel || disablingHolder) {
+    if (changingModel) {
       setEmbedWarn(next);
       return;
     }
@@ -199,13 +190,6 @@ export function ModelsPane({ onTitle }: { onTitle?: (title: string) => void }) {
             onToggleExpand={(id) =>
               setExpanded((cur) => ({ ...cur, [col.id]: cur[col.id] === id ? null : id }))
             }
-            onProvider={(providerId, enabled) => {
-              if (col.id === "embedder") {
-                requestEmbedChange({ provider_id: providerId, provider_enabled: enabled });
-                return;
-              }
-              void patch({ role: col.id, provider_id: providerId, provider_enabled: enabled });
-            }}
             onModel={(providerId, name, enabled) => {
               if (col.id === "embedder") {
                 requestEmbedChange({ provider_id: providerId, model_name: name, model_enabled: enabled });
@@ -230,7 +214,6 @@ function RoleColumn({
   expandedId,
   pending,
   onToggleExpand,
-  onProvider,
   onModel,
   onAll,
   onNone,
@@ -242,7 +225,6 @@ function RoleColumn({
   expandedId: string | null;
   pending: boolean;
   onToggleExpand: (id: string) => void;
-  onProvider: (id: string, enabled: boolean) => void;
   onModel: (providerId: string, name: string, enabled: boolean) => void;
   onAll: (providerId: string) => void;
   onNone: (providerId: string) => void;
@@ -256,7 +238,6 @@ function RoleColumn({
         {rows.length === 0 ? <p className="muted">No providers</p> : null}
         {rows.map((p) => {
           const names = (p.models || []).map((m) => m.name).filter(Boolean);
-          const on = isProviderOn(assign, p.id);
           const enabled = enabledCount(assign, p.id, names);
           const open = expandedId === p.id;
           return (
@@ -270,12 +251,6 @@ function RoleColumn({
                   </span>
                 </div>
                 <div className="models-card-actions">
-                  <Switch
-                    checked={on}
-                    disabled={pending}
-                    aria-label={`${on ? "Disable" : "Enable"} ${p.name || "provider"} for ${title}`}
-                    onCheckedChange={(next) => onProvider(p.id, next)}
-                  />
                   <Button
                     variant="secondary"
                     className="icon-btn"

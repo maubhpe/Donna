@@ -1,14 +1,18 @@
-"""AM2: persist which models are enabled per agent role (assistant / worker / embedder)."""
+"""AM2/AM4: persist which models are enabled per agent role (assistant / worker / embedder).
+
+AM4: configured providers are always treated as enabled for each role; only per-model
+toggles remain. Empty model_name rows (legacy provider On/Off) are ignored.
+"""
 
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from donna_api.models import Agent, Provider, RoleModelEnable
+from donna_api.models import Agent, Provider, ProviderModel, RoleModelEnable
 
 ROLES = ("assistant", "worker", "embedder")
 SINGLE_SELECT_ROLES = frozenset({"worker", "embedder"})
-# Empty model_name marks the per-role provider On/Off row (not a model).
+# Empty model_name marked legacy per-role provider On/Off (unused since AM4).
 PROVIDER_FLAG = ""
 
 
@@ -70,8 +74,10 @@ def _upsert(
 
 
 def is_provider_on(db: Session, org_id: str, role: str, provider_id: str) -> bool:
-    row = _flag(db, org_id, role, provider_id, PROVIDER_FLAG)
-    return bool(row and row.enabled)
+    """AM4: a configured provider is always enabled for the role (ignore legacy flags)."""
+    del role  # role-level provider toggles removed
+    p = db.get(Provider, provider_id)
+    return p is not None and p.org_id == org_id
 
 
 def is_model_on(db: Session, org_id: str, role: str, provider_id: str, model_name: str) -> bool:
@@ -79,12 +85,35 @@ def is_model_on(db: Session, org_id: str, role: str, provider_id: str, model_nam
     return bool(row and row.enabled)
 
 
+
+def apply_embed_choice(db: Session, provider_id: str, embed_model: str) -> None:
+    """Mark the chosen model kind=embed; demote any other embed rows to chat."""
+    chosen = (embed_model or "").strip()
+    if not chosen:
+        return
+    rows = db.query(ProviderModel).filter(ProviderModel.provider_id == provider_id).all()
+    if not rows:
+        # Create path: no discovered models yet — still persist the sticky embed name.
+        db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
+        return
+    found = False
+    for m in rows:
+        if m.name == chosen:
+            m.kind = "embed"
+            found = True
+        elif m.kind == "embed":
+            m.kind = "chat"
+    if not found:
+        db.add(ProviderModel(provider_id=provider_id, name=chosen, kind="embed"))
+
+
 def set_provider_enabled(
     db: Session, org_id: str, role: str, provider_id: str, enabled: bool
 ) -> None:
+    """AM4: no-op. Configured providers stay enabled; model toggles gate availability."""
+    del enabled
     role = _require_role(role)
     _provider(db, org_id, provider_id)
-    _upsert(db, org_id, role, provider_id, PROVIDER_FLAG, enabled)
     _sync_bound_agents(db, org_id)
 
 
@@ -118,11 +147,8 @@ def set_model_enabled(
         raise ModelsError("model_name is required")
     if enabled and role in SINGLE_SELECT_ROLES:
         _disable_role_models(db, org_id, role)
-        _upsert(db, org_id, role, provider_id, PROVIDER_FLAG, True)
     _upsert(db, org_id, role, provider_id, name, enabled)
     if enabled and role == "embedder":
-        from donna_api.routers.admin import apply_embed_choice
-
         apply_embed_choice(db, provider_id, name)
     _sync_bound_agents(db, org_id)
 
@@ -138,8 +164,6 @@ def set_provider_models(
     names = [m.name for m in (p.models or []) if m.name]
     for name in names:
         _upsert(db, org_id, role, provider_id, name, enabled)
-    if enabled:
-        _upsert(db, org_id, role, provider_id, PROVIDER_FLAG, True)
     _sync_bound_agents(db, org_id)
 
 
@@ -214,21 +238,24 @@ def list_models_admin(db: Session, org_id: str) -> dict:
     db.flush()
     providers = db.query(Provider).filter(Provider.org_id == org_id).all()
     flags = db.query(RoleModelEnable).filter(RoleModelEnable.org_id == org_id).all()
-    by_role: dict[str, dict] = {r: {"providers": {}, "models": []} for r in ROLES}
+    # AM4: every configured provider is enabled for each role in the admin snapshot.
+    provider_ids = [p.id for p in providers]
+    by_role: dict[str, dict] = {
+        r: {"providers": {pid: True for pid in provider_ids}, "models": []} for r in ROLES
+    }
     for flag in flags:
         bucket = by_role.get(flag.role)
         if bucket is None:
             continue
         if flag.model_name == PROVIDER_FLAG:
-            bucket["providers"][flag.provider_id] = bool(flag.enabled)
-        else:
-            bucket["models"].append(
-                {
-                    "provider_id": flag.provider_id,
-                    "name": flag.model_name,
-                    "enabled": bool(flag.enabled),
-                }
-            )
+            continue
+        bucket["models"].append(
+            {
+                "provider_id": flag.provider_id,
+                "name": flag.model_name,
+                "enabled": bool(flag.enabled),
+            }
+        )
     return {
         "providers": [
             {
@@ -281,6 +308,7 @@ def apply_patch(
             raise ModelsError("model_enabled is required")
         set_model_enabled(db, org_id, role, provider_id, model_name, bool(model_enabled))
     elif provider_enabled is not None:
+        # AM4: accept but ignore role-level provider toggles (configured ⇒ enabled).
         set_provider_enabled(db, org_id, role, provider_id, bool(provider_enabled))
     else:
         raise ModelsError("nothing to update")

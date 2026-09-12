@@ -76,7 +76,7 @@ export const PANE_TITLE: Record<Pane, string> = {
   history: "History",
   matter: "Matter",
   "admin-providers": "Model Providers",
-  "admin-models": "Assign Models to each Agent",
+  "admin-models": "Models",
   "admin-storage": "Object Storage",
   "admin-knowledge": "Vector DB",
   "admin-users": "Users/Groups",
