@@ -240,6 +240,11 @@ export function StoragePane() {
           New
         </Button>
       </div>
+      <p className="muted">
+        Two lanes on this endpoint: <strong>Matter</strong> bucket (vault files and Matter Outputs) and{" "}
+        <strong>Library</strong> bucket/prefix (shelf and templates — set in instance config as library_bucket /
+        library_prefix). Filled or new Office files go to Matter Outputs only.
+      </p>
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
 
@@ -264,7 +269,7 @@ export function StoragePane() {
               <input value={draft.endpoint} onChange={(e) => setDraft({ ...draft, endpoint: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
-              Bucket
+              Matter bucket
               <input value={draft.bucket} onChange={(e) => setDraft({ ...draft, bucket: e.target.value })} autoComplete="off" />
             </label>
             <label className="field">
@@ -334,7 +339,7 @@ export function StoragePane() {
                   <input value={edit.endpoint} onChange={(e) => setEdit({ ...edit, endpoint: e.target.value })} autoComplete="off" />
                 </label>
                 <label className="field">
-                  Bucket
+                  Matter bucket
                   <input value={edit.bucket} onChange={(e) => setEdit({ ...edit, bucket: e.target.value })} autoComplete="off" />
                 </label>
                 <label className="field">

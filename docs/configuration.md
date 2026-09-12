@@ -13,7 +13,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 | `paths` | Data, config, logs, skills, tmp, volume names |
 | `postgres` | Host, ports, database, role, password, sslmode |
 | `redis` | Host, ports, db, password, optional `dsn` (in-cluster ARQ queue; never a public Redis) |
-| `s3` | MinIO/S3 endpoint parts, bucket, keys, path-style, TLS. L1: `library_bucket` / `library_prefix` isolate Library objects from the Matter vault (reuse MinIO; no Compose recreate). |
+| `s3` | MinIO/S3 endpoint parts, keys, path-style, TLS. **Two lanes on one endpoint today:** Matter vault + Outputs use `bucket` / prefix (`{matter_id}/…` and `{matter_id}/outputs/…`); Library shelf/templates use `library_bucket` / `library_prefix` (empty `library_bucket` → same bucket + Library prefix only). Filled/new Office files never write to the Library lane. |
 | `vector` | Qdrant only. host/endpoint/collection. Empty URL skips vector (FTS-only). |
 | `inference` | OpenAI-compatible `base_url` (empty by default), models, telemetry off, optional `routes` (cw-3 task-class) |
 | `auth` | Session/CSRF secrets, cookie flags, OIDC hook fields |
