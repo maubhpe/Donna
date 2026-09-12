@@ -1507,14 +1507,13 @@ export function LegalAssistant({
               onValueChange={(value) => setModel(value)}
             >
               <SelectTrigger
-                className="h-9 w-9 shrink-0 justify-center gap-0 px-0 shadow-sm hover:bg-[var(--surface)] [&>svg]:hidden"
+                className="h-9 w-9 shrink-0 justify-center gap-0 overflow-hidden px-0 shadow-sm hover:bg-[var(--surface)] [&>svg]:hidden"
                 aria-label={`Model: ${model || "unconfigured"}`}
                 title={model || "unconfigured"}
               >
                 <span className="pointer-events-none flex items-center justify-center" aria-hidden>
                   <Icon.Robot />
                 </span>
-                <SelectValue placeholder="unconfigured" className="sr-only" />
               </SelectTrigger>
               <SelectContent side="top" align="start" className="min-w-[12rem]">
                 {models.map((m) => (
