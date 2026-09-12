@@ -131,13 +131,17 @@ class Sandbox:
                 .all()
             )
             text = "\n\n".join(c.text for c in chunks) if chunks else ""
+            locator = chunks[0].locator if chunks else ""
+            # OF1: lazy-extract when chunks missing but object bytes exist.
+            if not (text or "").strip() and (f.object_key or "").strip():
+                text, locator = self._lazy_matter_text(f)
             return ToolResult(
                 ok=True,
                 data={
                     "file_id": f.id,
                     "filename": f.filename,
-                    "locator": chunks[0].locator if chunks else "",
-                    "text": text[:20000],
+                    "locator": locator,
+                    "text": (text or "")[:20000],
                     "source": "matter",
                 },
             )
@@ -157,7 +161,12 @@ class Sandbox:
             }
             item = self.db.get(LibraryItem, file_id)
             if item is not None and item.id in allowed and library_retrievable(item, library_on=True):
-                body = (item.body_text or item.summary or item.title or "")[:20000]
+                body = (item.body_text or "").strip()
+                # OF1: empty body_text + object bytes → lazy extract (avoid metadata-only summary).
+                if not body:
+                    body = self._lazy_library_text(item)
+                if not body:
+                    body = (item.summary or item.title or "")
                 fname = (item.filename or "").strip() or (item.title or "library-item")
                 return ToolResult(
                     ok=True,
@@ -166,11 +175,88 @@ class Sandbox:
                         "library_item_id": item.id,
                         "filename": fname,
                         "locator": f"library:{item.id}",
-                        "text": body,
+                        "text": body[:20000],
                         "source": "library",
                     },
                 )
         return ToolResult(ok=False, error="file not found")
+
+    def _lazy_matter_text(self, f: File) -> tuple[str, str]:
+        """OF1: pull Matter object bytes and ingest when chunk text is empty."""
+        from donna_api.ingest import ingest_bytes, text_from_bytes
+        from donna_api.models import ObjectStoreConfig
+        from donna_api.s3store import ObjectStoreError, get_bytes, target_from_row
+
+        try:
+            store = (
+                self.db.query(ObjectStoreConfig)
+                .filter(ObjectStoreConfig.org_id == f.org_id, ObjectStoreConfig.is_active.is_(True))
+                .first()
+            )
+            target = target_from_row(store, self.config)
+            data = get_bytes(target, self.config, f.object_key)
+        except Exception:
+            return "", ""
+        if not data:
+            return "", ""
+        text = text_from_bytes(f.filename or "upload", f.mime or "", data)
+        if not text:
+            return "", ""
+        # Persist chunks so later search/read hit DB.
+        from donna_api.retrieval.fts import index_chunk_text
+
+        ingested = ingest_bytes(f.filename or "upload", f.mime or "", data)
+        stored_locator = ""
+        for i, piece in enumerate(ingested.chunks):
+            body = (piece.text or "").strip()
+            if not body:
+                continue
+            ch = Chunk(
+                file_id=f.id,
+                matter_id=f.matter_id,
+                ordinal=i,
+                locator=piece.locator,
+                text=body,
+                tsv=index_chunk_text(body),
+                char_start=piece.char_start,
+                char_end=piece.char_end,
+            )
+            self.db.add(ch)
+            if not stored_locator:
+                stored_locator = piece.locator
+        try:
+            self.db.flush()
+        except Exception:
+            self.db.rollback()
+            return text[:20000], stored_locator or "c.1"
+        return text[:20000], stored_locator or "c.1"
+
+    def _lazy_library_text(self, item: LibraryItem) -> str:
+        """OF1: pull Library object bytes and fill body_text when empty."""
+        from donna_api.ingest import text_from_bytes
+        from donna_api.library_store import read_library_item_bytes
+
+        try:
+            data = read_library_item_bytes(self.db, self.config, item)
+        except Exception:
+            return ""
+        if not data:
+            return ""
+        text = text_from_bytes(
+            item.filename or item.title or "library-item",
+            item.mime or "",
+            data,
+        )
+        if not text:
+            return ""
+        item.body_text = text
+        if not (item.summary or "").strip() or " bytes)" in (item.summary or ""):
+            item.summary = text[:800]
+        try:
+            self.db.flush()
+        except Exception:
+            self.db.rollback()
+        return text[:20000]
 
     def vault_search(self, query: str = "", k: int = 8, **_kwargs) -> ToolResult:
         # Matter vault always; Library shelf only when library_retrieval is on (F3/L4).

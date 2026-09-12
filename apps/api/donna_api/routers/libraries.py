@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, settings_dep
+from donna_api.ingest import text_from_bytes
 from donna_api.library_store import persist_library_item_bytes, read_library_item_bytes, store_configured
 from donna_api.models import LibraryCollection, LibraryItem
 from donna_api.s3store import ObjectStoreError
@@ -37,7 +38,6 @@ from donna_api.promote import (
     proposal_out,
     propose_promote,
     reject_promote,
-    scrub_text,
 )
 from donna_api.routers.matters import _can_edit, _get_matter
 
@@ -269,14 +269,12 @@ async def upload_library_file(
     fname = (upload.filename or "upload").replace("/", "_").replace("\\", "_").strip() or "upload"
     mime = (upload.content_type or "application/octet-stream").strip() or "application/octet-stream"
     display = (title or "").strip() or fname
-    body_text = ""
-    summary = f"{fname} ({mime}, {len(data)} bytes)"
-    if mime.startswith("text/") or fname.lower().endswith((".txt", ".md", ".csv", ".json", ".xml", ".html", ".htm")):
-        try:
-            body_text = scrub_text(data.decode("utf-8", errors="replace"), max_len=20000)
-            summary = body_text[:800] if body_text else summary
-        except Exception:
-            body_text = ""
+    # OF1: Office/PDF/text → real body_text via shared ingest (not metadata-only).
+    body_text = text_from_bytes(fname, mime, data)
+    if body_text:
+        summary = body_text[:800]
+    else:
+        summary = f"{fname} ({mime}, {len(data)} bytes)"
     item = LibraryItem(
         org_id=actor.org_id,
         collection_id=coll.id,
