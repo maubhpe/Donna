@@ -19,6 +19,7 @@ import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
 import { AgentsPane } from "./agents";
 import { ReviewTablesPane } from "./review-tables";
 import { ProvidersPane } from "./providers";
+import { ModelsPane } from "./models";
 import { StoragePane, KnowledgePane } from "./storage";
 import { UsersPane } from "./users";
 import { CommandCenterPane } from "./command-center";
@@ -47,6 +48,7 @@ export type Pane =
   | "history"
   | "matter"
   | "admin-providers"
+  | "admin-models"
   | "admin-storage"
   | "admin-knowledge"
   | "admin-users"
@@ -73,6 +75,7 @@ export const PANE_TITLE: Record<Pane, string> = {
   history: "History",
   matter: "Matter",
   "admin-providers": "Model Providers",
+  "admin-models": "Assign Models to each Agent",
   "admin-storage": "Object Storage",
   "admin-knowledge": "Vector DB",
   "admin-users": "Users/Groups",
@@ -113,6 +116,7 @@ export function RightPane(props: {
   onContinueConvo?: (matterId: string, convoId: string) => void;
   onGo?: (pane: Pane, extra?: { matter?: string; q?: string; convo?: string }) => void;
   onDisplayName?: (name: string) => void;
+  onPaneTitle?: (title: string) => void;
 }) {
   switch (props.pane) {
     case "home":
@@ -185,6 +189,8 @@ export function RightPane(props: {
       );
     case "admin-providers":
       return <ProvidersPane />;
+    case "admin-models":
+      return <ModelsPane onTitle={props.onPaneTitle} />;
     case "admin-storage":
       return <StoragePane />;
     case "admin-knowledge":

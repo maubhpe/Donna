@@ -35,6 +35,9 @@ export const queryKeys = {
   auth: {
     me: ["auth", "me"] as const,
   },
+  models: {
+    assistant: ["models", "assistant"] as const,
+  },
 };
 
 function makeQueryClient() {

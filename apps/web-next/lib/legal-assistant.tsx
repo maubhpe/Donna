@@ -23,7 +23,16 @@ type AgentRow = {
   name: string;
   kind: string;
   model_name?: string;
+  provider_id?: string | null;
   enabled?: boolean;
+};
+
+type AssistantModel = {
+  id: string;
+  label: string;
+  name: string;
+  provider_id?: string;
+  provider_name?: string;
 };
 
 type Msg = { id: string; role: string; content: string; citations?: CitationPin[]; artifacts?: ArtifactChip[] };
@@ -296,7 +305,9 @@ export function LegalAssistant({
   const [matterTitle, setMatterTitle] = useState("");
   const [convoId, setConvoId] = useState("");
   const [model, setModel] = useState("unconfigured");
-  const [models, setModels] = useState<string[]>(["unconfigured"]);
+  const [models, setModels] = useState<AssistantModel[]>([
+    { id: "unconfigured", label: "unconfigured", name: "unconfigured" },
+  ]);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
@@ -425,7 +436,12 @@ export function LegalAssistant({
         artifacts: Array.isArray((m as Msg).artifacts) ? (m as Msg).artifacts : [],
       })),
     );
-    if (hist.model_name) setModel(hist.model_name);
+    if (hist.model_name) {
+      setModel((cur) => {
+        const hit = models.find((o) => o.id === hist.model_name || o.name === hist.model_name);
+        return hit?.id || hist.model_name || cur;
+      });
+    }
   }, []);
 
   const openMatter = useCallback(
@@ -463,12 +479,23 @@ export function LegalAssistant({
       const latest = (convos.conversations || []).at(-1);
       if (latest) {
         setConvoId(latest.id);
-        if (latest.model_name) setModel(latest.model_name);
+        if (latest.model_name) {
+          const hit = models.find((o) => o.id === latest.model_name || o.name === latest.model_name);
+          setModel(hit?.id || latest.model_name);
+        }
         await loadConversation(latest.id);
       }
     },
     [loadConversation],
   );
+
+  useEffect(() => {
+    setModel((cur) => {
+      if (!cur) return models[0]?.id || cur;
+      const hit = models.find((o) => o.id === cur) || models.find((o) => o.name === cur);
+      return hit?.id || cur;
+    });
+  }, [models]);
 
   const boot = useCallback(async () => {
     setError("");
@@ -492,11 +519,16 @@ export function LegalAssistant({
         setError(err instanceof Error ? err.message : "Legal Assistant is not configured");
       }
     }
-    const names = Array.from(
-      new Set(agents.map((a) => a.model_name).filter((n): n is string => Boolean(n))),
-    );
-    setModels(names.length ? names : ["unconfigured"]);
-    if (cos?.model_name) setModel(cos.model_name);
+    const picker = await api<{ models: AssistantModel[] }>("/models/assistant").catch(() => ({
+      models: [] as AssistantModel[],
+    }));
+    const options = (picker.models || []).filter((m) => m.id && m.label);
+    setModels(options.length ? options : [{ id: "unconfigured", label: "unconfigured", name: "unconfigured" }]);
+    const preferred =
+      options.find((o) => o.provider_id && o.provider_id === cos?.provider_id && o.name === cos?.model_name) ||
+      options.find((o) => o.name === cos?.model_name) ||
+      options[0];
+    if (preferred) setModel(preferred.id);
 
     let all = await queryClient.fetchQuery({
       queryKey: queryKeys.matters.all,
@@ -1508,8 +1540,8 @@ export function LegalAssistant({
             >
               <SelectTrigger
                 className="h-9 w-9 shrink-0 justify-center gap-0 overflow-hidden px-0 shadow-sm hover:bg-[var(--surface)] [&>svg]:hidden"
-                aria-label={`Model: ${model || "unconfigured"}`}
-                title={model || "unconfigured"}
+                aria-label={`Model: ${models.find((o) => o.id === model)?.label || model || "unconfigured"}`}
+                title={models.find((o) => o.id === model)?.label || model || "unconfigured"}
               >
                 <span className="pointer-events-none flex items-center justify-center" aria-hidden>
                   <Icon.Robot />
@@ -1517,8 +1549,8 @@ export function LegalAssistant({
               </SelectTrigger>
               <SelectContent side="top" align="start" className="min-w-[12rem]">
                 {models.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m || "unconfigured"}
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.label || m.name || "unconfigured"}
                   </SelectItem>
                 ))}
               </SelectContent>

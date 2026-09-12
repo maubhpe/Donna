@@ -16,10 +16,12 @@ from donna_api.models import (
     Provider,
     ProviderModel,
     Role,
+    RoleModelEnable,
     SystemSetting,
     User,
     VectorStoreConfig,
 )
+from donna_api.role_models import ModelsError, apply_patch, list_models_admin
 from donna_api.usage import (
     usage_active_users,
     usage_by_business_unit,
@@ -220,6 +222,7 @@ def delete_provider(
     p = db.get(Provider, provider_id)
     if p is None or p.org_id != actor.org_id:
         raise HTTPException(status_code=404, detail="provider not found")
+    db.query(RoleModelEnable).filter(RoleModelEnable.provider_id == provider_id).delete()
     db.delete(p)
     db.commit()
     return {"ok": True}
@@ -328,6 +331,53 @@ def discover(
     audit(db, actor.id, actor.org_id, "provider.discover", "provider", p.id)
     db.commit()
     return {"models": models, "base_url": p.base_url}
+
+
+class ModelsPatchIn(BaseModel):
+    role: str
+    provider_id: str
+    provider_enabled: bool | None = None
+    model_name: str | None = None
+    model_enabled: bool | None = None
+    set_all: bool | None = None
+    set_none: bool | None = None
+
+
+@router.get("/models")
+def admin_list_models(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+) -> dict:
+    """AM2: providers + per-role enable flags. None enabled by default."""
+    return list_models_admin(db, actor.org_id)
+
+
+@router.patch("/models")
+def admin_patch_models(
+    body: ModelsPatchIn,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+) -> dict:
+    """Auto-save a role/provider/model enable. Worker and embedder stay single-select."""
+    try:
+        snapshot = apply_patch(
+            db,
+            actor.org_id,
+            role=body.role,
+            provider_id=body.provider_id,
+            provider_enabled=body.provider_enabled,
+            model_name=body.model_name,
+            model_enabled=body.model_enabled,
+            set_all=body.set_all,
+            set_none=body.set_none,
+        )
+    except ModelsError as exc:
+        detail = str(exc)
+        code = 404 if "not found" in detail else 400
+        raise HTTPException(status_code=code, detail=detail) from exc
+    audit(db, actor.id, actor.org_id, "models.assign", "provider", body.provider_id)
+    db.commit()
+    return snapshot
 
 
 @router.get("/s3")
