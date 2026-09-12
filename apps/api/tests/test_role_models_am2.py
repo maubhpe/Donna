@@ -1,4 +1,7 @@
-"""AM2: role → model enables (none default, assistant multi, worker/embed single)."""
+"""AM2/AM4: role → model enables (none default, assistant multi, worker/embed single).
+
+AM4: configured providers are always role-enabled; only model toggles gate pickers.
+"""
 
 from __future__ import annotations
 
@@ -64,13 +67,15 @@ def _agents(db: Session) -> tuple[Agent, Agent]:
 
 
 def test_none_enabled_by_default(db: Session) -> None:
-    _provider(db)
+    p = _provider(db)
     snap = list_models_admin(db, "org-1")
     assert len(snap["providers"]) == 1
     assert snap["providers"][0]["models"][0]["name"] == "llama3"
-    assert snap["assignments"]["assistant"]["providers"] == {}
+    # AM4: configured provider appears enabled for every role; no models on yet.
+    assert snap["assignments"]["assistant"]["providers"] == {p.id: True}
     assert snap["assignments"]["assistant"]["models"] == []
     assert list_assistant_picker(db, "org-1") == []
+    assert is_provider_on(db, "org-1", "assistant", p.id)
 
 
 def test_assistant_multi_and_all_none_scoped_to_provider(db: Session) -> None:
@@ -86,7 +91,6 @@ def test_assistant_multi_and_all_none_scoped_to_provider(db: Session) -> None:
     assert labels == {"Alpha - one", "Alpha - two"}
 
     apply_patch(db, "org-1", role="assistant", provider_id=b.id, model_name="three", model_enabled=True)
-    apply_patch(db, "org-1", role="assistant", provider_id=b.id, provider_enabled=True)
     db.commit()
     labels = {m["label"] for m in list_assistant_picker(db, "org-1")}
     assert "Beta - three" in labels
@@ -97,14 +101,27 @@ def test_assistant_multi_and_all_none_scoped_to_provider(db: Session) -> None:
     assert labels == {"Beta - three"}
 
 
-def test_disabled_provider_hidden_from_picker(db: Session) -> None:
+def test_legacy_provider_flag_ignored(db: Session) -> None:
+    """AM4: stale model_name='' disabled rows must not hide enabled models."""
     p = _provider(db)
     apply_patch(db, "org-1", role="assistant", provider_id=p.id, set_all=True)
     db.commit()
     assert len(list_assistant_picker(db, "org-1")) == 2
+    db.add(
+        RoleModelEnable(
+            org_id="org-1",
+            role="assistant",
+            provider_id=p.id,
+            model_name="",
+            enabled=False,
+        )
+    )
+    db.commit()
+    assert len(list_assistant_picker(db, "org-1")) == 2
+    # provider_enabled patch is accepted but does not gate models
     apply_patch(db, "org-1", role="assistant", provider_id=p.id, provider_enabled=False)
     db.commit()
-    assert list_assistant_picker(db, "org-1") == []
+    assert len(list_assistant_picker(db, "org-1")) == 2
     assert is_model_on(db, "org-1", "assistant", p.id, "llama3")
 
 
@@ -149,12 +166,11 @@ def test_assistant_syncs_chief_when_unbound(db: Session) -> None:
     p = _provider(db)
     cos, _ = _agents(db)
     apply_patch(db, "org-1", role="assistant", provider_id=p.id, model_name="llama3", model_enabled=True)
-    apply_patch(db, "org-1", role="assistant", provider_id=p.id, provider_enabled=True)
     db.commit()
     db.refresh(cos)
     assert cos.provider_id == p.id
     assert cos.model_name == "llama3"
-    apply_patch(db, "org-1", role="assistant", provider_id=p.id, provider_enabled=False)
+    apply_patch(db, "org-1", role="assistant", provider_id=p.id, model_name="llama3", model_enabled=False)
     db.commit()
     db.refresh(cos)
     assert not cos.model_name
@@ -163,9 +179,9 @@ def test_assistant_syncs_chief_when_unbound(db: Session) -> None:
 def test_unknown_role_rejected(db: Session) -> None:
     p = _provider(db)
     with pytest.raises(ModelsError, match="role must"):
-        apply_patch(db, "org-1", role="reviewer", provider_id=p.id, provider_enabled=True)
+        apply_patch(db, "org-1", role="reviewer", provider_id=p.id, model_name="llama3", model_enabled=True)
 
 
 def test_foreign_provider_rejected(db: Session) -> None:
     with pytest.raises(ModelsError, match="not found"):
-        apply_patch(db, "org-1", role="assistant", provider_id="missing", provider_enabled=True)
+        apply_patch(db, "org-1", role="assistant", provider_id="missing", model_name="x", model_enabled=True)

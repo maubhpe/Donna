@@ -128,7 +128,7 @@ class ProviderModel(Base):
 
 
 class RoleModelEnable(Base):
-    """AM2: per-role enable flags. Empty model_name = provider On/Off for that role."""
+    """AM2/AM4: per-role model enable flags. Empty model_name was legacy provider On/Off (unused since AM4)."""
 
     __tablename__ = "role_model_enables"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)

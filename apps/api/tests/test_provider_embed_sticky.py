@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent.parent / "packages" / "shared-py"))
 
 from donna_api.models import Base, Org, Provider, ProviderModel  # noqa: E402
+from donna_api.role_models import apply_embed_choice  # noqa: E402
 from donna_api.routers.admin import (  # noqa: E402
-    apply_embed_choice,
     replace_provider_models,
     _prior_embed_names,
 )
