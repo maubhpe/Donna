@@ -78,7 +78,7 @@ _TOOL_HELP = {
     "write_output": "Write a deliverable into the matter output folder.",
     "write_deliverable": "Draft a deliverable into the local output folder.",
     "edit_output": "Replace an existing deliverable by output_id.",
-    "produce_office": "Produce a local DOCX/XLSX/PPTX matter artifact (Draft DOCX, form-fill, or export last answer) and return a download chip URL.",
+    "produce_office": "Produce a local DOCX/XLSX/PPTX/CSV Matter Output (Draft, Library Form-Template fill, or export last answer). Never writes Library. Cite template filename in the reply; download chip URL in result.",
     "draft_docx": "Alias of produce_office for drafting a Word file.",
     "draft_office": "Alias of produce_office.",
 }
@@ -138,7 +138,7 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
         },
         "edit_output": {"output_id": {"type": "string"}, "content": {"type": "string"}},
         "produce_office": {
-            "format": {"type": "string", "description": "docx | xlsx | pptx"},
+            "format": {"type": "string", "description": "docx | xlsx | pptx | csv"},
             "filename": {"type": "string"},
             "title": {"type": "string"},
             "content": {"type": "string"},

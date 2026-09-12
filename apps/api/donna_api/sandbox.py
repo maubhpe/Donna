@@ -436,6 +436,34 @@ class Sandbox:
         rec.byte_size = len((content or "").encode("utf-8"))
         return ToolResult(ok=True, data=self._artifact_view(rec))
 
+
+    def _matter_template_fields(self) -> dict[str, str]:
+        """OF2: default Form-Template fields from the open Matter (agent fields override)."""
+        from donna_api.models import Matter
+
+        matter = self.db.get(Matter, self.matter_id) if self.matter_id else None
+        if matter is None:
+            return {}
+        title = (matter.title or "").strip()
+        client = (matter.client_name or "").strip()
+        desc = (matter.description or "").strip()
+        out = {
+            "matter_id": matter.id,
+            "matter_title": title,
+            "Matter": title,
+            "matter": title,
+            "title": title,
+            "client_name": client,
+            "Client": client,
+            "client": client,
+            "Party": client,
+            "party_name": client,
+            "Plaintiff": client,
+            "plaintiff": client,
+            "description": desc,
+        }
+        return {k: v for k, v in out.items() if v}
+
     def produce_office(
         self,
         format: str = "docx",
@@ -491,18 +519,23 @@ class Sandbox:
             body, _ = split_artifacts(msg.content or "")
             heading = heading or "Cited answer"
 
-        field_map: dict[str, str] = {}
+        # OF2: Matter context fields first; explicit tool fields win.
+        field_map: dict[str, str] = dict(self._matter_template_fields())
         raw_fields = fields if isinstance(fields, dict) else _kwargs.get("fields")
         if isinstance(raw_fields, dict):
-            field_map = {str(k): str(v) for k, v in raw_fields.items()}
+            for k, v in raw_fields.items():
+                field_map[str(k)] = str(v)
 
         template_bytes = None
         template_note = ""
+        template_item_id_used = ""
+        library_object_key_before = ""
         item_id = (template_item_id or str(_kwargs.get("library_item_id") or "")).strip()
         if item_id:
             item = self.db.get(LibraryItem, item_id)
             if item is None or (self.org_id and item.org_id != self.org_id):
                 return ToolResult(ok=False, error="library template not found")
+            library_object_key_before = (item.object_key or "").strip()
             try:
                 template_bytes = read_library_item_bytes(self.db, self.config, item)
             except Exception as exc:
@@ -515,7 +548,8 @@ class Sandbox:
             if not template_bytes:
                 return ToolResult(ok=False, error="library template has no bytes")
             kind = "docx"
-            template_note = item.filename or item_id
+            template_note = (item.filename or "").strip() or item_id
+            template_item_id_used = item.id
             if not heading:
                 heading = (item.filename or "Form").rsplit(".", 1)[0]
 
@@ -538,6 +572,7 @@ class Sandbox:
         except Exception as exc:
             return ToolResult(ok=False, error=f"office produce failed: {exc}")
 
+        # OF2 lock: outputs land on Matter lane only ({matter_id}/outputs/…).
         rec = Output(
             matter_id=self.matter_id,
             filename=safe_name,
@@ -549,12 +584,33 @@ class Sandbox:
         )
         self.db.add(rec)
         self.db.flush()
-        self._store_output_bytes(rec, data, safe_name, mime)
+        stored_key = self._store_output_bytes(rec, data, safe_name, mime)
+        if stored_key and not stored_key.startswith("local:"):
+            # Refuse accidental Library-prefix writes.
+            if "/library/" in stored_key.replace("\\", "/") or stored_key.startswith("library/"):
+                return ToolResult(ok=False, error="refused to write Office bytes outside Matter outputs")
+            expected_prefix = f"{self.matter_id}/outputs/"
+            # object_key may include s3 prefix; require matter outputs segment
+            if "/outputs/" not in stored_key.replace("\\", "/") and expected_prefix not in stored_key:
+                return ToolResult(ok=False, error="Office artifact must use Matter outputs object key")
+
+        # OF2: never mutate Library template bytes / keys.
+        if template_item_id_used:
+            item_after = self.db.get(LibraryItem, template_item_id_used)
+            if item_after is not None and (item_after.object_key or "").strip() != library_object_key_before:
+                item_after.object_key = library_object_key_before
+                self.db.flush()
+
         view = self._artifact_view(rec)
         view["format"] = kind
+        view["library_mutated"] = False
         if template_note:
             view["template"] = template_note
+            view["template_filename"] = template_note
             view["filled"] = True
+            view["cite_template"] = (
+                f"Filled Library template {template_note}; saved as Matter Output {safe_name}."
+            )
         if src in {"last_answer", "answer", "last_reply", "export_answer"}:
             view["source"] = "last_answer"
         return ToolResult(ok=True, data=view)
