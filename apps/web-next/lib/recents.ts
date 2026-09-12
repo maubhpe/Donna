@@ -27,6 +27,20 @@ export function touchRecent(id: string) {
 }
 
 /**
+ * Last matter the user opened that still exists (localStorage donna.recentMatterIds).
+ * Used by Legal Assistant boot / home navigation so leave→return restores the same matter
+ * instead of resetting to "Your First Matter" (TU3).
+ */
+export function lastOpenMatter(matters: MatterRow[]): MatterRow | undefined {
+  const byId = new Map(matters.map((m) => [m.id, m]));
+  for (const id of recentIds()) {
+    const m = byId.get(id);
+    if (m) return m;
+  }
+  return undefined;
+}
+
+/**
  * Matters the user recently opened (localStorage order).
  * Does not pad with unopened matters — empty list means none yet.
  * Server last_opened_at can replace this in a later phase.
