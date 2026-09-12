@@ -47,7 +47,8 @@ class ProviderIn(BaseModel):
     base_url: str = ""
     api_key: str = ""
     enabled: bool = True
-    # Optional: persist which discovered model is the embed choice (ProviderModel.kind).
+    # Chat/embed model ids are not required. Assignment happens later (Models).
+    # Optional leftover: mark one discovered name kind=embed if a client still sends it.
     embed_model: str = ""
 
 
@@ -163,9 +164,12 @@ def create_provider(
     actor: Actor = Depends(require_role("app_admin")),
     config: dict = Depends(settings_dep),
 ) -> dict:
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name is required")
     p = Provider(
         org_id=actor.org_id,
-        name=body.name,
+        name=name,
         kind=body.kind,
         base_url=body.base_url,
         api_key_enc=encrypt_secret(body.api_key, config),
@@ -192,7 +196,10 @@ def update_provider(
     p = db.get(Provider, provider_id)
     if p is None or p.org_id != actor.org_id:
         raise HTTPException(status_code=404, detail="provider not found")
-    p.name = body.name
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name is required")
+    p.name = name
     p.kind = body.kind
     p.base_url = body.base_url
     p.enabled = body.enabled

@@ -60,7 +60,7 @@ Human install and product overview live in the root [README](../README.md). This
 
 ## Admin cards
 
-- Model Providers, Storage, Knowledge — Test/Discover on existing fail-closed allowlisted `/v1/admin/*` endpoints.
+- Model Providers, Storage, Knowledge — Test/Discover on existing fail-closed allowlisted `/v1/admin/*` endpoints. `POST`/`PATCH /v1/admin/providers` persist display `name` (rename) and do **not** require chat/embed model ids; `GET /{id}/discover` registers every listed model.
 - Security egress Admin left fail-closed.
 
 
