@@ -110,6 +110,20 @@ for ov in "${OVERLAYS[@]}"; do
   COMPOSE_FILES+=(-f "${ov}")
 done
 
+print_overlay_url_note() {
+  # When --overlay was used, host publish may be LAN (e.g. 0.0.0.0) while
+  # app.bind / app.public_url still describe loopback. Health stays on loopback.
+  if [[ ${#OVERLAYS[@]} -eq 0 ]]; then
+    return 0
+  fi
+  echo "Host publish is LAN/overlay (compose -f after base), not app.bind:"
+  for ov in "${OVERLAYS[@]}"; do
+    echo "  overlay: ${ov}"
+  done
+  echo "Sample deploy/compose.lan.yml.example republishes web 0.0.0.0:3000 and api 0.0.0.0:8080 (other overlays may differ)."
+  echo "Set app.public_url to http://<lan-host>:${WEB_PORT} for a LAN Web URL (config may still be loopback)."
+}
+
 export DONNA_CONFIG_FILE="${CONFIG_PATH}"
 "${COMPOSE[@]}" "${COMPOSE_FILES[@]}" --env-file "${ENV_FILE}" up --build -d --no-deps --force-recreate web api worker
 
@@ -133,4 +147,9 @@ if [[ "${ok}" -ne 1 ]]; then
 fi
 
 echo "Donna API health is ok."
-echo "Web URL from config: ${PUBLIC_URL}"
+print_overlay_url_note
+if [[ ${#OVERLAYS[@]} -gt 0 ]]; then
+  echo "Web URL from config (may still be loopback until app.public_url is set): ${PUBLIC_URL}"
+else
+  echo "Web URL from config: ${PUBLIC_URL}"
+fi

@@ -53,7 +53,7 @@ After a healthy stack, open **http://127.0.0.1:3000** (or `APP__BIND` / `APP__WE
 
 ## LAN publish overlay (optional)
 
-LAN host publish (web+api only; default remains loopback): `./deploy/install-docker.sh --overlay deploy/compose.lan.yml.example` (same `--overlay` on `./deploy/update-docker.sh`; repeatable; absolute or relative path).
+LAN host publish (web+api only; default remains loopback): `./deploy/install-docker.sh --overlay deploy/compose.lan.yml.example` (same `--overlay` on `./deploy/update-docker.sh`; repeatable; absolute or relative path). With an overlay, installers still health-check on loopback and note that `Web URL from config` may remain loopback until `app.public_url` is `http://<lan-host>:3000`.
 
 ## App-only refresh (existing stack)
 
