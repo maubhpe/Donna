@@ -152,8 +152,6 @@ export function RightPane(props: {
       );
     case "new-matter":
       return <NewMatterPane onCreated={props.onOpenMatter} />;
-    case "agents":
-      return <AgentsPane />;
     case "command-center":
       return <CommandCenterPane admin={props.admin} />;
     case "skills":
@@ -203,8 +201,11 @@ export function RightPane(props: {
       );
     case "privacy":
       return <Note>Placeholder</Note>;
+    case "agents":
+      // AM3: Agents admin door removed; chips live under User Settings (legacy ?pane=agents migrates in shell).
+      return <SettingsPane admin={props.admin} />;
     case "settings":
-      return <SettingsPane />;
+      return <SettingsPane admin={props.admin} />;
     default:
       return null;
   }
@@ -1425,7 +1426,7 @@ function ProfilePane({
   );
 }
 
-function SettingsPane() {
+function SettingsPane({ admin = false }: { admin?: boolean }) {
   const [prefs, setPrefs] = useState<Prefs>({ theme: "dark", fontPx: 16 });
   useEffect(() => setPrefs(loadPrefs()), []);
   function patch(next: Prefs) {
@@ -1454,6 +1455,12 @@ function SettingsPane() {
           onChange={(e) => patch({ ...prefs, fontPx: Number(e.target.value) || 16 })}
         />
       </label>
+      {admin ? (
+        <>
+          <h2 className="matter-workspace-section">Agents</h2>
+          <AgentsPane />
+        </>
+      ) : null}
     </div>
   );
 }

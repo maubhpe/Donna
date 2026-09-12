@@ -42,6 +42,7 @@ function migratePane(raw: Pane): Pane {
   if (raw === "vaults") return "libraries";
   if (raw === "new-matter") return "matters";
   if (raw === "history") return "matters";
+  if (raw === "agents") return "settings";
   return raw;
 }
 
@@ -113,7 +114,6 @@ export function AppShell({ me }: Props) {
       "admin-users",
       "admin-system-tools",
       "admin-skills",
-      "agents",
     ]);
     if (adminPanes.has(pane) && !admin) {
       router.replace("/");
@@ -127,8 +127,7 @@ export function AppShell({ me }: Props) {
     pane === "admin-users" ||
     pane === "admin-system-tools" ||
     pane === "admin-skills" ||
-    pane === "command-center" ||
-    pane === "agents";
+    pane === "command-center";
 
   useEffect(() => {
     if (admin && adminPaneActive) setAdminOpen(true);
@@ -362,14 +361,6 @@ export function AppShell({ me }: Props) {
                       onClick={() => go("admin-skills")}
                     >
                       Skills
-                    </button>
-                    <button
-                      type="button"
-                      className={pane === "agents" ? "on" : undefined}
-                      tabIndex={adminOpen ? 0 : -1}
-                      onClick={() => go("agents")}
-                    >
-                      Agents
                     </button>
                   </div>
                 </div>
