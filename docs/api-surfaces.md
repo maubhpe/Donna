@@ -61,7 +61,7 @@ Human install and product overview live in the root [README](../README.md). This
 ## Admin cards
 
 - Model Providers, Storage, Knowledge — Test/Discover on existing fail-closed allowlisted `/v1/admin/*` endpoints. `POST`/`PATCH /v1/admin/providers` persist display `name` (rename) and do **not** require chat/embed model ids; `GET /{id}/discover` registers every listed model.
-- **Models (AM2, app_admin):** `GET`/`PATCH /v1/admin/models` persist per-role enable flags (`assistant` any combo; `worker` and `embedder` at most one model). None enabled by default. Lawyer picker: `GET /v1/models/assistant` (auth; Assistant-enabled models only, labels `Provider Name - Model`). Local-only.
+- **Models (AM2 + AM4, app_admin):** `GET`/`PATCH /v1/admin/models` persist **model**-level enable flags per role (`assistant` any combo; `worker` and `embedder` at most one model). None enabled by default. Configured providers are treated as available for the role (no provider On/Off; `provider_enabled` PATCH is a no-op). Lawyer picker: `GET /v1/models/assistant` (auth; Assistant-enabled models only, labels `Provider Name - Model`). Local-only.
 - Security egress Admin left fail-closed.
 
 
