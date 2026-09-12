@@ -51,6 +51,10 @@ docker compose -f deploy/compose.yml config
 
 After a healthy stack, open **http://127.0.0.1:3000** (or `APP__BIND` / `APP__WEB_PORT`). The `web` image is Next.js from `apps/web-next` — no separate Node process on the host.
 
+## LAN publish overlay (optional)
+
+LAN host publish (web+api only; default remains loopback): `./deploy/install-docker.sh --overlay deploy/compose.lan.yml.example` (same `--overlay` on `./deploy/update-docker.sh`; repeatable; absolute or relative path).
+
 ## App-only refresh (existing stack)
 
 After a full install, rebuild and recreate only **web**, **api**, and **worker**
