@@ -9,10 +9,8 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
-  addEdge,
   useEdgesState,
   useNodesState,
-  type Connection,
   type Edge,
   type Node,
   type NodeProps,
@@ -30,7 +28,7 @@ import { api } from "./api";
 import { queryKeys } from "./query";
 import type { MatterRow } from "./recents";
 
-/** MVP tile types for edit + run (WF2/WF3). */
+/** Fixed MVP stages (TU5). Create/delete custom stages is out of this cut. */
 export const TILE_TYPES = ["ingest", "research", "draft", "review", "produce"] as const;
 export type TileType = (typeof TILE_TYPES)[number];
 
@@ -42,6 +40,19 @@ const TILE_LABEL: Record<TileType, string> = {
   produce: "Produce",
 };
 
+/** Restricted / egress tools never appear in stage binds (same as Review Tables). */
+const RESTRICTED_ACTION_SLUGS = new Set([
+  "web_search",
+  "fetch_url",
+  "bash_sandbox",
+  "http",
+  "http_fetch",
+  "generic_http",
+  "graph",
+  "mcp",
+  "bash",
+]);
+
 type WorkflowStep = {
   order?: number;
   kind?: string;
@@ -52,6 +63,8 @@ type WorkflowStep = {
   prompt?: string;
   schema?: unknown;
   node_id?: string;
+  tools?: string[];
+  skills?: string[];
 };
 
 type WorkflowGraph = {
@@ -76,6 +89,26 @@ type TileData = {
   worker_type?: string;
   prompt?: string;
   schema?: unknown;
+  tools?: string[];
+  skills?: string[];
+};
+
+type ClosedToolRow = {
+  name: string;
+  skill?: string;
+  description?: string;
+};
+
+type SkillRow = {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  closed?: boolean;
+  builtin?: boolean;
+  kind?: string;
+  scope?: string;
 };
 
 type Density = "compact" | "comfortable";
@@ -87,6 +120,19 @@ function Err({ text }: { text: string }) {
       {text}
     </p>
   ) : null;
+}
+
+function asStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const s = String(item || "").trim();
+    if (!s || seen.has(s)) continue;
+    seen.add(s);
+    out.push(s);
+  }
+  return out;
 }
 
 function stepLabel(step: WorkflowStep): string {
@@ -113,12 +159,19 @@ function kindToTile(kind?: string, workerType?: string): TileType {
   return "research";
 }
 
+function isSystemToolSkill(s: SkillRow): boolean {
+  return Boolean(s.builtin) || s.kind === "system" || s.scope === "system";
+}
+
 function graphFromSteps(steps: WorkflowStep[]): WorkflowGraph {
   const sorted = steps
     .slice()
     .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
   const nodes: Node[] = sorted.map((s, i) => {
     const tile = kindToTile(s.kind, s.worker_type);
+    const skills = asStringList(s.skills);
+    if (s.skill && !skills.includes(s.skill)) skills.push(s.skill);
+    else if (s.slug && !skills.includes(s.slug)) skills.push(s.slug);
     return {
       id: s.node_id || `step-${i + 1}`,
       type: tile,
@@ -131,6 +184,8 @@ function graphFromSteps(steps: WorkflowStep[]): WorkflowGraph {
         worker_type: s.worker_type,
         prompt: s.prompt,
         schema: s.schema,
+        tools: asStringList(s.tools),
+        skills,
       } satisfies TileData,
     };
   });
@@ -142,6 +197,16 @@ function graphFromSteps(steps: WorkflowStep[]): WorkflowGraph {
   return { nodes, edges };
 }
 
+function bindSummary(data: TileData): string {
+  const nTools = asStringList(data.tools).length;
+  const nSkills = asStringList(data.skills).length;
+  if (!nTools && !nSkills) return "No binds";
+  const parts: string[] = [];
+  if (nTools) parts.push(`${nTools} tool${nTools === 1 ? "" : "s"}`);
+  if (nSkills) parts.push(`${nSkills} skill${nSkills === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
 function TileNode({ data, selected }: NodeProps) {
   const d = data as TileData;
   const tile = kindToTile(d.kind, d.worker_type);
@@ -150,6 +215,7 @@ function TileNode({ data, selected }: NodeProps) {
       <Handle type="target" position={Position.Left} className="wf-handle" />
       <span className="wf-node-kind">{TILE_LABEL[tile]}</span>
       <span className="wf-node-label">{d.label || TILE_LABEL[tile]}</span>
+      <span className="wf-node-binds muted">{bindSummary(d)}</span>
       <Handle type="source" position={Position.Right} className="wf-handle" />
     </div>
   );
@@ -163,13 +229,6 @@ const nodeTypes: NodeTypes = {
   produce: TileNode,
 };
 
-function newNodeId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `n-${crypto.randomUUID().slice(0, 8)}`;
-  }
-  return `n-${Date.now().toString(36)}`;
-}
-
 function CanvasEditor({
   initial,
   onDirty,
@@ -181,6 +240,7 @@ function CanvasEditor({
   onEdgesChange,
   density,
   canvasStyle,
+  onSelectNode,
 }: {
   initial: WorkflowGraph;
   onDirty: () => void;
@@ -192,6 +252,7 @@ function CanvasEditor({
   onEdgesChange: ReturnType<typeof useEdgesState>[2];
   density: Density;
   canvasStyle: CanvasStyle;
+  onSelectNode: (id: string) => void;
 }) {
   useEffect(() => {
     setNodes(initial.nodes);
@@ -199,14 +260,11 @@ function CanvasEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial]);
 
-  const onConnect = useCallback(
-    (connection: Connection) => {
-      setEdges((eds) =>
-        addEdge({ ...connection, id: `e-${connection.source}-${connection.target}-${eds.length}` }, eds),
-      );
-      onDirty();
+  const onSelectionChange = useCallback(
+    ({ nodes: sel }: { nodes: Node[] }) => {
+      onSelectNode(sel[0]?.id || "");
     },
-    [onDirty, setEdges],
+    [onSelectNode],
   );
 
   return (
@@ -215,15 +273,16 @@ function CanvasEditor({
       edges={edges}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
-      onConnect={onConnect}
+      onSelectionChange={onSelectionChange}
       onNodeDragStop={() => onDirty()}
-      onNodesDelete={() => onDirty()}
-      onEdgesDelete={() => onDirty()}
       onInit={(inst) => inst.fitView({ padding: 0.18 })}
       nodeTypes={nodeTypes}
       fitView
       proOptions={{ hideAttribution: true }}
-      deleteKeyCode={["Backspace", "Delete"]}
+      nodesDraggable
+      nodesConnectable={false}
+      elementsSelectable
+      deleteKeyCode={null}
       className="wf-canvas"
       data-density={density}
       data-style={canvasStyle}
@@ -240,23 +299,123 @@ function CanvasEditor({
   );
 }
 
+function StageBindPanel({
+  node,
+  closedTools,
+  skillOptions,
+  onChangeBinds,
+}: {
+  node: Node | null;
+  closedTools: ClosedToolRow[];
+  skillOptions: SkillRow[];
+  onChangeBinds: (nodeId: string, tools: string[], skills: string[]) => void;
+}) {
+  if (!node) {
+    return <p className="muted wf-bind-hint">Select a stage to bind tools or skills</p>;
+  }
+  const data = (node.data || {}) as TileData;
+  const tile = kindToTile(data.kind, data.worker_type);
+  const tools = asStringList(data.tools);
+  const skills = asStringList(data.skills);
+  const toolSet = new Set(tools);
+  const skillSet = new Set(skills);
+
+  function toggleTool(name: string) {
+    const next = toolSet.has(name) ? tools.filter((t) => t !== name) : [...tools, name];
+    onChangeBinds(node.id, next, skills);
+  }
+
+  function toggleSkill(slug: string) {
+    const next = skillSet.has(slug) ? skills.filter((s) => s !== slug) : [...skills, slug];
+    onChangeBinds(node.id, tools, next);
+  }
+
+  return (
+    <div className="wf-bind-panel" aria-label={`Binds for ${TILE_LABEL[tile]}`}>
+      <div className="wf-bind-head">
+        <strong>{TILE_LABEL[tile]}</strong>
+        <span className="muted">{bindSummary(data)}</span>
+      </div>
+      <div className="wf-bind-cols">
+        <fieldset className="wf-bind-group">
+          <legend>Tools</legend>
+          {closedTools.length === 0 ? (
+            <p className="muted">No closed tools</p>
+          ) : (
+            <ul className="wf-bind-list">
+              {closedTools.map((t) => (
+                <li key={t.name}>
+                  <label className="wf-bind-item">
+                    <input
+                      type="checkbox"
+                      checked={toolSet.has(t.name)}
+                      onChange={() => toggleTool(t.name)}
+                    />
+                    <span>
+                      <span className="wf-bind-name">{t.name}</span>
+                      {t.skill ? <span className="muted"> · {t.skill}</span> : null}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+        <fieldset className="wf-bind-group">
+          <legend>Skills</legend>
+          {skillOptions.length === 0 ? (
+            <p className="muted">No enabled skills</p>
+          ) : (
+            <ul className="wf-bind-list">
+              {skillOptions.map((s) => (
+                <li key={s.slug}>
+                  <label className="wf-bind-item">
+                    <input
+                      type="checkbox"
+                      checked={skillSet.has(s.slug)}
+                      onChange={() => toggleSkill(s.slug)}
+                    />
+                    <span>
+                      <span className="wf-bind-name">{s.name || s.slug}</span>
+                      <span className="muted"> · {s.slug}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
+      </div>
+    </div>
+  );
+}
+
 function WorkflowCanvasBody({
   detail,
   matters,
   onSaved,
   density,
   canvasStyle,
+  closedTools,
+  skillOptions,
 }: {
   detail: WorkflowRow;
   matters: MatterRow[];
   onSaved: (w: WorkflowRow) => void;
   density: Density;
   canvasStyle: CanvasStyle;
+  closedTools: ClosedToolRow[];
+  skillOptions: SkillRow[];
 }) {
   const seed = useMemo(() => {
     if (detail.graph?.nodes?.length) {
       return {
-        nodes: detail.graph.nodes as Node[],
+        nodes: (detail.graph.nodes as Node[]).map((n) => {
+          const data = { ...(n.data as TileData) };
+          data.tools = asStringList(data.tools);
+          data.skills = asStringList(data.skills);
+          return { ...n, data };
+        }),
         edges: (detail.graph.edges || []) as Edge[],
       };
     }
@@ -268,6 +427,7 @@ function WorkflowCanvasBody({
   const [matterId, setMatterId] = useState(matters[0]?.id || "");
   const [nodes, setNodes, onNodesChange] = useNodesState(seed.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(seed.edges);
+  const [selectedNodeId, setSelectedNodeId] = useState("");
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
   const [runPending, setRunPending] = useState(false);
@@ -281,6 +441,7 @@ function WorkflowCanvasBody({
     setDirty(false);
     setError("");
     setNote("");
+    setSelectedNodeId("");
     setSeedKey((k) => k + 1);
   }, [detail.id, detail.name, detail.enabled, detail.graph, detail.steps]);
 
@@ -293,24 +454,24 @@ function WorkflowCanvasBody({
     setNote("");
   }
 
-  function addTile(tile: TileType) {
-    const id = newNodeId();
-    const offset = nodes.length;
-    const gap = density === "compact" ? 24 : 36;
-    setNodes((nds) => [
-      ...nds,
-      {
-        id,
-        type: tile,
-        position: { x: 56 + (offset % 4) * gap, y: 56 + offset * (gap - 4) },
-        data: {
-          label: TILE_LABEL[tile],
-          kind: tile,
-        } satisfies TileData,
-      },
-    ]);
-    markDirty();
-  }
+  const selectedNode = useMemo(
+    () => nodes.find((n) => n.id === selectedNodeId) || null,
+    [nodes, selectedNodeId],
+  );
+
+  const onChangeBinds = useCallback(
+    (nodeId: string, tools: string[], skills: string[]) => {
+      setNodes((nds) =>
+        nds.map((n) => {
+          if (n.id !== nodeId) return n;
+          const data = { ...(n.data as TileData), tools, skills };
+          return { ...n, data };
+        }),
+      );
+      markDirty();
+    },
+    [setNodes],
+  );
 
   async function onSave(e?: FormEvent) {
     e?.preventDefault();
@@ -429,13 +590,6 @@ function WorkflowCanvasBody({
             {runPending ? "Running…" : "Run"}
           </Button>
         </div>
-        <div className="wf-toolbar-blocks" role="group" aria-label="Add tile">
-          {TILE_TYPES.map((t) => (
-            <Button key={t} type="button" size="sm" variant="secondary" onClick={() => addTile(t)}>
-              {TILE_LABEL[t]}
-            </Button>
-          ))}
-        </div>
       </form>
       <div className="wf-canvas-shell">
         <ReactFlowProvider>
@@ -451,13 +605,63 @@ function WorkflowCanvasBody({
             onEdgesChange={onEdgesChange}
             density={density}
             canvasStyle={canvasStyle}
+            onSelectNode={setSelectedNodeId}
           />
         </ReactFlowProvider>
       </div>
+      <StageBindPanel
+        node={selectedNode}
+        closedTools={closedTools}
+        skillOptions={skillOptions}
+        onChangeBinds={onChangeBinds}
+      />
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
     </div>
   );
+}
+
+function defaultFiveStageGraph(): WorkflowGraph {
+  return {
+    nodes: [
+      {
+        id: "n-ingest",
+        type: "ingest",
+        position: { x: 40, y: 120 },
+        data: { label: "Ingest", kind: "ingest", tools: [], skills: [] },
+      },
+      {
+        id: "n-research",
+        type: "research",
+        position: { x: 240, y: 120 },
+        data: { label: "Research", kind: "research", tools: [], skills: [] },
+      },
+      {
+        id: "n-draft",
+        type: "draft",
+        position: { x: 440, y: 120 },
+        data: { label: "Draft", kind: "draft", tools: [], skills: [] },
+      },
+      {
+        id: "n-review",
+        type: "review",
+        position: { x: 640, y: 120 },
+        data: { label: "Review", kind: "review", tools: [], skills: [] },
+      },
+      {
+        id: "n-produce",
+        type: "produce",
+        position: { x: 840, y: 120 },
+        data: { label: "Produce", kind: "produce", tools: [], skills: [] },
+      },
+    ],
+    edges: [
+      { id: "e-1", source: "n-ingest", target: "n-research" },
+      { id: "e-2", source: "n-research", target: "n-draft" },
+      { id: "e-3", source: "n-draft", target: "n-review" },
+      { id: "e-4", source: "n-review", target: "n-produce" },
+    ],
+  };
 }
 
 export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
@@ -497,6 +701,49 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
         ? "detail failed"
         : "";
 
+  const catalogQuery = useQuery({
+    queryKey: queryKeys.skills.all,
+    queryFn: async () => {
+      const r = await api<{
+        skills?: SkillRow[];
+        system_skills?: SkillRow[];
+        firm_skills?: SkillRow[];
+        user_skills?: SkillRow[];
+        closed_tools?: ClosedToolRow[];
+      }>("/skills");
+      const skills = [
+        ...(r.skills || []),
+        ...(r.system_skills || []),
+        ...(r.firm_skills || []),
+        ...(r.user_skills || []),
+      ];
+      const bySlug = new Map<string, SkillRow>();
+      for (const s of skills) {
+        if (s?.slug) bySlug.set(s.slug, s);
+      }
+      return {
+        closedTools: (r.closed_tools || []).filter(
+          (t) => t?.name && !RESTRICTED_ACTION_SLUGS.has(t.name),
+        ),
+        skills: Array.from(bySlug.values()),
+      };
+    },
+  });
+
+  const closedTools = catalogQuery.data?.closedTools || [];
+  const skillOptions = useMemo(() => {
+    const all = catalogQuery.data?.skills || [];
+    return all
+      .filter(
+        (s) =>
+          s.enabled === true &&
+          !isSystemToolSkill(s) &&
+          !RESTRICTED_ACTION_SLUGS.has((s.slug || "").trim()),
+      )
+      .slice()
+      .sort((a, b) => (a.name || a.slug).localeCompare(b.name || b.slug));
+  }, [catalogQuery.data?.skills]);
+
   async function onCreate() {
     setCreateError("");
     setCreating(true);
@@ -507,46 +754,7 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
           name: "New workflow",
           enabled: true,
           steps: [],
-          graph: {
-            nodes: [
-              {
-                id: "n-ingest",
-                type: "ingest",
-                position: { x: 40, y: 120 },
-                data: { label: "Ingest", kind: "ingest" },
-              },
-              {
-                id: "n-research",
-                type: "research",
-                position: { x: 240, y: 120 },
-                data: { label: "Research", kind: "research" },
-              },
-              {
-                id: "n-draft",
-                type: "draft",
-                position: { x: 440, y: 120 },
-                data: { label: "Draft", kind: "draft" },
-              },
-              {
-                id: "n-review",
-                type: "review",
-                position: { x: 640, y: 120 },
-                data: { label: "Review", kind: "review" },
-              },
-              {
-                id: "n-produce",
-                type: "produce",
-                position: { x: 840, y: 120 },
-                data: { label: "Produce", kind: "produce" },
-              },
-            ],
-            edges: [
-              { id: "e-1", source: "n-ingest", target: "n-research" },
-              { id: "e-2", source: "n-research", target: "n-draft" },
-              { id: "e-3", source: "n-draft", target: "n-review" },
-              { id: "e-4", source: "n-review", target: "n-produce" },
-            ],
-          },
+          graph: defaultFiveStageGraph(),
         }),
       });
       await qc.invalidateQueries({ queryKey: queryKeys.workflows.all });
@@ -637,6 +845,8 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
             onSaved={onSaved}
             density={density}
             canvasStyle={canvasStyle}
+            closedTools={closedTools}
+            skillOptions={skillOptions}
           />
         )}
       </div>
