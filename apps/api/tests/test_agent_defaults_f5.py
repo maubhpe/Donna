@@ -1,4 +1,4 @@
-"""F5: default Legal Assistant / Legal Worker system instructions."""
+"""F5/DI1: default Legal Assistant / Legal Worker system instructions."""
 
 from __future__ import annotations
 
@@ -23,11 +23,11 @@ from donna_harness.graphs import run_assistant_graph  # noqa: E402
 from donna_harness.loop import LlmDecision, LoopState  # noqa: E402
 
 
-def test_f5_default_strings() -> None:
-    assert LEGAL_ASSISTANT_INSTRUCTIONS == (
-        "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
-        "The user always talks to you."
-    )
+def test_di1_default_strings() -> None:
+    assert "Analyse the User question" in LEGAL_ASSISTANT_INSTRUCTIONS
+    assert "be concise in your first response" in LEGAL_ASSISTANT_INSTRUCTIONS
+    assert "The user talks only to you." in LEGAL_ASSISTANT_INSTRUCTIONS
+    assert "plan and coordinate specialist workers" in LEGAL_ASSISTANT_INSTRUCTIONS
     assert LEGAL_WORKER_INSTRUCTIONS == (
         "You are the Specialist worker. Use Tools and Skills to answer to the Chief of Staff. "
         "The Chief of Staff always talks to you."
@@ -47,14 +47,20 @@ def test_resolve_prefers_agent_then_default() -> None:
     assert resolve_legal_worker_instructions(None) == LEGAL_WORKER_INSTRUCTIONS
 
 
-def test_legacy_assistant_seed_is_replaceable() -> None:
+def test_legacy_and_f5_assistant_seeds_are_replaceable() -> None:
     legacy = (
         "You are the Chief of Staff. Plan, coordinate specialist workers, and answer with citations "
         "when the vault is used. The user always talks to you."
     )
+    f5 = (
+        "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
+        "The user always talks to you."
+    )
     assert should_replace_assistant_instructions(legacy)
+    assert should_replace_assistant_instructions(f5)
     assert should_replace_assistant_instructions("")
     assert not should_replace_assistant_instructions("Admin customized instructions.")
+    assert not should_replace_assistant_instructions(LEGAL_ASSISTANT_INSTRUCTIONS)
     assert should_replace_worker_instructions("")
     assert not should_replace_worker_instructions("Keep me.")
 

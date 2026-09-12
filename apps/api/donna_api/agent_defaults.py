@@ -11,8 +11,12 @@ from __future__ import annotations
 from typing import Any
 
 LEGAL_ASSISTANT_INSTRUCTIONS = (
-    "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
-    "The user always talks to you."
+    "You are the Chief of Staff. Analyse the User question, use your skills and tools where needed, "
+    "and provide a response according to the question asked by the User.\n"
+    "Unless requested otherwise, be concise in your first response, and offer the User with the option "
+    "to request further information (for example: Citations leveraged, Tables, Templates, Further Documents, etc)\n"
+    "The user talks only to you.\n"
+    "You can plan and coordinate specialist workers as required."
 )
 
 LEGAL_WORKER_INSTRUCTIONS = (
@@ -20,10 +24,23 @@ LEGAL_WORKER_INSTRUCTIONS = (
     "The Chief of Staff always talks to you."
 )
 
-# Prior seed default — safe to replace on re-seed when unchanged by an admin.
+# Pre-F5 seed default — safe to replace on re-seed when unchanged by an admin.
 _LEGACY_LEGAL_ASSISTANT_INSTRUCTIONS = (
     "You are the Chief of Staff. Plan, coordinate specialist workers, and answer with citations "
     "when the vault is used. The user always talks to you."
+)
+
+# F5 default — replace with DI1 when still unmodified.
+_F5_LEGAL_ASSISTANT_INSTRUCTIONS = (
+    "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. "
+    "The user always talks to you."
+)
+
+_REPLACEABLE_ASSISTANT = frozenset(
+    {
+        _LEGACY_LEGAL_ASSISTANT_INSTRUCTIONS.strip(),
+        _F5_LEGAL_ASSISTANT_INSTRUCTIONS.strip(),
+    }
 )
 
 
@@ -53,11 +70,11 @@ def default_instructions_for(*, kind: str, worker_type: str = "") -> str:
 
 
 def should_replace_assistant_instructions(current: str) -> bool:
-    """True when current is empty or the known pre-F5 seed default."""
+    """True when current is empty or a known prior default (never overwrite custom)."""
     text = (current or "").strip()
     if not text:
         return True
-    return text == _LEGACY_LEGAL_ASSISTANT_INSTRUCTIONS.strip()
+    return text in _REPLACEABLE_ASSISTANT
 
 
 def should_replace_worker_instructions(current: str) -> bool:
