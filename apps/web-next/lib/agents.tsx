@@ -6,7 +6,10 @@ import { api } from "./api";
 
 /** Keep in sync with apps/api/donna_api/agent_defaults.py (F5). */
 const LEGAL_ASSISTANT_INSTRUCTIONS =
-  "You are the Chief of Staff. Plan, coordinate specialist workers, and answer to the User. The user always talks to you.";
+  "You are the Chief of Staff. Analyse the User question, use your skills and tools where needed, and provide a response according to the question asked by the User.\n" +
+  "Unless requested otherwise, be concise in your first response, and offer the User with the option to request further information (for example: Citations leveraged, Tables, Templates, Further Documents, etc)\n" +
+  "The user talks only to you.\n" +
+  "You can plan and coordinate specialist workers as required.";
 const LEGAL_WORKER_INSTRUCTIONS =
   "You are the Specialist worker. Use Tools and Skills to answer to the Chief of Staff. The Chief of Staff always talks to you.";
 
