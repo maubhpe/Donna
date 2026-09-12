@@ -22,7 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { applyPrefs, loadPrefs } from "./prefs";
-import { touchRecent, type MatterRow } from "./recents";
+import { recentIds, touchRecent, type MatterRow } from "./recents";
 import { PANE_TITLE, RightPane, type Pane } from "./panes";
 
 const PANES = new Set<Pane>(Object.keys(PANE_TITLE) as Pane[]);
@@ -147,7 +147,11 @@ export function AppShell({ me }: Props) {
       const p = new URLSearchParams();
       if (target !== "home") p.set("pane", target);
       if (extra?.matter) p.set("matter", extra.matter);
-      else if (target === "matter" && matterId) p.set("matter", matterId);
+      else if (target === "home") {
+        // TU3: keep current URL matter, else restore last opened from localStorage.
+        const restore = matterId || recentIds()[0] || "";
+        if (restore) p.set("matter", restore);
+      } else if (target === "matter" && matterId) p.set("matter", matterId);
       const q = extra?.q ?? (target === "matters" ? query : "");
       if (q) p.set("q", q);
       if (extra?.convo) p.set("convo", extra.convo);

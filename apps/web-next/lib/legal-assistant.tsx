@@ -15,7 +15,7 @@ import { CitationChips } from "./citations";
 import { AssistantMarkdown } from "./markdown";
 import { queryKeys } from "./query";
 import * as Icon from "./icons";
-import { type MatterRow, touchRecent } from "./recents";
+import { lastOpenMatter, type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ArtifactChip, type ChatEvent, type CitationPin } from "./stream";
 
 type AgentRow = {
@@ -538,8 +538,10 @@ export function LegalAssistant({
         return listed.matters || [];
       },
     });
+    // Preference: URL/resume → last opened (localStorage recents) → seed title → first list row.
     let matter =
       (resumeMatterId && all.find((m) => m.id === resumeMatterId)) ||
+      lastOpenMatter(all) ||
       all.find((m) => m.title === "Your First Matter") ||
       all[0];
     if (!matter) {
