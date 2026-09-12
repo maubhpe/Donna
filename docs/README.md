@@ -20,4 +20,4 @@ Short index for product install and operations. All paths assume localhost, a pr
 | [word-addin.md](word-addin.md) | Sideload the local Word add-in |
 | [specs/workflows-scaffold.md](specs/workflows-scaffold.md) | Workflows canvas product note |
 
-Defaults: local S3-compatible store (MinIO), not AWS. Optional online stays off until enabled. Native listen is app.bind (127.0.0.1). Next.js UI on 127.0.0.1:3001 (apps/web-next); installers may also start the Python Uvicorn web process.
+Defaults: local S3-compatible store (MinIO). Optional online stays off until enabled.
