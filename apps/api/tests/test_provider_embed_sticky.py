@@ -134,3 +134,13 @@ def test_replace_inserts_missing_embed_omitted_by_discover(db: Session) -> None:
     assert rows["nomic-embed-text"] == "embed"
     assert rows["gpt-oss:20b"] == "chat"
     assert rows["llama3"] == "chat"
+
+
+def test_replace_without_embed_registers_all_chat(db: Session) -> None:
+    """AM1: add/discover with no chat/embed pick persists every name for later assign."""
+    p = _provider(db)
+    replace_provider_models(db, p.id, ["gpt-oss:20b", "nomic-embed-text", "llama3"])
+    db.commit()
+    rows = {m.name: m.kind for m in db.query(ProviderModel).filter(ProviderModel.provider_id == p.id)}
+    assert set(rows) == {"gpt-oss:20b", "nomic-embed-text", "llama3"}
+    assert all(kind == "chat" for kind in rows.values())

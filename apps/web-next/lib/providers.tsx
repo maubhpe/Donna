@@ -35,10 +35,9 @@ type AgentRow = {
 };
 
 type EditState = {
+  name: string;
   url: string;
   key: string;
-  chatModel: string;
-  embedModel: string;
   bindAssistant: boolean;
   discoverError: string;
   models: string[];
@@ -52,25 +51,12 @@ function Err({ text }: { text: string }) {
   ) : null;
 }
 
-function chatModelsOf(p: ProviderRow): string[] {
-  return (p.models || []).filter((m) => (m.kind || "chat") !== "embed").map((m) => m.name);
+function suggestedName(count: number): string {
+  return `Local ${count + 1}`;
 }
 
-function embedModelsOf(p: ProviderRow): string[] {
-  const embeds = (p.models || []).filter((m) => m.kind === "embed").map((m) => m.name);
-  return embeds.length ? embeds : (p.models || []).map((m) => m.name);
-}
-
-function savedEmbedOf(p: ProviderRow): string {
-  return (p.models || []).find((m) => m.kind === "embed")?.name || "";
-}
-
-/** Discover URL; pass embed so server marks kind=embed and does not wipe the choice. */
-function discoverUrl(providerId: string, embedModel?: string): string {
-  const base = `/admin/providers/${providerId}/discover`;
-  const embed = (embedModel || "").trim();
-  if (!embed) return base;
-  return `${base}?embed_model=${encodeURIComponent(embed)}`;
+function discoverUrl(providerId: string): string {
+  return `/admin/providers/${providerId}/discover`;
 }
 
 function providerStatus(p: ProviderRow, cos: AgentRow | null): string {
@@ -110,11 +96,10 @@ export function ProvidersPane() {
   const [note, setNote] = useState("");
   const [rows, setRows] = useState<ProviderRow[]>([]);
   const [cos, setCos] = useState<AgentRow | null>(null);
+  const [name, setName] = useState(suggestedName(0));
   const [url, setUrl] = useState(DEFAULT_URL);
   const [key, setKey] = useState(DEFAULT_KEY);
   const [models, setModels] = useState<string[]>([]);
-  const [model, setModel] = useState("");
-  const [embedModel, setEmbedModel] = useState("");
   const [bindNew, setBindNew] = useState(false);
   const [pending, setPending] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -133,23 +118,11 @@ export function ProvidersPane() {
     setEdits((prev) => {
       const next: typeof prev = {};
       for (const p of list) {
-        const chats = chatModelsOf(p);
-        const embeds = embedModelsOf(p);
-        const savedEmbed = savedEmbedOf(p);
         const prevEdit = prev[p.id];
-        const chosenChat =
-          prevEdit?.chatModel ||
-          (chief?.provider_id === p.id ? chief.model_name || "" : "") ||
-          chats[0] ||
-          p.models[0]?.name ||
-          "";
-        // Prefer DB kind=embed so reopen/refresh shows the saved Embed, not models[0].
-        const chosenEmbed = savedEmbed || prevEdit?.embedModel || embeds[0] || "";
         next[p.id] = {
+          name: prevEdit?.name ?? (p.name || ""),
           url: prevEdit?.url ?? p.base_url,
           key: prevEdit?.key ?? (p.has_key ? KEY_MASK : ""),
-          chatModel: chosenChat,
-          embedModel: chosenEmbed,
           bindAssistant: prevEdit?.bindAssistant ?? false,
           discoverError: prevEdit?.discoverError || "",
           models: prevEdit?.models?.length ? prevEdit.models : (p.models || []).map((m) => m.name),
@@ -174,12 +147,9 @@ export function ProvidersPane() {
       });
       const found = (r.models || []).filter(Boolean);
       setModels(found);
-      setModel((cur) => (found.includes(cur) ? cur : found[0] || ""));
-      setEmbedModel((cur) => (found.includes(cur) ? cur : found[0] || ""));
       setNote(found.length ? `Found ${found.length} model${found.length === 1 ? "" : "s"}` : "Connected, no models listed");
     } catch (err) {
       setModels([]);
-      setModel("");
       setError(err instanceof Error ? err.message : "test failed");
     } finally {
       setPending(false);
@@ -209,8 +179,6 @@ export function ProvidersPane() {
           [id]: {
             ...now,
             models: found,
-            chatModel: found.includes(now.chatModel) ? now.chatModel : found[0] || "",
-            embedModel: found.includes(now.embedModel) ? now.embedModel : found[0] || "",
             discoverError: found.length ? "" : "Connected, no models listed",
           },
         };
@@ -226,54 +194,39 @@ export function ProvidersPane() {
   }
 
   async function addProvider() {
+    const displayName = name.trim() || suggestedName(rows.length);
     setError("");
     setNote("");
     setPending(true);
     try {
-      const chosenEmbed = (embedModel || models[0] || "").trim();
       const created = await api<{ provider: { id: string } }>("/admin/providers", {
         method: "POST",
         body: JSON.stringify({
-          name: `Local ${rows.length + 1}`,
+          name: displayName,
           kind: "openai_compatible",
           base_url: url.trim(),
           api_key: key,
           enabled: true,
-          embed_model: chosenEmbed,
         }),
       });
       let names = models;
+      let savedNote = "";
       try {
-        const disc = await api<{ models: string[] }>(discoverUrl(created.provider.id, chosenEmbed));
+        const disc = await api<{ models: string[] }>(discoverUrl(created.provider.id));
         names = disc.models || names;
       } catch (err) {
-        setNote(err instanceof Error ? `Saved, discover failed: ${err.message}` : "Saved, discover failed");
-        if (chosenEmbed) {
-          try {
-            await api(`/admin/providers/${created.provider.id}`, {
-              method: "PATCH",
-              body: JSON.stringify({
-                name: `Local ${rows.length + 1}`,
-                kind: "openai_compatible",
-                base_url: url.trim(),
-                api_key: "",
-                enabled: true,
-                embed_model: chosenEmbed,
-              }),
-            });
-          } catch {
-            /* best-effort embed persist when discover failed */
-          }
-        }
+        savedNote = err instanceof Error ? `Saved, discover failed: ${err.message}` : "Saved, discover failed";
       }
-      const chosen = model || names[0] || "";
-      if (bindNew && chosen) await bindCos(created.provider.id, chosen);
-      if (chosenEmbed) setEmbedModel(chosenEmbed);
+      const chosen = names[0] || "";
+      if (bindNew) await bindCos(created.provider.id, chosen);
       setModels(names);
-      if (chosen) setModel(chosen);
-      if (!note) setNote("Provider added");
+      setNote(
+        savedNote ||
+          (names.length ? `Provider added · ${names.length} model${names.length === 1 ? "" : "s"}` : "Provider added"),
+      );
       setCreating(false);
       setBindNew(false);
+      setName(suggestedName(rows.length + 1));
       setExpandedId(created.provider.id);
       await reload();
     } catch (err) {
@@ -287,39 +240,33 @@ export function ProvidersPane() {
     const edit = edits[id];
     if (!edit) return;
     const row = rows.find((p) => p.id === id);
-    const prevEmbed = row ? savedEmbedOf(row) || "" : "";
+    const displayName = edit.name.trim() || row?.name || suggestedName(0);
     setError("");
     setNote("");
     setPending(true);
     try {
-      const chosenEmbed = edit.embedModel || "";
       await api(`/admin/providers/${id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          name: row?.name || "Local",
+          name: displayName,
           kind: row?.kind || "openai_compatible",
           base_url: edit.url.trim(),
           api_key: edit.key === KEY_MASK ? "" : edit.key,
           enabled: true,
-          embed_model: chosenEmbed,
         }),
       });
       let names = edit.models.length ? edit.models : (row?.models || []).map((m) => m.name);
       try {
-        const disc = await api<{ models: string[] }>(discoverUrl(id, chosenEmbed));
+        const disc = await api<{ models: string[] }>(discoverUrl(id));
         names = disc.models || names;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "discover failed";
-        setEdits((cur) => ({ ...cur, [id]: { ...edit, discoverError: msg, models: names } }));
+        setEdits((cur) => ({ ...cur, [id]: { ...edit, name: displayName, discoverError: msg, models: names } }));
       }
-      const chosen = names.includes(edit.chatModel) ? edit.chatModel : names[0] || "";
-      if (edit.bindAssistant && chosen) await bindCos(id, chosen);
-      const embedChanged = Boolean(edit.embedModel && prevEmbed && edit.embedModel !== prevEmbed);
-      setNote(
-        embedChanged
-          ? "Provider updated. Changing the embed model requires a Qdrant re-ingest of the vault."
-          : "Provider updated",
-      );
+      const keepModel = cos?.provider_id === id ? cos.model_name || "" : "";
+      const chosen = keepModel && names.includes(keepModel) ? keepModel : names[0] || "";
+      if (edit.bindAssistant) await bindCos(id, chosen);
+      setNote("Provider updated");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "modify failed");
@@ -354,6 +301,7 @@ export function ProvidersPane() {
     setExpandedId(null);
     setError("");
     setNote("");
+    setName(suggestedName(rows.length));
   }
 
   return (
@@ -379,6 +327,10 @@ export function ProvidersPane() {
           </div>
           <div className="admin-card-body">
             <label className="field">
+              Name
+              <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+            </label>
+            <label className="field">
               URL
               <input value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" />
             </label>
@@ -386,43 +338,15 @@ export function ProvidersPane() {
               Key
               <input value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" />
             </label>
-            <label className="field">
-              Chat model
-              <select value={model} onChange={(e) => setModel(e.target.value)} disabled={!models.length}>
-                {models.length ? (
-                  models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">No models</option>
-                )}
-              </select>
-            </label>
-            <label className="field">
-              Embed model
-              <select value={embedModel} onChange={(e) => setEmbedModel(e.target.value)} disabled={!models.length}>
-                {models.length ? (
-                  models.map((m) => (
-                    <option key={`e-${m}`} value={m}>
-                      {m}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">No models</option>
-                )}
-              </select>
-            </label>
-            <label className="field">
-              <input type="checkbox" checked={bindNew} onChange={(e) => setBindNew(e.target.checked)} /> Bind Legal
-              Assistant
+            <label className="row" style={{ gap: "0.35rem" }}>
+              <input type="checkbox" checked={bindNew} onChange={(e) => setBindNew(e.target.checked)} />
+              Bind Legal Assistant
             </label>
             <div className="row">
               <Button variant="secondary" type="button" disabled={pending || !url.trim()} onClick={() => void testProvider()}>
                 Test Provider
               </Button>
-              <Button type="button" disabled={pending || !url.trim()} onClick={() => void addProvider()}>
+              <Button type="button" disabled={pending || !url.trim() || !name.trim()} onClick={() => void addProvider()}>
                 Add Provider
               </Button>
             </div>
@@ -438,16 +362,13 @@ export function ProvidersPane() {
           const edit =
             edits[p.id] ||
             ({
+              name: p.name || "",
               url: p.base_url,
               key: p.has_key ? KEY_MASK : "",
-              chatModel: "",
-              embedModel: "",
               bindAssistant: false,
               discoverError: "",
               models: (p.models || []).map((m) => m.name),
             } satisfies EditState);
-          const options = Array.from(new Set([...edit.models, ...(p.models || []).map((m) => m.name), edit.chatModel, edit.embedModel].filter(Boolean)));
-          const embedChanged = Boolean(edit.embedModel && savedEmbedOf(p) && savedEmbedOf(p) !== edit.embedModel);
           return (
             <article key={p.id} className={`admin-card${open ? " admin-card-open" : ""}`}>
               <div className="admin-card-head">
@@ -462,6 +383,14 @@ export function ProvidersPane() {
               </div>
               {open ? (
                 <div className="admin-card-body">
+                  <label className="field">
+                    Name
+                    <input
+                      value={edit.name}
+                      onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, name: e.target.value } }))}
+                      autoComplete="off"
+                    />
+                  </label>
                   <label className="field">
                     URL
                     <input
@@ -479,53 +408,12 @@ export function ProvidersPane() {
                       autoComplete="off"
                     />
                   </label>
-                  <label className="field">
-                    Chat model
-                    <select
-                      value={edit.chatModel}
-                      onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, chatModel: e.target.value } }))}
-                      disabled={!options.length}
-                    >
-                      {options.length ? (
-                        options.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))
-                      ) : (
-                        <option value="">No models</option>
-                      )}
-                    </select>
-                  </label>
-                  <label className="field">
-                    Embed model
-                    <select
-                      value={edit.embedModel}
-                      onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, embedModel: e.target.value } }))}
-                      disabled={!options.length}
-                    >
-                      {options.length ? (
-                        options.map((m) => (
-                          <option key={`emb-${m}`} value={m}>
-                            {m}
-                          </option>
-                        ))
-                      ) : (
-                        <option value="">No models</option>
-                      )}
-                    </select>
-                  </label>
-                  {embedChanged || (edit.embedModel && savedEmbedOf(p) && edit.embedModel !== savedEmbedOf(p)) ? (
-                    <p className="danger" role="status">
-                      Changing the embed model requires a Qdrant re-ingest of the vault.
-                    </p>
-                  ) : null}
-                  <label className="field">
+                  <label className="row" style={{ gap: "0.35rem" }}>
                     <input
                       type="checkbox"
                       checked={edit.bindAssistant}
                       onChange={(e) => setEdits((cur) => ({ ...cur, [p.id]: { ...edit, bindAssistant: e.target.checked } }))}
-                    />{" "}
+                    />
                     Bind Legal Assistant
                   </label>
                   {edit.discoverError ? (
@@ -537,7 +425,7 @@ export function ProvidersPane() {
                     <Button variant="secondary" type="button" disabled={pending || !edit.url.trim()} onClick={() => void testExisting(p.id)}>
                       Test Provider
                     </Button>
-                    <Button variant="secondary" type="button" disabled={pending} onClick={() => void modifyProvider(p.id)}>
+                    <Button variant="secondary" type="button" disabled={pending || !edit.name.trim()} onClick={() => void modifyProvider(p.id)}>
                       Modify
                     </Button>
                     <Button variant="secondary" type="button" disabled={pending} onClick={() => void removeProvider(p.id)}>
