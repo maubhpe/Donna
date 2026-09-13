@@ -22,10 +22,11 @@ Workflows are sequenced matter work on a **visual canvas**: edit nodes/edges, sa
 - **Workflows** in primary lawyer nav — visual canvas (`@xyflow/react`, MIT); edit + save + run; **no menu blurbs**
 - Legal Assistant composer chips: **Prompts** / **Playbook** / **Workflow** (≤4). Cite + Libraries under Prompts. No Team/Single toggle
 - Density over decoration — list, open matter, run; no instructional walls
-- **TU5 (first cut):** five fixed stages (Ingest / Research / Draft / Review / Produce). Lawyer selects a stage and multi-selects **Tools** (closed catalog, TU1) and/or **Skills** (enabled firm/user). Binds persist on the graph/steps and appear in run results. No create/delete custom stages in this cut.
+- **TU5 + TU6:** stage kinds Ingest / Research / Draft / Review / Produce — lawyer can **add** (multiples OK), **remove**, and **rename** stages. Select a stage and multi-select **Tools** (closed catalog, TU1) and/or **Skills** (enabled firm/user). Binds persist on the graph/steps and appear in run results.
 
 ## Open questions
 
 - How bound tools/skills drive full stage execution beyond stub run results
+- Delete/Backspace while rename input focused (park harden)
 - How Workflows list relates to Review Tables Run (shared job vs. separate surface)
 - Matter output naming / overwrite rules for repeated runs
