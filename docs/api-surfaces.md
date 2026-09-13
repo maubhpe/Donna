@@ -37,7 +37,8 @@ Human install and product overview live in the root [README](../README.md). This
 
 ## Workflows
 
-- `GET /v1/workflows`, `GET /v1/workflows/{id}`, `POST /v1/workflows/{id}/run`.
+- `GET /v1/workflows`, `GET /v1/workflows/{id}`, create/update (graph + steps), `POST /v1/workflows/{id}/run`.
+- Graph nodes may carry closed-tool and skill **binds** per stage (`tools` / `skills`); forbidden/restricted tools are dropped on save. Run results record those binds (full per-tool stage invoke still a later cut).
 - Fail closed when disabled or missing matter.
 
 ## Review Tables
