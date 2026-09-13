@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from donna_api.docx_export import build_review_csv
 from donna_api.extract import NOT_FOUND, extract_field, pin_from_extract
-from donna_api.models import Chunk, File, ReviewRow, ReviewTable
+from donna_api.models import Chunk, File, LibraryItem, Matter, ReviewRow, ReviewTable
 
 
 class ReviewSchemaError(ValueError):
@@ -121,6 +122,55 @@ def _column_question(db: Session, col: dict[str, str]) -> str:
     return (col.get("label") or col.get("key") or "extract").strip()
 
 
+def _library_correlate_stub(item: LibraryItem, *, collection_name: str = "") -> Any:
+    """Matter-shaped stand-in so extract/pin can cite a Library shelf item."""
+    label = (item.filename or "").strip() or (item.title or "").strip() or "library-item"
+    if collection_name:
+        label = f"{collection_name} · {label}"
+    return SimpleNamespace(
+        id=item.id,
+        filename=label,
+        matter_id=None,
+        _donna_kind="library",
+        _library_text=(item.body_text or item.summary or item.title or ""),
+    )
+
+
+def _resolve_library_correlates(
+    db: Session,
+    table: ReviewTable,
+    corr_ids: list[str],
+) -> list[Any]:
+    """Resolve lib:<id> / bare LibraryItem ids that belong to the matter org."""
+    matter = db.get(Matter, table.matter_id)
+    org_id = (matter.org_id if matter is not None else "") or ""
+    if not org_id:
+        return []
+    out: list[Any] = []
+    seen: set[str] = set()
+    for raw in corr_ids:
+        fid = raw.strip()
+        if fid.startswith("lib:"):
+            fid = fid[4:].strip()
+        if not fid or fid in seen:
+            continue
+        # Prefer explicit lib: prefix; also accept bare ids that match a LibraryItem
+        # only when the raw token started with lib: OR no matter File claimed it.
+        item = db.get(LibraryItem, fid)
+        if item is None or item.org_id != org_id:
+            continue
+        seen.add(fid)
+        coll_name = ""
+        if item.collection_id:
+            from donna_api.models import LibraryCollection
+
+            coll = db.get(LibraryCollection, item.collection_id)
+            if coll is not None:
+                coll_name = (coll.name or coll.key or "").strip()
+        out.append(_library_correlate_stub(item, collection_name=coll_name))
+    return out
+
+
 def _resolve_primary_and_correlate(
     db: Session,
     table: ReviewTable,
@@ -128,13 +178,16 @@ def _resolve_primary_and_correlate(
     primary_file_id: str | None = None,
     correlate_file_ids: list[str] | None = None,
     file_ids: list[str] | None = None,
-) -> tuple[File | None, list[File]]:
-    """F2: one primary file + optional correlate files (never one-row-per-file).
+) -> tuple[File | None, list[Any]]:
+    """F2: one primary matter file + optional correlate (matter File and/or Library).
 
     Legacy bridges:
     - file_ids=[a,b,…] → primary=a, correlate=b…
     - file_ids=None (all matter files) → first by filename is primary, rest correlate
     - file_ids=[] → no primary
+
+    Library correlate ids may be ``lib:<library_item_id>`` (preferred) or a bare
+    LibraryItem id when it does not collide with a matter file id.
     """
     q = db.query(File).filter(File.matter_id == table.matter_id, File.deleted_at.is_(None))
     primary_id = (primary_file_id or "").strip() or None
@@ -149,7 +202,7 @@ def _resolve_primary_and_correlate(
             ordered = q.order_by(File.filename).all()
             if not ordered:
                 return None, []
-            return ordered[0], ordered[1:]
+            return ordered[0], list(ordered[1:])
         wanted = [fid for fid in file_ids if isinstance(fid, str) and fid.strip()]
         if not wanted:
             return None, []
@@ -157,15 +210,26 @@ def _resolve_primary_and_correlate(
         ordered = [by_id[fid] for fid in wanted if fid in by_id]
         if not ordered:
             return None, []
-        return ordered[0], ordered[1:]
+        return ordered[0], list(ordered[1:])
 
     primary = q.filter(File.id == primary_id).first()
     if primary is None:
         return None, []
     if not corr_ids:
         return primary, []
-    by_id = {f.id: f for f in q.filter(File.id.in_(corr_ids)).all()}
-    correlate = [by_id[fid] for fid in corr_ids if fid in by_id]
+
+    matter_ids = [fid for fid in corr_ids if not fid.startswith("lib:")]
+    lib_raw = [fid for fid in corr_ids if fid.startswith("lib:")]
+    by_id = {f.id: f for f in q.filter(File.id.in_(matter_ids)).all()} if matter_ids else {}
+    correlate: list[Any] = []
+    leftover_for_lib: list[str] = list(lib_raw)
+    for fid in matter_ids:
+        if fid in by_id:
+            correlate.append(by_id[fid])
+        else:
+            # Not a matter file — try as library item id (compat)
+            leftover_for_lib.append(fid)
+    correlate.extend(_resolve_library_correlates(db, table, leftover_for_lib))
     return primary, correlate
 
 
@@ -176,7 +240,7 @@ def _extract_primary_or_correlate(
     primary: File,
     primary_text: str,
     primary_meta: tuple[str, str | None, int],
-    correlate: list[tuple[File, str, tuple[str, str | None, int]]],
+    correlate: list[tuple[Any, str, tuple[str, str | None, int]]],
     mode: str = "correlate",
 ) -> tuple[dict, File, tuple[str, str | None, int], str]:
     """Answer from primary; optional files INTERSECT or CORRELATE (enrich).
@@ -258,10 +322,15 @@ def run_review_table(
 
     primary_text, primary_loc, primary_chunk, primary_ord = _file_text(db, primary.id)
     primary_meta = (primary_loc, primary_chunk, primary_ord)
-    correlate: list[tuple[File, str, tuple[str, str | None, int]]] = []
+    correlate: list[tuple[Any, str, tuple[str, str | None, int]]] = []
     for rec in correlate_files:
-        text, loc, chunk_id, ordinal = _file_text(db, rec.id)
-        correlate.append((rec, text, (loc, chunk_id, ordinal)))
+        if getattr(rec, "_donna_kind", None) == "library":
+            text = str(getattr(rec, "_library_text", "") or "")
+            loc = f"Library · {rec.filename}"
+            correlate.append((rec, text, (loc, None, 0)))
+        else:
+            text, loc, chunk_id, ordinal = _file_text(db, rec.id)
+            correlate.append((rec, text, (loc, chunk_id, ordinal)))
 
     for col in schema:
         hit, cite_rec, cite_meta, source_kind = _extract_primary_or_correlate(
@@ -293,14 +362,18 @@ def run_review_table(
         )
         db.add(row)
         db.flush()
+        cite_is_library = getattr(cite_rec, "_donna_kind", None) == "library"
         pin = pin_from_extract(
-            file_id=cite_rec.id,
+            file_id=None if cite_is_library else cite_rec.id,
             locator=locator,
             extracted=hit,
             filename=cite_rec.filename or "",
-            chunk_id=cite_chunk,
-            ordinal=cite_ord or 0,
+            chunk_id=None if cite_is_library else cite_chunk,
+            ordinal=0 if cite_is_library else (cite_ord or 0),
         )
+        if cite_is_library:
+            pin["library_item_id"] = cite_rec.id
+            pin["href"] = f"/v1/libraries/items/{cite_rec.id}"
         out.append(
             {
                 "id": row.id,

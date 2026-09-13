@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { queryKeys } from "./query";
@@ -53,6 +53,53 @@ type MatterFile = {
   byte_size?: number;
   mime?: string;
 };
+
+type LibraryCollection = {
+  id: string;
+  key: string;
+  name: string;
+};
+
+type LibraryFileRow = {
+  id: string;
+  title?: string;
+  filename?: string;
+  collection_key?: string;
+  collection_name?: string;
+};
+
+type CorrelatePick = {
+  id: string; // matter file id OR lib:<library_item_id>
+  label: string;
+  group: "matter" | "library";
+};
+
+/** Same keys as Legal Assistant — empty = Library off (fail-closed). */
+const LIBRARY_COLLECTION_KEYS = "donna.libraryCollectionKeys";
+const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
+const LIBRARY_KEY_LEGACY = "donna.libraryRetrievalOn";
+
+function readLaLibraryKeys(): string[] {
+  try {
+    const rawMulti = (localStorage.getItem(LIBRARY_COLLECTION_KEYS) || "").trim();
+    if (rawMulti) {
+      const parsed = JSON.parse(rawMulti) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map((k) => String(k || "").trim()).filter(Boolean);
+      }
+    }
+    const single = (localStorage.getItem(LIBRARY_COLLECTION_KEY) || "").trim();
+    if (single && single !== "none") return [single];
+    if (localStorage.getItem(LIBRARY_KEY_LEGACY) === "1") return [];
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function libCorrelateId(itemId: string): string {
+  return `lib:${itemId}`;
+}
 
 type SkillRow = {
   id: string;
@@ -134,13 +181,65 @@ function Err({ text }: { text: string }) {
   ) : null;
 }
 
+
+/** Radix Select throws if value is "" or not among SelectItem values. */
+function safeSelectValue(value: string | null | undefined, allowed: Iterable<string>): string | undefined {
+  const v = (value || "").trim();
+  if (!v) return undefined;
+  const set = allowed instanceof Set ? allowed : new Set(Array.from(allowed));
+  return set.has(v) ? v : undefined;
+}
+
+function columnReactKey(col: ReviewColumn, index: number): string {
+  const k = (col.key || "").trim();
+  return k ? `${k}__${index}` : `col__${index}`;
+}
+
+class ReviewTablesErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error("[ReviewTables]", error);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="empty-state" role="alert">
+          <p className="empty-title">Review Tables hit a display error</p>
+          <p className="muted">
+            Try switching matter or refreshing. If it keeps happening, check the browser console for the stack.
+          </p>
+          <Button type="button" variant="secondary" onClick={() => this.setState({ error: null })}>
+            Try again
+          </Button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function columnLabel(col: ReviewColumn): string {
   return (col.label || col.name || col.key || "Column").trim() || "Column";
 }
 
 function tableColumns(t: ReviewTableRow | null | undefined): ReviewColumn[] {
   const cols = t?.columns || t?.schema || [];
-  return Array.isArray(cols) ? cols : [];
+  if (!Array.isArray(cols)) return [];
+  return cols
+    .filter((c): c is ReviewColumn => Boolean(c) && typeof c === "object")
+    .map((c, i) => ({
+      ...c,
+      key: (c.key || "").trim() || `col_${i}`,
+    }));
 }
 
 function slugKey(label: string, used: Set<string>): string {
@@ -183,9 +282,10 @@ function pivotReviewRows(
     }
     if (c.locator && !row.locator) row.locator = c.locator;
     if (c.file_id && !row.fileId) row.fileId = c.file_id;
-    row.values[c.field_key] = c.field_value || "";
+    const fk = (c.field_key || "").trim();
+    if (fk) row.values[fk] = c.field_value || "";
   }
-  const keys = columns.map((c) => c.key);
+  const keys = columns.map((c) => (c.key || "").trim()).filter(Boolean);
   return Array.from(map.values())
     .sort((a, b) => a.rowIndex - b.rowIndex)
     .map((r) => {
@@ -225,7 +325,8 @@ async function downloadReviewExport(tableId: string, fallbackName: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
+function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[] | null }) {
+  const matters = Array.isArray(mattersProp) ? mattersProp.filter((m) => m && m.id) : [];
   const queryClient = useQueryClient();
   const [matterId, setMatterId] = useState("");
   const [filter, setFilter] = useState("");
@@ -252,6 +353,12 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [colsOpen, setColsOpen] = useState(false);
 
   useEffect(() => {
+    const ids = new Set(matters.map((m) => m.id));
+    if (matterId && !ids.has(matterId)) {
+      setMatterId(matters[0]?.id || "");
+      setSelected("");
+      return;
+    }
     if (!matterId && matters.length) setMatterId(matters[0].id);
   }, [matters, matterId]);
 
@@ -297,8 +404,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         : "";
 
   useEffect(() => {
-    if (!matterId) setSelected("");
-  }, [matterId]);
+    if (!matterId) {
+      setSelected("");
+      return;
+    }
+    if (tablesQuery.isPending || tablesQuery.isFetching) return;
+    const ids = new Set((tablesQuery.data || []).map((t) => t.id).filter(Boolean));
+    if (selected && !ids.has(selected)) setSelected("");
+  }, [matterId, selected, tablesQuery.data, tablesQuery.isPending, tablesQuery.isFetching]);
 
   const filesQuery = useQuery({
     queryKey: queryKeys.matters.files(matterId),
@@ -311,6 +424,73 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const matterFiles = matterId ? filesQuery.data || [] : [];
   const filesLoading = Boolean(matterId) && filesQuery.isPending;
 
+  const [laLibraryKeys, setLaLibraryKeys] = useState<string[]>(() =>
+    typeof window !== "undefined" ? readLaLibraryKeys() : [],
+  );
+  useEffect(() => {
+    const refresh = () => setLaLibraryKeys(readLaLibraryKeys());
+    refresh();
+    window.addEventListener("storage", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [selected, matterId]);
+
+  const libraryCollectionsQuery = useQuery({
+    queryKey: queryKeys.libraries.collections,
+    queryFn: async () => {
+      const r = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
+      return r.collections || [];
+    },
+    enabled: laLibraryKeys.length > 0,
+  });
+  const libraryCollections = libraryCollectionsQuery.data || [];
+
+  const libraryFilesQuery = useQuery({
+    queryKey: ["review-tables", "la-library-files", laLibraryKeys.join("|")],
+    queryFn: async () => {
+      const cols =
+        libraryCollections.length > 0
+          ? libraryCollections
+          : (
+              await api<{ collections: LibraryCollection[] }>("/libraries/collections").catch(
+                () => ({ collections: [] as LibraryCollection[] }),
+              )
+            ).collections || [];
+      const rows: LibraryFileRow[] = [];
+      for (const key of laLibraryKeys) {
+        const coll = cols.find((c) => c.key === key);
+        let files: LibraryFileRow[] = [];
+        try {
+          const listed = await api<{ files?: LibraryFileRow[] }>(
+            `/libraries/collections/${encodeURIComponent(key)}/files`,
+          );
+          files = listed.files || [];
+        } catch {
+          const items = await api<{ items: LibraryFileRow[] }>(
+            `/libraries/items?collection_key=${encodeURIComponent(key)}`,
+          ).catch(() => ({ items: [] as LibraryFileRow[] }));
+          files = items.items || [];
+        }
+        for (const f of files) {
+          if (!f?.id) continue;
+          rows.push({
+            ...f,
+            collection_key: f.collection_key || key,
+            collection_name: f.collection_name || coll?.name || key,
+          });
+        }
+      }
+      const byId = new Map<string, LibraryFileRow>();
+      for (const r of rows) byId.set(r.id, r);
+      return Array.from(byId.values());
+    },
+    enabled: laLibraryKeys.length > 0,
+  });
+  const libraryFiles = laLibraryKeys.length ? libraryFilesQuery.data || [] : [];
+
   useEffect(() => {
     if (!matterId) {
       setPrimaryFileId("");
@@ -319,9 +499,12 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     }
     if (!filesQuery.data) return;
     const ids = filesQuery.data.map((f) => f.id);
+    const libIds = new Set(libraryFiles.map((f) => libCorrelateId(f.id)));
     setPrimaryFileId((prev) => (prev && ids.includes(prev) ? prev : ids[0] || ""));
-    setCorrelateFileIds((prev) => prev.filter((id) => ids.includes(id)));
-  }, [matterId, filesQuery.data]);
+    setCorrelateFileIds((prev) =>
+      prev.filter((id) => ids.includes(id) || libIds.has(id) || id.startsWith("lib:")),
+    );
+  }, [matterId, filesQuery.data, libraryFiles]);
 
   useEffect(() => {
     if (!primaryFileId) return;
@@ -391,6 +574,26 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
     () => actionOptions.filter((o) => o.group === "skill"),
     [actionOptions],
   );
+
+  const correlatePicks: CorrelatePick[] = useMemo(() => {
+    const matterPicks: CorrelatePick[] = matterFiles
+      .filter((f) => f.id && f.id !== primaryFileId)
+      .map((f) => ({
+        id: f.id,
+        label: `Matter · ${f.filename || f.id}`,
+        group: "matter" as const,
+      }));
+    const libPicks: CorrelatePick[] = libraryFiles.map((f) => {
+      const name = (f.filename || f.title || f.id).trim() || f.id;
+      const coll = (f.collection_name || f.collection_key || "Library").trim();
+      return {
+        id: libCorrelateId(f.id),
+        label: `Library · ${coll} · ${name}`,
+        group: "library" as const,
+      };
+    });
+    return [...matterPicks, ...libPicks];
+  }, [matterFiles, libraryFiles, primaryFileId]);
 
   function setColAt(index: number, patch: Partial<ReviewColumn>) {
     setEditCols((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
@@ -563,7 +766,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         <label className="field">
           Matter
           <Select
-            value={matterId || undefined}
+            value={safeSelectValue(matterId, matters.map((m) => m.id))}
             onValueChange={(value) => {
               setMatterId(value);
               setSelected("");
@@ -574,12 +777,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
               <SelectValue placeholder="Choose a matter" />
             </SelectTrigger>
             <SelectContent>
-              {matters.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.title}
-                  {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
-                </SelectItem>
-              ))}
+              {matters.map((m) =>
+                m.id ? (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.title || "Matter"}
+                    {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
+                  </SelectItem>
+                ) : null,
+              )}
             </SelectContent>
           </Select>
         </label>
@@ -740,8 +945,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                       <thead>
                         <tr>
                           <th scope="col">Source</th>
-                          {tableColumns(detail).map((col) => (
-                            <th key={col.key} scope="col">
+                          {tableColumns(detail).map((col, i) => (
+                            <th key={columnReactKey(col, i)} scope="col">
                               {columnLabel(col)}
                             </th>
                           ))}
@@ -753,8 +958,10 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                             <td className="review-grid-source">
                               {row.locator?.trim() || `Row ${row.rowIndex + 1}`}
                             </td>
-                            {tableColumns(detail).map((col) => (
-                              <td key={col.key}>{row.values[col.key] || "—"}</td>
+                            {tableColumns(detail).map((col, i) => (
+                              <td key={columnReactKey(col, i)}>
+                                {(col.key && row.values[col.key]) || "—"}
+                              </td>
                             ))}
                           </tr>
                         ))}
@@ -780,18 +987,20 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                 <label className="field">
                   Primary file
                   <Select
-                    value={primaryFileId || undefined}
+                    value={safeSelectValue(primaryFileId, matterFiles.map((f) => f.id))}
                     onValueChange={(value) => setPrimaryFileId(value)}
                   >
                     <SelectTrigger aria-label="Primary file for review">
                       <SelectValue placeholder="Choose the file to analyse" />
                     </SelectTrigger>
                     <SelectContent>
-                      {matterFiles.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>
-                          {f.filename}
-                        </SelectItem>
-                      ))}
+                      {matterFiles.map((f) =>
+                        f.id ? (
+                          <SelectItem key={f.id} value={f.id}>
+                            {f.filename || f.id}
+                          </SelectItem>
+                        ) : null,
+                      )}
                     </SelectContent>
                   </Select>
                 </label>
@@ -825,28 +1034,36 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                     {correlateMode === "intersect" ? "Intersect files" : "Correlate files"}{" "}
                     <span className="matter-card-meta">(optional)</span>
                   </p>
-                  {matterFiles.filter((f) => f.id !== primaryFileId).length === 0 ? (
-                    <p className="muted">No other files in this matter to correlate yet.</p>
+                  <p className="muted review-file-hint">
+                    Matter files in this vault, plus files from Libraries enabled on the Legal
+                    Assistant (same selection). Empty LA Library = no shelf files here.
+                  </p>
+                  {correlatePicks.length === 0 ? (
+                    <p className="muted">
+                      {laLibraryKeys.length === 0
+                        ? "No other matter files yet. Enable a Library on the Legal Assistant to correlate shelf files."
+                        : libraryFilesQuery.isPending
+                          ? "Loading Library files…"
+                          : "No other matter or LA-enabled Library files to correlate yet."}
+                    </p>
                   ) : (
                     <ul className="plain-list review-file-list">
-                      {matterFiles
-                        .filter((f) => f.id !== primaryFileId)
-                        .map((f) => {
-                          const checked = correlateFileIds.includes(f.id);
-                          return (
-                            <li key={f.id}>
-                              <label className="row review-check">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={(e) => toggleCorrelate(f.id, e.target.checked)}
-                                  aria-label={`Correlate ${f.filename}`}
-                                />
-                                <span>{f.filename}</span>
-                              </label>
-                            </li>
-                          );
-                        })}
+                      {correlatePicks.map((f) => {
+                        const checked = correlateFileIds.includes(f.id);
+                        return (
+                          <li key={f.id}>
+                            <label className="row review-check">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => toggleCorrelate(f.id, e.target.checked)}
+                                aria-label={`Correlate ${f.label}`}
+                              />
+                              <span>{f.label}</span>
+                            </label>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -910,7 +1127,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                           <label className="field">
                             Tool / skill
                             <Select
-                              value={col.skill_id ? col.skill_id : "__none__"}
+                              value={(() => {
+                                const sid = (col.skill_id || "").trim();
+                                if (!sid) return "__none__";
+                                const known = new Set(
+                                  [...toolOptions, ...skillOptions].map((o) => o.id).filter(Boolean),
+                                );
+                                return known.has(sid) ? sid : "__none__";
+                              })()}
                               onValueChange={(value) =>
                                 setColAt(index, { skill_id: value === "__none__" ? "" : value })
                               }
@@ -925,16 +1149,20 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                                     No enabled tools or skills
                                   </SelectItem>
                                 ) : null}
-                                {toolOptions.map((opt) => (
-                                  <SelectItem key={opt.id} value={opt.id}>
-                                    Tool · {opt.label}
-                                  </SelectItem>
-                                ))}
-                                {skillOptions.map((opt) => (
-                                  <SelectItem key={opt.id} value={opt.id}>
-                                    Skill · {opt.label}
-                                  </SelectItem>
-                                ))}
+                                {toolOptions.map((opt) =>
+                                  opt.id ? (
+                                    <SelectItem key={opt.id} value={opt.id}>
+                                      Tool · {opt.label}
+                                    </SelectItem>
+                                  ) : null,
+                                )}
+                                {skillOptions.map((opt) =>
+                                  opt.id ? (
+                                    <SelectItem key={opt.id} value={opt.id}>
+                                      Skill · {opt.label}
+                                    </SelectItem>
+                                  ) : null,
+                                )}
                               </SelectContent>
                             </Select>
                           </label>
@@ -963,5 +1191,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         )}
       </div>
     </div>
+  );
+}
+
+
+export function ReviewTablesPane(props: { matters?: MatterRow[] | null }) {
+  return (
+    <ReviewTablesErrorBoundary>
+      <ReviewTablesPaneInner {...props} />
+    </ReviewTablesErrorBoundary>
   );
 }

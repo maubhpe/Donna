@@ -412,6 +412,7 @@ def test_review_tables_ui_lists_enabled_tools_and_skills_dynamically() -> None:
     assert "Tool ·" in ui and "Skill ·" in ui
     assert "primary_file_id" in ui
     assert "correlate_file_ids" in ui
+    assert "lib:" in ui or "Library ·" in ui
     assert "correlate_mode" in ui
     assert '["cite_sources"' not in ui
     assert "Cite sources / Read matter" not in ui
@@ -436,3 +437,60 @@ def test_export_xlsx_has_planted_value(db: Session) -> None:
     data = export_table_xlsx(table, rows)
     assert data[:2] == b"PK"  # zip/xlsx
     assert b"(stub)" not in data
+
+
+def test_run_review_table_library_correlate_enriches(db: Session) -> None:
+    """LA-enabled Library shelf item can enrich when primary is silent (lib: id)."""
+    from donna_api.models import Chunk, File, LibraryCollection, LibraryItem
+    from donna_api.review_tables import run_review_table
+
+    primary = File(
+        id="file-lp",
+        org_id="org-1",
+        matter_id="matter-1",
+        filename="silent.txt",
+        mime="text/plain",
+        byte_size=20,
+        content_hash="hash-lp",
+        object_key="obj-lp",
+        created_by="user-1",
+    )
+    primary_chunk = Chunk(
+        id="chunk-lp",
+        matter_id="matter-1",
+        file_id=primary.id,
+        ordinal=0,
+        locator="c.1",
+        text="Parties agree to negotiate in good faith on operational matters only.",
+        char_start=0,
+        char_end=68,
+    )
+    coll = LibraryCollection(id="coll-1", org_id="org-1", key="forms", name="Forms")
+    item = LibraryItem(
+        id="lib-item-1",
+        org_id="org-1",
+        collection_id=coll.id,
+        title="Cap schedule",
+        filename="cap.txt",
+        body_text=FIXTURE,
+        summary=FIXTURE[:80],
+    )
+    db.add_all([primary, primary_chunk, coll, item])
+    db.commit()
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    rows = run_review_table(
+        db,
+        table,
+        config={"inference": {"base_url": ""}},
+        primary_file_id="file-lp",
+        correlate_file_ids=["lib:lib-item-1"],
+    )
+    assert len(rows) == 1
+    assert rows[0]["file_id"] == "file-lp"
+    assert rows[0]["source_kind"] == "correlate"
+    assert rows[0]["cite_file_id"] == "lib-item-1"
+    assert "$1,000,000" in (rows[0]["field_value"] or "") or PLANTED in (rows[0]["field_value"] or "")
+    pin = rows[0].get("pin") or {}
+    assert pin.get("library_item_id") == "lib-item-1"
+
