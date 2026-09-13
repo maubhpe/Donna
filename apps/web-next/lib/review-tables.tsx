@@ -54,6 +54,53 @@ type MatterFile = {
   mime?: string;
 };
 
+type LibraryCollection = {
+  id: string;
+  key: string;
+  name: string;
+};
+
+type LibraryFileRow = {
+  id: string;
+  title?: string;
+  filename?: string;
+  collection_key?: string;
+  collection_name?: string;
+};
+
+type CorrelatePick = {
+  id: string; // matter file id OR lib:<library_item_id>
+  label: string;
+  group: "matter" | "library";
+};
+
+/** Same keys as Legal Assistant — empty = Library off (fail-closed). */
+const LIBRARY_COLLECTION_KEYS = "donna.libraryCollectionKeys";
+const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
+const LIBRARY_KEY_LEGACY = "donna.libraryRetrievalOn";
+
+function readLaLibraryKeys(): string[] {
+  try {
+    const rawMulti = (localStorage.getItem(LIBRARY_COLLECTION_KEYS) || "").trim();
+    if (rawMulti) {
+      const parsed = JSON.parse(rawMulti) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map((k) => String(k || "").trim()).filter(Boolean);
+      }
+    }
+    const single = (localStorage.getItem(LIBRARY_COLLECTION_KEY) || "").trim();
+    if (single && single !== "none") return [single];
+    if (localStorage.getItem(LIBRARY_KEY_LEGACY) === "1") return [];
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function libCorrelateId(itemId: string): string {
+  return `lib:${itemId}`;
+}
+
 type SkillRow = {
   id: string;
   slug: string;
@@ -377,6 +424,73 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
   const matterFiles = matterId ? filesQuery.data || [] : [];
   const filesLoading = Boolean(matterId) && filesQuery.isPending;
 
+  const [laLibraryKeys, setLaLibraryKeys] = useState<string[]>(() =>
+    typeof window !== "undefined" ? readLaLibraryKeys() : [],
+  );
+  useEffect(() => {
+    const refresh = () => setLaLibraryKeys(readLaLibraryKeys());
+    refresh();
+    window.addEventListener("storage", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [selected, matterId]);
+
+  const libraryCollectionsQuery = useQuery({
+    queryKey: queryKeys.libraries.collections,
+    queryFn: async () => {
+      const r = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
+      return r.collections || [];
+    },
+    enabled: laLibraryKeys.length > 0,
+  });
+  const libraryCollections = libraryCollectionsQuery.data || [];
+
+  const libraryFilesQuery = useQuery({
+    queryKey: ["review-tables", "la-library-files", laLibraryKeys.join("|")],
+    queryFn: async () => {
+      const cols =
+        libraryCollections.length > 0
+          ? libraryCollections
+          : (
+              await api<{ collections: LibraryCollection[] }>("/libraries/collections").catch(
+                () => ({ collections: [] as LibraryCollection[] }),
+              )
+            ).collections || [];
+      const rows: LibraryFileRow[] = [];
+      for (const key of laLibraryKeys) {
+        const coll = cols.find((c) => c.key === key);
+        let files: LibraryFileRow[] = [];
+        try {
+          const listed = await api<{ files?: LibraryFileRow[] }>(
+            `/libraries/collections/${encodeURIComponent(key)}/files`,
+          );
+          files = listed.files || [];
+        } catch {
+          const items = await api<{ items: LibraryFileRow[] }>(
+            `/libraries/items?collection_key=${encodeURIComponent(key)}`,
+          ).catch(() => ({ items: [] as LibraryFileRow[] }));
+          files = items.items || [];
+        }
+        for (const f of files) {
+          if (!f?.id) continue;
+          rows.push({
+            ...f,
+            collection_key: f.collection_key || key,
+            collection_name: f.collection_name || coll?.name || key,
+          });
+        }
+      }
+      const byId = new Map<string, LibraryFileRow>();
+      for (const r of rows) byId.set(r.id, r);
+      return Array.from(byId.values());
+    },
+    enabled: laLibraryKeys.length > 0,
+  });
+  const libraryFiles = laLibraryKeys.length ? libraryFilesQuery.data || [] : [];
+
   useEffect(() => {
     if (!matterId) {
       setPrimaryFileId("");
@@ -385,9 +499,12 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     }
     if (!filesQuery.data) return;
     const ids = filesQuery.data.map((f) => f.id);
+    const libIds = new Set(libraryFiles.map((f) => libCorrelateId(f.id)));
     setPrimaryFileId((prev) => (prev && ids.includes(prev) ? prev : ids[0] || ""));
-    setCorrelateFileIds((prev) => prev.filter((id) => ids.includes(id)));
-  }, [matterId, filesQuery.data]);
+    setCorrelateFileIds((prev) =>
+      prev.filter((id) => ids.includes(id) || libIds.has(id) || id.startsWith("lib:")),
+    );
+  }, [matterId, filesQuery.data, libraryFiles]);
 
   useEffect(() => {
     if (!primaryFileId) return;
@@ -457,6 +574,26 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     () => actionOptions.filter((o) => o.group === "skill"),
     [actionOptions],
   );
+
+  const correlatePicks: CorrelatePick[] = useMemo(() => {
+    const matterPicks: CorrelatePick[] = matterFiles
+      .filter((f) => f.id && f.id !== primaryFileId)
+      .map((f) => ({
+        id: f.id,
+        label: `Matter · ${f.filename || f.id}`,
+        group: "matter" as const,
+      }));
+    const libPicks: CorrelatePick[] = libraryFiles.map((f) => {
+      const name = (f.filename || f.title || f.id).trim() || f.id;
+      const coll = (f.collection_name || f.collection_key || "Library").trim();
+      return {
+        id: libCorrelateId(f.id),
+        label: `Library · ${coll} · ${name}`,
+        group: "library" as const,
+      };
+    });
+    return [...matterPicks, ...libPicks];
+  }, [matterFiles, libraryFiles, primaryFileId]);
 
   function setColAt(index: number, patch: Partial<ReviewColumn>) {
     setEditCols((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
@@ -897,28 +1034,36 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                     {correlateMode === "intersect" ? "Intersect files" : "Correlate files"}{" "}
                     <span className="matter-card-meta">(optional)</span>
                   </p>
-                  {matterFiles.filter((f) => f.id !== primaryFileId).length === 0 ? (
-                    <p className="muted">No other files in this matter to correlate yet.</p>
+                  <p className="muted review-file-hint">
+                    Matter files in this vault, plus files from Libraries enabled on the Legal
+                    Assistant (same selection). Empty LA Library = no shelf files here.
+                  </p>
+                  {correlatePicks.length === 0 ? (
+                    <p className="muted">
+                      {laLibraryKeys.length === 0
+                        ? "No other matter files yet. Enable a Library on the Legal Assistant to correlate shelf files."
+                        : libraryFilesQuery.isPending
+                          ? "Loading Library files…"
+                          : "No other matter or LA-enabled Library files to correlate yet."}
+                    </p>
                   ) : (
                     <ul className="plain-list review-file-list">
-                      {matterFiles
-                        .filter((f) => f.id !== primaryFileId)
-                        .map((f) => {
-                          const checked = correlateFileIds.includes(f.id);
-                          return (
-                            <li key={f.id}>
-                              <label className="row review-check">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={(e) => toggleCorrelate(f.id, e.target.checked)}
-                                  aria-label={`Correlate ${f.filename}`}
-                                />
-                                <span>{f.filename}</span>
-                              </label>
-                            </li>
-                          );
-                        })}
+                      {correlatePicks.map((f) => {
+                        const checked = correlateFileIds.includes(f.id);
+                        return (
+                          <li key={f.id}>
+                            <label className="row review-check">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => toggleCorrelate(f.id, e.target.checked)}
+                                aria-label={`Correlate ${f.label}`}
+                              />
+                              <span>{f.label}</span>
+                            </label>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
