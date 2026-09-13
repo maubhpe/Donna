@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { queryKeys } from "./query";
@@ -134,13 +134,65 @@ function Err({ text }: { text: string }) {
   ) : null;
 }
 
+
+/** Radix Select throws if value is "" or not among SelectItem values. */
+function safeSelectValue(value: string | null | undefined, allowed: Iterable<string>): string | undefined {
+  const v = (value || "").trim();
+  if (!v) return undefined;
+  const set = allowed instanceof Set ? allowed : new Set(Array.from(allowed));
+  return set.has(v) ? v : undefined;
+}
+
+function columnReactKey(col: ReviewColumn, index: number): string {
+  const k = (col.key || "").trim();
+  return k ? `${k}__${index}` : `col__${index}`;
+}
+
+class ReviewTablesErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error("[ReviewTables]", error);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="empty-state" role="alert">
+          <p className="empty-title">Review Tables hit a display error</p>
+          <p className="muted">
+            Try switching matter or refreshing. If it keeps happening, check the browser console for the stack.
+          </p>
+          <Button type="button" variant="secondary" onClick={() => this.setState({ error: null })}>
+            Try again
+          </Button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function columnLabel(col: ReviewColumn): string {
   return (col.label || col.name || col.key || "Column").trim() || "Column";
 }
 
 function tableColumns(t: ReviewTableRow | null | undefined): ReviewColumn[] {
   const cols = t?.columns || t?.schema || [];
-  return Array.isArray(cols) ? cols : [];
+  if (!Array.isArray(cols)) return [];
+  return cols
+    .filter((c): c is ReviewColumn => Boolean(c) && typeof c === "object")
+    .map((c, i) => ({
+      ...c,
+      key: (c.key || "").trim() || `col_${i}`,
+    }));
 }
 
 function slugKey(label: string, used: Set<string>): string {
@@ -183,9 +235,10 @@ function pivotReviewRows(
     }
     if (c.locator && !row.locator) row.locator = c.locator;
     if (c.file_id && !row.fileId) row.fileId = c.file_id;
-    row.values[c.field_key] = c.field_value || "";
+    const fk = (c.field_key || "").trim();
+    if (fk) row.values[fk] = c.field_value || "";
   }
-  const keys = columns.map((c) => c.key);
+  const keys = columns.map((c) => (c.key || "").trim()).filter(Boolean);
   return Array.from(map.values())
     .sort((a, b) => a.rowIndex - b.rowIndex)
     .map((r) => {
@@ -225,7 +278,8 @@ async function downloadReviewExport(tableId: string, fallbackName: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
+function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[] | null }) {
+  const matters = Array.isArray(mattersProp) ? mattersProp.filter((m) => m && m.id) : [];
   const queryClient = useQueryClient();
   const [matterId, setMatterId] = useState("");
   const [filter, setFilter] = useState("");
@@ -252,6 +306,12 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
   const [colsOpen, setColsOpen] = useState(false);
 
   useEffect(() => {
+    const ids = new Set(matters.map((m) => m.id));
+    if (matterId && !ids.has(matterId)) {
+      setMatterId(matters[0]?.id || "");
+      setSelected("");
+      return;
+    }
     if (!matterId && matters.length) setMatterId(matters[0].id);
   }, [matters, matterId]);
 
@@ -297,8 +357,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         : "";
 
   useEffect(() => {
-    if (!matterId) setSelected("");
-  }, [matterId]);
+    if (!matterId) {
+      setSelected("");
+      return;
+    }
+    if (tablesQuery.isPending || tablesQuery.isFetching) return;
+    const ids = new Set((tablesQuery.data || []).map((t) => t.id).filter(Boolean));
+    if (selected && !ids.has(selected)) setSelected("");
+  }, [matterId, selected, tablesQuery.data, tablesQuery.isPending, tablesQuery.isFetching]);
 
   const filesQuery = useQuery({
     queryKey: queryKeys.matters.files(matterId),
@@ -563,7 +629,7 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         <label className="field">
           Matter
           <Select
-            value={matterId || undefined}
+            value={safeSelectValue(matterId, matters.map((m) => m.id))}
             onValueChange={(value) => {
               setMatterId(value);
               setSelected("");
@@ -574,12 +640,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
               <SelectValue placeholder="Choose a matter" />
             </SelectTrigger>
             <SelectContent>
-              {matters.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.title}
-                  {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
-                </SelectItem>
-              ))}
+              {matters.map((m) =>
+                m.id ? (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.title || "Matter"}
+                    {m.client_name?.trim() ? ` · ${m.client_name}` : ""}
+                  </SelectItem>
+                ) : null,
+              )}
             </SelectContent>
           </Select>
         </label>
@@ -740,8 +808,8 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                       <thead>
                         <tr>
                           <th scope="col">Source</th>
-                          {tableColumns(detail).map((col) => (
-                            <th key={col.key} scope="col">
+                          {tableColumns(detail).map((col, i) => (
+                            <th key={columnReactKey(col, i)} scope="col">
                               {columnLabel(col)}
                             </th>
                           ))}
@@ -753,8 +821,10 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                             <td className="review-grid-source">
                               {row.locator?.trim() || `Row ${row.rowIndex + 1}`}
                             </td>
-                            {tableColumns(detail).map((col) => (
-                              <td key={col.key}>{row.values[col.key] || "—"}</td>
+                            {tableColumns(detail).map((col, i) => (
+                              <td key={columnReactKey(col, i)}>
+                                {(col.key && row.values[col.key]) || "—"}
+                              </td>
                             ))}
                           </tr>
                         ))}
@@ -780,18 +850,20 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                 <label className="field">
                   Primary file
                   <Select
-                    value={primaryFileId || undefined}
+                    value={safeSelectValue(primaryFileId, matterFiles.map((f) => f.id))}
                     onValueChange={(value) => setPrimaryFileId(value)}
                   >
                     <SelectTrigger aria-label="Primary file for review">
                       <SelectValue placeholder="Choose the file to analyse" />
                     </SelectTrigger>
                     <SelectContent>
-                      {matterFiles.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>
-                          {f.filename}
-                        </SelectItem>
-                      ))}
+                      {matterFiles.map((f) =>
+                        f.id ? (
+                          <SelectItem key={f.id} value={f.id}>
+                            {f.filename || f.id}
+                          </SelectItem>
+                        ) : null,
+                      )}
                     </SelectContent>
                   </Select>
                 </label>
@@ -910,7 +982,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                           <label className="field">
                             Tool / skill
                             <Select
-                              value={col.skill_id ? col.skill_id : "__none__"}
+                              value={(() => {
+                                const sid = (col.skill_id || "").trim();
+                                if (!sid) return "__none__";
+                                const known = new Set(
+                                  [...toolOptions, ...skillOptions].map((o) => o.id).filter(Boolean),
+                                );
+                                return known.has(sid) ? sid : "__none__";
+                              })()}
                               onValueChange={(value) =>
                                 setColAt(index, { skill_id: value === "__none__" ? "" : value })
                               }
@@ -925,16 +1004,20 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
                                     No enabled tools or skills
                                   </SelectItem>
                                 ) : null}
-                                {toolOptions.map((opt) => (
-                                  <SelectItem key={opt.id} value={opt.id}>
-                                    Tool · {opt.label}
-                                  </SelectItem>
-                                ))}
-                                {skillOptions.map((opt) => (
-                                  <SelectItem key={opt.id} value={opt.id}>
-                                    Skill · {opt.label}
-                                  </SelectItem>
-                                ))}
+                                {toolOptions.map((opt) =>
+                                  opt.id ? (
+                                    <SelectItem key={opt.id} value={opt.id}>
+                                      Tool · {opt.label}
+                                    </SelectItem>
+                                  ) : null,
+                                )}
+                                {skillOptions.map((opt) =>
+                                  opt.id ? (
+                                    <SelectItem key={opt.id} value={opt.id}>
+                                      Skill · {opt.label}
+                                    </SelectItem>
+                                  ) : null,
+                                )}
                               </SelectContent>
                             </Select>
                           </label>
@@ -963,5 +1046,14 @@ export function ReviewTablesPane({ matters }: { matters: MatterRow[] }) {
         )}
       </div>
     </div>
+  );
+}
+
+
+export function ReviewTablesPane(props: { matters?: MatterRow[] | null }) {
+  return (
+    <ReviewTablesErrorBoundary>
+      <ReviewTablesPaneInner {...props} />
+    </ReviewTablesErrorBoundary>
   );
 }
