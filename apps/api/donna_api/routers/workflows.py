@@ -41,7 +41,7 @@ class RunIn(BaseModel):
     matter_id: str
 
 
-# Fixed MVP stages (TU5). Custom create/delete stages are out of this cut.
+# Allowed canvas stage kinds (TU6: add/remove/rename; binds still sanitized).
 STAGE_KINDS = frozenset({"ingest", "research", "draft", "review", "produce"})
 
 
@@ -160,7 +160,7 @@ def _steps_from_graph(graph: dict | None) -> list[dict]:
             kind = "skill"
         elif kind == "review":
             kind = "tabular_review" if data.get("schema") else "review"
-        elif kind in {"ingest", "research", "draft", "produce"}:
+        elif kind in STAGE_KINDS:
             pass
         step: dict = {
             "order": idx + 1,
