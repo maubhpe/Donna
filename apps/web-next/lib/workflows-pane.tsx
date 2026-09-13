@@ -9,8 +9,10 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  addEdge,
   useEdgesState,
   useNodesState,
+  type Connection,
   type Edge,
   type Node,
   type NodeProps,
@@ -28,9 +30,11 @@ import { api } from "./api";
 import { queryKeys } from "./query";
 import type { MatterRow } from "./recents";
 
-/** Fixed MVP stages (TU5). Create/delete custom stages is out of this cut. */
+/** Stage kinds for add-tile + canvas nodes (TU6 restores add/remove/rename). */
 export const TILE_TYPES = ["ingest", "research", "draft", "review", "produce"] as const;
 export type TileType = (typeof TILE_TYPES)[number];
+/** Same set as TILE_TYPES — used for add-stage buttons. */
+export const STAGE_KINDS = TILE_TYPES;
 
 const TILE_LABEL: Record<TileType, string> = {
   ingest: "Ingest",
@@ -229,6 +233,13 @@ const nodeTypes: NodeTypes = {
   produce: TileNode,
 };
 
+function newNodeId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return `n-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `n-${Date.now().toString(36)}`;
+}
+
 function CanvasEditor({
   initial,
   onDirty,
@@ -260,6 +271,16 @@ function CanvasEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial]);
 
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      setEdges((eds) =>
+        addEdge({ ...connection, id: `e-${connection.source}-${connection.target}-${eds.length}` }, eds),
+      );
+      onDirty();
+    },
+    [onDirty, setEdges],
+  );
+
   const onSelectionChange = useCallback(
     ({ nodes: sel }: { nodes: Node[] }) => {
       onSelectNode(sel[0]?.id || "");
@@ -273,16 +294,19 @@ function CanvasEditor({
       edges={edges}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
+      onConnect={onConnect}
       onSelectionChange={onSelectionChange}
       onNodeDragStop={() => onDirty()}
+      onNodesDelete={() => onDirty()}
+      onEdgesDelete={() => onDirty()}
       onInit={(inst) => inst.fitView({ padding: 0.18 })}
       nodeTypes={nodeTypes}
       fitView
       proOptions={{ hideAttribution: true }}
       nodesDraggable
-      nodesConnectable={false}
+      nodesConnectable
       elementsSelectable
-      deleteKeyCode={null}
+      deleteKeyCode={["Backspace", "Delete"]}
       className="wf-canvas"
       data-density={density}
       data-style={canvasStyle}
@@ -304,14 +328,18 @@ function StageBindPanel({
   closedTools,
   skillOptions,
   onChangeBinds,
+  onRename,
+  onRemove,
 }: {
   node: Node | null;
   closedTools: ClosedToolRow[];
   skillOptions: SkillRow[];
   onChangeBinds: (nodeId: string, tools: string[], skills: string[]) => void;
+  onRename: (nodeId: string, label: string) => void;
+  onRemove: (nodeId: string) => void;
 }) {
   if (!node) {
-    return <p className="muted wf-bind-hint">Select a stage to bind tools or skills</p>;
+    return <p className="muted wf-bind-hint">Select a stage to rename, remove, or bind tools/skills</p>;
   }
   const data = (node.data || {}) as TileData;
   const tile = kindToTile(data.kind, data.worker_type);
@@ -337,6 +365,20 @@ function StageBindPanel({
       <div className="wf-bind-head">
         <strong>{TILE_LABEL[tile]}</strong>
         <span className="muted">{bindSummary(data)}</span>
+      </div>
+      <div className="wf-stage-edit">
+        <label className="field wf-stage-name-field">
+          <span className="sr-only">Stage name</span>
+          <Input
+            value={data.label || ""}
+            onChange={(e) => onRename(node.id, e.target.value)}
+            aria-label="Stage name"
+            placeholder={TILE_LABEL[tile]}
+          />
+        </label>
+        <Button type="button" size="sm" variant="secondary" onClick={() => onRemove(node.id)}>
+          Remove
+        </Button>
       </div>
       <div className="wf-bind-cols">
         <fieldset className="wf-bind-group">
@@ -461,6 +503,34 @@ function WorkflowCanvasBody({
     [nodes, selectedNodeId],
   );
 
+  useEffect(() => {
+    if (selectedNodeId && !nodes.some((n) => n.id === selectedNodeId)) {
+      setSelectedNodeId("");
+    }
+  }, [nodes, selectedNodeId]);
+
+  function addTile(tile: TileType) {
+    const id = newNodeId();
+    const offset = nodes.length;
+    const gap = density === "compact" ? 24 : 36;
+    setNodes((nds) => [
+      ...nds,
+      {
+        id,
+        type: tile,
+        position: { x: 56 + (offset % 4) * gap, y: 56 + offset * (gap - 4) },
+        data: {
+          label: TILE_LABEL[tile],
+          kind: tile,
+          tools: [],
+          skills: [],
+        } satisfies TileData,
+      },
+    ]);
+    setSelectedNodeId(id);
+    markDirty();
+  }
+
   const onChangeBinds = useCallback(
     (nodeId: string, tools: string[], skills: string[]) => {
       setNodes((nds) =>
@@ -473,6 +543,30 @@ function WorkflowCanvasBody({
       markDirty();
     },
     [setNodes],
+  );
+
+  const onRenameStage = useCallback(
+    (nodeId: string, label: string) => {
+      setNodes((nds) =>
+        nds.map((n) => {
+          if (n.id !== nodeId) return n;
+          const data = { ...(n.data as TileData), label };
+          return { ...n, data };
+        }),
+      );
+      markDirty();
+    },
+    [setNodes],
+  );
+
+  const onRemoveStage = useCallback(
+    (nodeId: string) => {
+      setNodes((nds) => nds.filter((n) => n.id !== nodeId));
+      setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
+      setSelectedNodeId((cur) => (cur === nodeId ? "" : cur));
+      markDirty();
+    },
+    [setNodes, setEdges],
   );
 
   async function onSave(e?: FormEvent) {
@@ -592,6 +686,13 @@ function WorkflowCanvasBody({
             {runPending ? "Running…" : "Run"}
           </Button>
         </div>
+        <div className="wf-toolbar-blocks" role="group" aria-label="Add stage">
+          {STAGE_KINDS.map((t) => (
+            <Button key={t} type="button" size="sm" variant="secondary" onClick={() => addTile(t)}>
+              {TILE_LABEL[t]}
+            </Button>
+          ))}
+        </div>
       </form>
       <div className="wf-canvas-shell">
         <ReactFlowProvider>
@@ -616,6 +717,8 @@ function WorkflowCanvasBody({
         closedTools={closedTools}
         skillOptions={skillOptions}
         onChangeBinds={onChangeBinds}
+        onRename={onRenameStage}
+        onRemove={onRemoveStage}
       />
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
