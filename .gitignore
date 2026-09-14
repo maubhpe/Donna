@@ -54,3 +54,5 @@ htmlcov/
 
 # Local compose overrides
 deploy/compose.override.yml
+# Team workbench local state (process copy may live here; committed process is docs/internal/TEAM.md)
+.donna-team/
