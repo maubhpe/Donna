@@ -14,11 +14,20 @@ RESTRICTED_SLUGS = frozenset({
 })
 
 SKILL_TO_TOOLS = {
+    # TC1 1:1 tool skills
+    "vault_search": ["vault_search"],
+    "read_file": ["read_file"],
+    "list_files": ["list_files"],
+    "grep_files": ["grep_files"],
+    "write_output": ["write_output"],
+    "edit_output": ["edit_output"],
+    "cite": ["cite"],
+    "produce_office": ["produce_office"],
+    # Legacy packs (back-compat)
     "read_matter_files": ["read_file", "list_files"],
-    "search_vault": ["vault_search"],
+    "search_vault": ["vault_search", "grep_files"],
     "cite_sources": ["cite"],
     "write_deliverable": ["write_output", "edit_output", "produce_office"],
-    "produce_office": ["produce_office"],
     "web_search": ["web_search"],
     "fetch_url": ["http_fetch", "fetch_url"],
     "bash_sandbox": ["bash", "bash_sandbox"],

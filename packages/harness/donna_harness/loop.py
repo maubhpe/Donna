@@ -100,26 +100,38 @@ def _tool_enabled(name: str, enabled_slugs: set[str] | None) -> bool:
     canon = canonical_tool(name)
     if canon not in CLOSED_TOOLS:
         return False
-    slug = SKILL_FOR_TOOL.get(canon)
-    if not slug:
-        return True
-    if slug in enabled_slugs:
-        return True
-    # TU1 back-compat: produce_office was gated only by write_deliverable.
-    if canon == "produce_office" and "write_deliverable" in enabled_slugs:
-        return True
-    return False
+    from donna_harness.policy import _skill_allows
+
+    return _skill_allows(canon, enabled_slugs)
+
+
+# Stable Admin → System Tools card order (DoD).
+_CATALOG_ORDER = (
+    "vault_search",
+    "read_file",
+    "list_files",
+    "grep_files",
+    "write_output",
+    "edit_output",
+    "cite",
+    "produce_office",
+)
 
 
 def closed_tools_catalog() -> list[dict]:
     """Admin System Tools catalog entries for every closed canonical tool."""
+    from donna_harness.policy import aliases_for_tool
+
+    ordered = [n for n in _CATALOG_ORDER if n in CLOSED_TOOLS]
+    ordered.extend(sorted(CLOSED_TOOLS - set(ordered)))
     return [
         {
             "name": name,
-            "skill": SKILL_FOR_TOOL.get(name) or "",
+            "skill": SKILL_FOR_TOOL.get(name) or name,
             "description": _TOOL_HELP.get(name, f"Closed sandbox tool {name}."),
+            "aliases": aliases_for_tool(name),
         }
-        for name in sorted(CLOSED_TOOLS)
+        for name in ordered
     ]
 
 
