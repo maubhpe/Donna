@@ -32,11 +32,16 @@ from donna_api.agent_defaults import (
 from donna_api.runtime import s3_endpoint, vector_url
 from donna_api.security import ROLES, encrypt_secret, hash_password
 
-DEFAULT_SKILLS = [
-    ("read_matter_files", "Read matter files", True, True, "Closed tool: read a vault file."),
-    ("search_vault", "Search vault", True, True, "Closed tool: hybrid retrieval over the matter."),
-    ("cite_sources", "Cite sources", True, True, "Closed tool: attach locators to answers."),
-    ("write_deliverable", "Write deliverable", True, True, "Closed tool: write an output file."),
+# TC1: one system skill row per closed tool (1:1 slug). Legacy packs kept for
+# back-compat enable gates / disk revert on older installs.
+DEFAULT_TOOL_SKILLS = [
+    ("vault_search", "Vault search", True, True, "Closed tool: hybrid retrieval over the matter."),
+    ("read_file", "Read file", True, True, "Closed tool: read a vault file by id."),
+    ("list_files", "List files", True, True, "Closed tool: list matter vault files."),
+    ("grep_files", "Grep files", True, True, "Closed tool: search file text for a pattern."),
+    ("write_output", "Write output", True, True, "Closed tool: write a Matter output file."),
+    ("edit_output", "Edit output", True, True, "Closed tool: replace a Matter output by id."),
+    ("cite", "Cite", True, True, "Closed tool: attach locators to answers."),
     (
         "produce_office",
         "Produce Office",
@@ -44,6 +49,16 @@ DEFAULT_SKILLS = [
         True,
         "Closed tool: DOCX/XLSX/PPTX/CSV produce and Library Form-Template fill.",
     ),
+]
+DEFAULT_LEGACY_TOOL_SKILLS = [
+    ("read_matter_files", "Read matter files", True, True, "Legacy pack: gates read_file / list_files."),
+    ("search_vault", "Search vault", True, True, "Legacy pack: gates vault_search / grep_files."),
+    ("cite_sources", "Cite sources", True, True, "Legacy pack: gates cite."),
+    ("write_deliverable", "Write deliverable", True, True, "Legacy pack: gates write_output / edit_output."),
+]
+DEFAULT_SKILLS = [
+    *DEFAULT_TOOL_SKILLS,
+    *DEFAULT_LEGACY_TOOL_SKILLS,
     ("web_search", "Web search", False, False, "Disabled. Web search stays off."),
     ("fetch_url", "Fetch URL", False, False, "Disabled generic HTTP connector."),
     ("bash_sandbox", "Bash sandbox", False, False, "Disabled host-shell tool."),
@@ -247,26 +262,29 @@ def seed_all(db: Session, config: dict) -> None:
                 if pack.get("body") and not row.body:
                     row.body = pack["body"]
                     row.tools_json = _json.dumps(pack.get("tools") or [])
-                if slug in {
+                tool_slugs = {
+                    "vault_search",
+                    "read_file",
+                    "list_files",
+                    "grep_files",
+                    "write_output",
+                    "edit_output",
+                    "cite",
+                    "produce_office",
+                    # Legacy packs remain enable-gates when present.
                     "read_matter_files",
                     "search_vault",
                     "cite_sources",
                     "write_deliverable",
-                    "produce_office",
-                }:
+                }
+                if slug in tool_slugs:
                     row.enabled = True
                 if slug in {"web_search", "fetch_url", "bash_sandbox"}:
                     row.enabled = False
                 # Keep system closed-tool contracts / tools_json aligned with disk packs.
-                if pack.get("tools") is not None and slug in {
-                    "read_matter_files",
-                    "search_vault",
-                    "cite_sources",
-                    "write_deliverable",
-                    "produce_office",
-                }:
+                if pack.get("tools") is not None and slug in tool_slugs:
                     row.tools_json = _json.dumps(pack.get("tools") or [])
-                if pack.get("body") and slug == "produce_office" and not (row.body or "").strip():
+                if pack.get("body") and slug in tool_slugs and not (row.body or "").strip():
                     row.body = pack["body"]
                     row.name = pack.get("name") or row.name
                     row.description = pack.get("description") or row.description

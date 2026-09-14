@@ -24,12 +24,6 @@ export type SkillRow = {
   deletable?: boolean;
 };
 
-type ClosedToolRow = {
-  name: string;
-  skill?: string;
-  description?: string;
-};
-
 function Err({ text }: { text: string }) {
   return text ? (
     <p className="danger" role="alert">
@@ -63,8 +57,6 @@ function instructionsOnly(raw: string): string {
 type Mode = "list" | "create" | "import" | "inherit" | "edit";
 
 export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "firm" | "all" }) {
-  const [systemSkills, setSystemSkills] = useState<SkillRow[]>([]);
-  const [closedTools, setClosedTools] = useState<ClosedToolRow[]>([]);
   const [firmSkills, setFirmSkills] = useState<SkillRow[]>([]);
   const [userSkills, setUserSkills] = useState<SkillRow[]>([]);
   const [openId, setOpenId] = useState("");
@@ -86,9 +78,7 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
       firm_skills?: SkillRow[];
       user_skills?: SkillRow[];
       skills?: SkillRow[];
-      closed_tools?: ClosedToolRow[];
     }>("/skills");
-    const system = r.system_skills || (r.skills || []).filter((s) => s.builtin || s.kind === "system" || s.scope === "system");
     const firm =
       r.firm_skills ||
       (r.skills || []).filter((s) => !s.builtin && (s.kind === "firm" || s.scope === "firm"));
@@ -97,8 +87,6 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
       (r.skills || []).filter(
         (s) => !s.builtin && s.kind !== "system" && s.kind !== "firm" && s.scope !== "firm" && s.scope !== "system",
       );
-    setSystemSkills(system);
-    setClosedTools(r.closed_tools || []);
     setFirmSkills(firm);
     setUserSkills(user);
   }
@@ -589,26 +577,9 @@ export function SkillsPane({ scope = "user" }: { scope?: "user" | "system" | "fi
       {showSystem ? (
         <section className="skills-section">
           <h2 className="workflows-section-title">System Tools</h2>
-          {closedTools.length > 0 ? (
-            <div className="admin-card-list" style={{ marginBottom: "1rem" }}>
-              {closedTools.map((t) => (
-                <article key={t.name} className="admin-card">
-                  <div className="admin-card-head">
-                    <div className="admin-card-titleblock">
-                      <span className="admin-card-name">{t.name}</span>
-                      {t.skill ? <span className="admin-card-status">skill · {t.skill}</span> : null}
-                    </div>
-                  </div>
-                  {t.description ? <div className="admin-card-body"><p className="muted">{t.description}</p></div> : null}
-                </article>
-              ))}
-            </div>
-          ) : null}
-          {systemSkills.length === 0 ? (
-            <Note>No system tools seeded yet.</Note>
-          ) : (
-            <div className="admin-card-list">{systemSkills.map((s) => skillCard(s, "system"))}</div>
-          )}
+          <Note>
+            Closed tools live under Administration → System Tools (Tools-first catalog). This Skills pane is for Firm and User skills only.
+          </Note>
         </section>
       ) : null}
 

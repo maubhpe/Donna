@@ -24,17 +24,29 @@ FORBIDDEN_TOOLS = {
     "http",
 }
 
+# TC1: 1:1 tool → system skill slug (matches tool name).
 SKILL_FOR_TOOL = {
-    "read_file": "read_matter_files",
-    "list_files": "read_matter_files",
-    "vault_search": "search_vault",
-    "grep_files": "search_vault",
-    "cite": "cite_sources",
-    "write_output": "write_deliverable",
-    "edit_output": "write_deliverable",
-    # TU1: produce_office is its own System Tools catalog entry; write_deliverable
-    # remains a back-compat enable gate for installs that only seeded that pack.
+    "vault_search": "vault_search",
+    "read_file": "read_file",
+    "list_files": "list_files",
+    "grep_files": "grep_files",
+    "write_output": "write_output",
+    "edit_output": "edit_output",
+    "cite": "cite",
     "produce_office": "produce_office",
+}
+
+# Legacy system packs still enable the mapped tools when present (pre-TC1 installs / tests).
+LEGACY_SKILLS_FOR_TOOL = {
+    "read_file": ("read_matter_files",),
+    "list_files": ("read_matter_files",),
+    "vault_search": ("search_vault",),
+    "grep_files": ("search_vault",),
+    "cite": ("cite_sources",),
+    "write_output": ("write_deliverable",),
+    "edit_output": ("write_deliverable",),
+    # Pre-TU1 / shared write pack also gated produce_office.
+    "produce_office": ("write_deliverable",),
 }
 
 TOOL_ALIASES = {
@@ -60,15 +72,20 @@ def resolve_tool(name: str) -> str:
     return TOOL_ALIASES.get(raw, raw)
 
 
+def aliases_for_tool(tool: str) -> list[str]:
+    """Secondary names that resolve to this canonical closed tool."""
+    return sorted(alias for alias, canon in TOOL_ALIASES.items() if canon == tool)
+
+
 def _skill_allows(tool: str, enabled_slugs: set[str]) -> bool:
     slug = SKILL_FOR_TOOL.get(tool)
     if not slug:
         return True
     if slug in enabled_slugs:
         return True
-    # Pre-TU1 installs gated produce_office solely via write_deliverable.
-    if tool == "produce_office" and "write_deliverable" in enabled_slugs:
-        return True
+    for legacy in LEGACY_SKILLS_FOR_TOOL.get(tool, ()):
+        if legacy in enabled_slugs:
+            return True
     return False
 
 
