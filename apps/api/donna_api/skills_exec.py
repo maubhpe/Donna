@@ -8,9 +8,21 @@ from sqlalchemy.orm import Session
 
 from donna_api.tools import ToolDenied, assert_tool_allowed
 
+# Forever-restricted: Admin cannot enable (TC2 keeps bash closed).
 RESTRICTED_SLUGS = frozenset({
-    "web_search", "fetch_url", "bash_sandbox",
-    "http", "http_fetch", "generic_http", "graph", "mcp",
+    "bash_sandbox",
+    "bash",
+})
+
+# Admin-gated egress skill slugs (System Tools On + endpoint).
+EGRESS_SKILL_SLUGS = frozenset({
+    "web_search",
+    "fetch_url",
+    "http",
+    "http_fetch",
+    "generic_http",
+    "graph",
+    "mcp",
 })
 
 SKILL_TO_TOOLS = {
@@ -28,8 +40,12 @@ SKILL_TO_TOOLS = {
     "search_vault": ["vault_search", "grep_files"],
     "cite_sources": ["cite"],
     "write_deliverable": ["write_output", "edit_output", "produce_office"],
+    # TC2 admin-gated egress
     "web_search": ["web_search"],
-    "fetch_url": ["http_fetch", "fetch_url"],
+    "fetch_url": ["fetch_url", "http_fetch"],
+    "http": ["http"],
+    "graph": ["graph"],
+    "mcp": ["mcp"],
     "bash_sandbox": ["bash", "bash_sandbox"],
 }
 
@@ -44,6 +60,10 @@ class SkillDenied(RuntimeError):
 def refuse_restricted_enable(slug: str) -> None:
     if str(slug or "") in RESTRICTED_SLUGS:
         raise SkillDenied("restricted skill cannot be enabled: %s" % slug)
+
+
+def is_egress_skill(slug: str) -> bool:
+    return str(slug or "") in EGRESS_SKILL_SLUGS
 
 
 def _scope_of_skill(skill: Any) -> str:

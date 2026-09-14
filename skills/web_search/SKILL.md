@@ -9,4 +9,5 @@ tools: [web_search]
 
 # Web search
 
-Disabled by default. Query a configured search endpoint only when enabled, allowlisted, and public endpoints are permitted by policy.
+Admin-gated. Off by default. Query a configured search endpoint only when enabled
+under System Tools with an endpoint, and the destination passes fail-closed egress.

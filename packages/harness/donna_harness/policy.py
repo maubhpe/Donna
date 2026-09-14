@@ -1,7 +1,8 @@
-"""Closed-tool allowlist. Sandbox network is off except these tools."""
+"""Closed-tool allowlist + admin-gated egress. Bash stays forever off."""
 
 from __future__ import annotations
 
+# Local sandbox tools (always catalogued; skill-gated).
 CLOSED_TOOLS = {
     "vault_search",
     "read_file",
@@ -13,18 +14,26 @@ CLOSED_TOOLS = {
     "produce_office",
 }
 
-FORBIDDEN_TOOLS = {
-    "web_search",
-    "http_fetch",
-    "fetch_url",
+# Forever-forbidden: cannot be Admin-enabled (TC2 keeps bash closed).
+FOREVER_FORBIDDEN_TOOLS = {
     "bash",
     "bash_sandbox",
+}
+
+# Admin-gated egress tools: default Off / fail-closed until skill On + endpoint.
+ADMIN_GATED_TOOLS = {
+    "web_search",
+    "fetch_url",
     "graph",
     "mcp",
     "http",
 }
 
-# TC1: 1:1 tool → system skill slug (matches tool name).
+# Back-compat alias: callers that meant "always refuse" now only get bash*.
+# Prefer FOREVER_FORBIDDEN_TOOLS / ADMIN_GATED_TOOLS in new code.
+FORBIDDEN_TOOLS = set(FOREVER_FORBIDDEN_TOOLS)
+
+# TC1/TC2: 1:1 tool → system skill slug (matches tool name for catalog tools).
 SKILL_FOR_TOOL = {
     "vault_search": "vault_search",
     "read_file": "read_file",
@@ -34,6 +43,11 @@ SKILL_FOR_TOOL = {
     "edit_output": "edit_output",
     "cite": "cite",
     "produce_office": "produce_office",
+    "web_search": "web_search",
+    "fetch_url": "fetch_url",
+    "graph": "graph",
+    "mcp": "mcp",
+    "http": "http",
 }
 
 # Legacy system packs still enable the mapped tools when present (pre-TC1 installs / tests).
@@ -60,6 +74,18 @@ TOOL_ALIASES = {
     "fill_template": "produce_office",
     "form_fill": "produce_office",
     "produce_docx": "produce_office",
+    # TC2 egress aliases
+    "http_fetch": "fetch_url",
+    "generic_http": "http",
+}
+
+# Connector kind for each admin-gated canonical tool (config_json.endpoint).
+CONNECTOR_KIND_FOR_TOOL = {
+    "web_search": "web_search",
+    "fetch_url": "fetch_url",
+    "graph": "graph",
+    "mcp": "mcp",
+    "http": "http",
 }
 
 
@@ -73,8 +99,13 @@ def resolve_tool(name: str) -> str:
 
 
 def aliases_for_tool(tool: str) -> list[str]:
-    """Secondary names that resolve to this canonical closed tool."""
+    """Secondary names that resolve to this canonical closed/gated tool."""
     return sorted(alias for alias, canon in TOOL_ALIASES.items() if canon == tool)
+
+
+def catalog_tools() -> set[str]:
+    """Tools shown in Admin → System Tools (local closed + admin-gated egress)."""
+    return set(CLOSED_TOOLS) | set(ADMIN_GATED_TOOLS)
 
 
 def _skill_allows(tool: str, enabled_slugs: set[str]) -> bool:
@@ -89,15 +120,31 @@ def _skill_allows(tool: str, enabled_slugs: set[str]) -> bool:
     return False
 
 
+def _forever_denied_message(name: str) -> str:
+    return (
+        f"{name} is off forever: bash and bash_sandbox stay disabled "
+        "(Admin cannot enable host-shell tools)"
+    )
+
+
+def _gated_off_message(name: str) -> str:
+    return (
+        f"{name} is off: Admin has not enabled this egress tool "
+        "(System Tools → On, with endpoint configured when required)"
+    )
+
+
 def assert_closed_tool(name: str, enabled_slugs: set[str]) -> str:
+    """Allow local closed tools or Admin-enabled egress tools; bash stays denied."""
     tool = resolve_tool(name)
-    if tool in FORBIDDEN_TOOLS or name in FORBIDDEN_TOOLS:
-        raise ToolDenied(
-            f"{name} is off: sandbox network is off; Graph, MCP, generic HTTP, "
-            "web_search, fetch_url, and bash_sandbox stay disabled"
-        )
+    if tool in FOREVER_FORBIDDEN_TOOLS or name in FOREVER_FORBIDDEN_TOOLS:
+        raise ToolDenied(_forever_denied_message(name))
+    if tool in ADMIN_GATED_TOOLS:
+        if not _skill_allows(tool, enabled_slugs):
+            raise ToolDenied(_gated_off_message(name))
+        return tool
     if tool not in CLOSED_TOOLS:
-        raise ToolDenied(f"unknown tool {name}: sandbox only exposes closed tools")
+        raise ToolDenied(f"unknown tool {name}: sandbox only exposes closed and Admin-gated tools")
     if not _skill_allows(tool, enabled_slugs):
         slug = SKILL_FOR_TOOL.get(tool) or tool
         raise ToolDenied(f"skill {slug} is disabled")

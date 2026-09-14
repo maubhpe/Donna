@@ -31,7 +31,7 @@ from donna_harness.policy import (  # noqa: E402
 
 def test_closed_tools_catalog_includes_produce_office() -> None:
     names = {row["name"] for row in closed_tools_catalog()}
-    assert names == CLOSED_TOOLS
+    assert CLOSED_TOOLS <= names
     assert "produce_office" in names
     assert "vault_search" in names
     assert "write_output" in names

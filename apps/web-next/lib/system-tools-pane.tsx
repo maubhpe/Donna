@@ -12,9 +12,22 @@ type ClosedToolRow = {
   skill?: string;
   description?: string;
   aliases?: string[];
+  requires_egress?: boolean;
+  needs_endpoint?: boolean;
+  connector_kind?: string;
+  admin_gated?: boolean;
 };
 
-/** Canonical closed tools — Admin System Tools card order (DoD). */
+type ConnectorRow = {
+  id: string;
+  kind: string;
+  name?: string;
+  enabled?: boolean;
+  endpoint?: string;
+  enable_allowed?: boolean;
+};
+
+/** Canonical tools — Admin System Tools card order (local closed, then egress). */
 const TOOL_ORDER = [
   "vault_search",
   "read_file",
@@ -24,6 +37,11 @@ const TOOL_ORDER = [
   "edit_output",
   "cite",
   "produce_office",
+  "web_search",
+  "fetch_url",
+  "graph",
+  "mcp",
+  "http",
 ] as const;
 
 /** Legacy system packs that still enable these tools when present. */
@@ -71,6 +89,10 @@ type ToolCard = {
   aliases: string[];
   skill: SkillRow | null;
   legacySkills: SkillRow[];
+  requiresEgress: boolean;
+  needsEndpoint: boolean;
+  connectorKind: string;
+  connector: ConnectorRow | null;
 };
 
 type Mode = "list" | "edit";
@@ -78,10 +100,12 @@ type Mode = "list" | "edit";
 export function SystemToolsPane() {
   const [catalog, setCatalog] = useState<ClosedToolRow[]>([]);
   const [systemSkills, setSystemSkills] = useState<SkillRow[]>([]);
+  const [connectors, setConnectors] = useState<ConnectorRow[]>([]);
   const [openName, setOpenName] = useState("");
   const [mode, setMode] = useState<Mode>("list");
   const [editing, setEditing] = useState<ToolCard | null>(null);
   const [influence, setInfluence] = useState("");
+  const [endpointDraft, setEndpointDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
@@ -97,6 +121,12 @@ export function SystemToolsPane() {
       (r.skills || []).filter((s) => s.builtin || s.kind === "system" || s.scope === "system");
     setSystemSkills(system);
     setCatalog(r.closed_tools || []);
+    try {
+      const c = await api<{ connectors?: ConnectorRow[] }>("/admin/connectors");
+      setConnectors(c.connectors || []);
+    } catch {
+      setConnectors([]);
+    }
   }
 
   useEffect(() => {
@@ -111,13 +141,21 @@ export function SystemToolsPane() {
     return map;
   }, [systemSkills]);
 
+  const connectorsByKind = useMemo(() => {
+    const map = new Map<string, ConnectorRow>();
+    for (const c of connectors) {
+      if (c?.kind) map.set(c.kind, c);
+    }
+    return map;
+  }, [connectors]);
+
   const cards: ToolCard[] = useMemo(() => {
     const catalogByName = new Map(catalog.map((t) => [t.name, t]));
     const names =
       catalog.length > 0
         ? [
             ...TOOL_ORDER.filter((n) => catalogByName.has(n)),
-            ...catalog.map((t) => t.name).filter((n) => !(TOOL_ORDER as readonly string[]).includes(n)),
+            ...catalog.map((t) => t.name).filter((n) => !(TOOL_ORDER as readonly string[]).includes(n as typeof TOOL_ORDER[number])),
           ]
         : [...TOOL_ORDER];
     const seen = new Set<string>();
@@ -131,20 +169,31 @@ export function SystemToolsPane() {
       const legacySkills = (LEGACY_SKILLS_FOR_TOOL[name] || [])
         .map((slug) => bySlug.get(slug))
         .filter((s): s is SkillRow => Boolean(s));
+      const connectorKind = row?.connector_kind || (row?.requires_egress ? name : "");
+      const connector = connectorKind ? connectorsByKind.get(connectorKind) || null : null;
       out.push({
         name,
         description: row?.description || skill?.description || "",
         aliases: row?.aliases || [],
         skill,
         legacySkills,
+        requiresEgress: Boolean(row?.requires_egress || row?.admin_gated),
+        needsEndpoint: Boolean(row?.needs_endpoint || row?.requires_egress),
+        connectorKind,
+        connector,
       });
     }
     return out;
-  }, [catalog, bySlug]);
+  }, [catalog, bySlug, connectorsByKind]);
 
   function toolIsOn(card: ToolCard): boolean {
-    if (card.skill && card.skill.enabled !== false) return true;
-    return card.legacySkills.some((s) => s.enabled !== false);
+    const skillOn = Boolean(card.skill && card.skill.enabled);
+    const legacyOn = card.legacySkills.some((s) => s.enabled);
+    if (card.needsEndpoint) {
+      const ep = (endpointDraft[card.name] ?? card.connector?.endpoint ?? "").trim();
+      return skillOn && Boolean(ep) && Boolean(card.connector?.enabled);
+    }
+    return skillOn || legacyOn;
   }
 
   function backToList() {
@@ -210,13 +259,32 @@ export function SystemToolsPane() {
     }
   }
 
+  async function saveEndpoint(card: ToolCard, endpoint: string) {
+    if (!card.connector?.id) {
+      throw new Error(`No connector row for ${card.name} — re-seed connectors.`);
+    }
+    await api(`/admin/connectors/${card.connector.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ endpoint }),
+    });
+  }
+
   async function onToggle(card: ToolCard, next: boolean) {
     setPending(true);
     setError("");
     setNote("");
     try {
       if (next) {
-        // Enable the 1:1 tool skill (preferred gate).
+        if (card.needsEndpoint) {
+          const ep = (endpointDraft[card.name] ?? card.connector?.endpoint ?? "").trim();
+          if (!ep) {
+            throw new Error(`Set an endpoint for “${card.name}” before enabling.`);
+          }
+          await saveEndpoint(card, ep);
+          if (card.connector?.id) {
+            await api(`/admin/connectors/${card.connector.id}/enable`, { method: "POST" });
+          }
+        }
         if (card.skill) {
           await api(`/skills/${card.skill.id}/enable`, { method: "POST" });
         } else if (card.legacySkills[0]) {
@@ -224,24 +292,43 @@ export function SystemToolsPane() {
         } else {
           throw new Error(`No skill row to enable for ${card.name}`);
         }
-        setNote(`Enabled tool “${card.name}” for Legal Assistant`);
+        setNote(
+          card.requiresEgress
+            ? `Enabled egress tool “${card.name}” (Admin explicit)`
+            : `Enabled tool “${card.name}” for Legal Assistant`,
+        );
       } else {
-        // Disable primary + legacy packs so OR back-compat cannot keep the tool on.
-        const targets = [
-          ...(card.skill ? [card.skill] : []),
-          ...card.legacySkills,
-        ];
+        const targets = [...(card.skill ? [card.skill] : []), ...card.legacySkills];
         const seen = new Set<string>();
         for (const s of targets) {
           if (!s.id || seen.has(s.id)) continue;
           seen.add(s.id);
           await api(`/skills/${s.id}/disable`, { method: "POST" });
         }
+        if (card.needsEndpoint && card.connector?.id) {
+          await api(`/admin/connectors/${card.connector.id}/disable`, { method: "POST" });
+        }
         setNote(`Disabled tool “${card.name}” for Legal Assistant`);
       }
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "enable/disable failed");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function onSaveEndpoint(card: ToolCard) {
+    setPending(true);
+    setError("");
+    setNote("");
+    try {
+      const ep = (endpointDraft[card.name] ?? card.connector?.endpoint ?? "").trim();
+      await saveEndpoint(card, ep);
+      setNote(`Saved endpoint for “${card.name}”`);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "endpoint save failed");
     } finally {
       setPending(false);
     }
@@ -315,6 +402,7 @@ export function SystemToolsPane() {
               const displayName = card.skill?.name || titleCaseTool(card.name);
               const aliasLine =
                 card.aliases.length > 0 ? `also: ${card.aliases.join(", ")}` : null;
+              const epValue = endpointDraft[card.name] ?? card.connector?.endpoint ?? "";
               return (
                 <article key={card.name} className={`admin-card${open ? " admin-card-open" : ""}`}>
                   <div className="admin-card-head">
@@ -322,6 +410,7 @@ export function SystemToolsPane() {
                       <span className="admin-card-name">{displayName}</span>
                       <span className="admin-card-status">
                         Tool
+                        {card.requiresEgress ? " · Admin-gated egress" : ""}
                         {aliasLine ? ` · ${aliasLine}` : ""}
                       </span>
                     </div>
@@ -357,6 +446,33 @@ export function SystemToolsPane() {
                         {card.aliases.length > 0 ? ` · aliases: ${card.aliases.join(", ")}` : ""}
                       </p>
                       {card.description ? <p className="muted">{card.description}</p> : null}
+                      {card.needsEndpoint ? (
+                        <div className="stack" style={{ marginBottom: "0.75rem" }}>
+                          <label className="field">
+                            Endpoint (required to enable)
+                            <input
+                              type="url"
+                              value={epValue}
+                              placeholder="http://127.0.0.1:8080/search"
+                              aria-label={`${card.name} endpoint`}
+                              onChange={(e) =>
+                                setEndpointDraft((prev) => ({ ...prev, [card.name]: e.target.value }))
+                              }
+                            />
+                          </label>
+                          <Button
+                            variant="secondary"
+                            type="button"
+                            disabled={pending || !card.connector?.id}
+                            onClick={() => void onSaveEndpoint(card)}
+                          >
+                            Save endpoint
+                          </Button>
+                          <p className="muted">
+                            Fail-closed: destination must pass Admin egress allowlist. No silent cloud.
+                          </p>
+                        </div>
+                      ) : null}
                       <pre className="skills-contents">
                         {instructionsOnly(card.skill?.body || "") ||
                           card.description ||

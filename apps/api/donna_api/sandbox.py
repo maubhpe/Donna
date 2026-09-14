@@ -1,4 +1,4 @@
-"""Closed-tool sandbox. No network. Documents read-only; outputs writable."""
+"""Closed-tool sandbox. Local tools offline; Admin-gated egress when enabled."""
 
 from __future__ import annotations
 
@@ -11,7 +11,13 @@ from sqlalchemy.orm import Session
 from donna_api.citations import emit_cite
 from donna_api.models import Chunk, File, LibraryItem, Output, Skill
 from donna_api.retrieve import hybrid_retrieve
-from donna_harness.policy import FORBIDDEN_TOOLS, ToolDenied, assert_closed_tool
+from donna_harness.policy import (
+    ADMIN_GATED_TOOLS,
+    CONNECTOR_KIND_FOR_TOOL,
+    FOREVER_FORBIDDEN_TOOLS,
+    ToolDenied,
+    assert_closed_tool,
+)
 
 
 def enabled_slugs(db: Session) -> set[str]:
@@ -67,15 +73,195 @@ class Sandbox:
 
     def invoke(self, name: str, **kwargs) -> ToolResult:
         try:
-            if name in FORBIDDEN_TOOLS:
+            if name in FOREVER_FORBIDDEN_TOOLS:
                 raise ToolDenied(
-                    f"{name} is disabled: sandbox is network-off; Graph, MCP, and generic HTTP stay off"
+                    f"{name} is off forever: bash and bash_sandbox stay disabled"
                 )
             tool = assert_closed_tool(name, self._slugs)
+            if tool in ADMIN_GATED_TOOLS:
+                self._assert_egress_ready(tool)
         except ToolDenied as exc:
             return ToolResult(ok=False, error=str(exc))
-        fn = getattr(self, tool)
+        fn = getattr(self, tool, None)
+        if fn is None:
+            return ToolResult(ok=False, error=f"tool not implemented: {tool}")
         return fn(**kwargs)
+
+    def _connector_row(self, kind: str):
+        from donna_api.models import Connector
+
+        org_id = self.org_id or ""
+        if not org_id:
+            return None
+        return (
+            self.db.query(Connector)
+            .filter(Connector.org_id == org_id, Connector.kind == kind)
+            .first()
+        )
+
+    def _assert_egress_ready(self, tool: str) -> None:
+        """Fail closed: connector enabled + endpoint required for Admin-gated tools."""
+        from donna_connectors.policy import endpoint_from_config
+
+        kind = CONNECTOR_KIND_FOR_TOOL.get(tool) or tool
+        row = self._connector_row(kind)
+        if row is None or not row.enabled:
+            raise ToolDenied(
+                f"{tool} is off: Admin must enable the {kind} connector "
+                "(System Tools) with an endpoint configured"
+            )
+        endpoint = endpoint_from_config(row.config_json)
+        if not endpoint:
+            raise ToolDenied(
+                f"{tool} requires an Admin-configured endpoint before use"
+            )
+
+    def _egress_request(
+        self,
+        *,
+        tool: str,
+        url: str,
+        method: str = "GET",
+        json_body: dict | None = None,
+        data: str | None = None,
+        headers: dict | None = None,
+    ) -> ToolResult:
+        """HTTP helper for Admin-gated tools. Destination must pass fail-closed egress."""
+        import httpx
+        from donna_shared.egress import EgressDenied, assert_allowed, rewrite_loopback_url
+
+        dest = rewrite_loopback_url((url or "").strip())
+        if not dest:
+            return ToolResult(ok=False, error=f"{tool}: empty URL")
+        try:
+            assert_allowed(dest, self.config)
+        except EgressDenied as exc:
+            return ToolResult(ok=False, error=str(exc))
+        hdrs = dict(headers or {})
+        # Optional API key from connector config (never logged).
+        kind = CONNECTOR_KIND_FOR_TOOL.get(tool) or tool
+        row = self._connector_row(kind)
+        if row is not None:
+            from donna_connectors.policy import parse_config
+
+            cfg = parse_config(row.config_json)
+            key = str(cfg.get("api_key") or cfg.get("token") or "").strip()
+            if key and "Authorization" not in hdrs:
+                hdrs["Authorization"] = f"Bearer {key}"
+        try:
+            req_kwargs: dict = {"headers": hdrs or None}
+            if json_body is not None:
+                req_kwargs["json"] = json_body
+            elif data is not None:
+                req_kwargs["content"] = data.encode("utf-8") if isinstance(data, str) else data
+            with httpx.Client(timeout=20.0, follow_redirects=False) as client:
+                resp = client.request(method.upper(), dest, **req_kwargs)
+        except Exception as exc:
+            return ToolResult(ok=False, error=f"{tool} request failed: {exc}")
+        if resp.status_code in (301, 302, 303, 307, 308):
+            return ToolResult(ok=False, error=f"{tool}: redirects denied")
+        body_text = (resp.text or "")[:50000]
+        return ToolResult(
+            ok=resp.is_success,
+            data={
+                "status_code": resp.status_code,
+                "url": dest,
+                "body": body_text,
+                "content_type": resp.headers.get("content-type", ""),
+            },
+            error="" if resp.is_success else f"{tool} HTTP {resp.status_code}",
+        )
+
+    def web_search(self, query: str = "", k: int = 8, **_kwargs) -> ToolResult:
+        from urllib.parse import quote
+
+        from donna_connectors.policy import endpoint_from_config, parse_config
+
+        row = self._connector_row("web_search")
+        endpoint = endpoint_from_config(row.config_json if row else None)
+        cfg = parse_config(row.config_json if row else None)
+        # Default: GET endpoint?q=… ; optional {q} template.
+        q = (query or "").strip()
+        if "{q}" in endpoint:
+            url = endpoint.replace("{q}", quote(q, safe=""))
+        else:
+            sep = "&" if "?" in endpoint else "?"
+            url = f"{endpoint}{sep}q={quote(q, safe='')}&k={int(k or 8)}"
+        result = self._egress_request(tool="web_search", url=url, method=str(cfg.get("method") or "GET"))
+        if result.ok:
+            result.data["query"] = q
+        return result
+
+    def fetch_url(self, url: str = "", **_kwargs) -> ToolResult:
+        target = (url or str(_kwargs.get("uri") or "")).strip()
+        if not target:
+            return ToolResult(ok=False, error="fetch_url: url required")
+        # Relative paths are resolved against connector base endpoint.
+        if not target.startswith("http://") and not target.startswith("https://"):
+            from donna_connectors.policy import endpoint_from_config
+
+            row = self._connector_row("fetch_url")
+            base = endpoint_from_config(row.config_json if row else None).rstrip("/")
+            if not base:
+                return ToolResult(ok=False, error="fetch_url: absolute url or connector endpoint required")
+            target = f"{base}/{target.lstrip('/')}"
+        return self._egress_request(tool="fetch_url", url=target, method="GET")
+
+    def http(self, url: str = "", method: str = "GET", body: str = "", **_kwargs) -> ToolResult:
+        target = (url or "").strip()
+        if not target:
+            return ToolResult(ok=False, error="http: url required")
+        if not target.startswith("http://") and not target.startswith("https://"):
+            from donna_connectors.policy import endpoint_from_config
+
+            row = self._connector_row("http")
+            base = endpoint_from_config(row.config_json if row else None).rstrip("/")
+            if not base:
+                return ToolResult(ok=False, error="http: absolute url or connector endpoint required")
+            target = f"{base}/{target.lstrip('/')}"
+        json_body = _kwargs.get("json") if isinstance(_kwargs.get("json"), dict) else None
+        return self._egress_request(
+            tool="http",
+            url=target,
+            method=(method or "GET").upper(),
+            json_body=json_body,
+            data=body or None,
+        )
+
+    def graph(self, path: str = "", method: str = "GET", body: str = "", **_kwargs) -> ToolResult:
+        from donna_connectors.policy import endpoint_from_config
+
+        row = self._connector_row("graph")
+        base = endpoint_from_config(row.config_json if row else None).rstrip("/")
+        if not base:
+            return ToolResult(ok=False, error="graph: connector endpoint required")
+        rel = (path or "/").strip() or "/"
+        url = rel if rel.startswith("http://") or rel.startswith("https://") else f"{base}/{rel.lstrip('/')}"
+        json_body = _kwargs.get("json") if isinstance(_kwargs.get("json"), dict) else None
+        return self._egress_request(
+            tool="graph",
+            url=url,
+            method=(method or "GET").upper(),
+            json_body=json_body,
+            data=body or None,
+        )
+
+    def mcp(self, method: str = "", params: dict | None = None, **_kwargs) -> ToolResult:
+        from donna_connectors.policy import endpoint_from_config
+
+        row = self._connector_row("mcp")
+        endpoint = endpoint_from_config(row.config_json if row else None)
+        if not endpoint:
+            return ToolResult(ok=False, error="mcp: connector endpoint required")
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": (method or str(_kwargs.get("name") or "")).strip(),
+            "params": params if isinstance(params, dict) else (_kwargs.get("params") or {}),
+        }
+        if not payload["method"]:
+            return ToolResult(ok=False, error="mcp: method required")
+        return self._egress_request(tool="mcp", url=endpoint, method="POST", json_body=payload)
 
     def list_files(self, **_kwargs) -> ToolResult:
         from donna_api.library_context import library_file_rows

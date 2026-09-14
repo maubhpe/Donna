@@ -4,9 +4,9 @@ name: Bash sandbox
 version: 1.0.0
 enabled_default: false
 requires_egress: false
-tools: [bash]
+tools: [bash, bash_sandbox]
 ---
 
 # Bash sandbox
 
-Disabled by default. Optional sandboxed shell with network off. Not live desktop. No org secrets in the sandbox.
+Forever disabled. Host-shell tools cannot be Admin-enabled. No org secrets in a shell sandbox.

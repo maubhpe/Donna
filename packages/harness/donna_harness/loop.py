@@ -6,12 +6,15 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from donna_harness.policy import (
+    ADMIN_GATED_TOOLS,
     CLOSED_TOOLS,
-    FORBIDDEN_TOOLS,
+    CONNECTOR_KIND_FOR_TOOL,
+    FOREVER_FORBIDDEN_TOOLS,
     SKILL_FOR_TOOL,
     TOOL_ALIASES,
     ToolDenied,
     assert_closed_tool,
+    catalog_tools,
     resolve_tool as canonical_tool,
 )
 
@@ -90,22 +93,37 @@ _TOOL_HELP = {
     "fill_template": "Alias of produce_office for Library Form-Template fill.",
     "form_fill": "Alias of produce_office for Library Form-Template fill.",
     "produce_docx": "Alias of produce_office.",
+    "web_search": "Admin-gated: query a configured search endpoint (Off until Admin enables + endpoint).",
+    "fetch_url": "Admin-gated: HTTP GET a URL via configured fetch connector (Off until Admin enables + endpoint).",
+    "http_fetch": "Alias of fetch_url.",
+    "http": "Admin-gated: generic HTTP via configured connector (Off until Admin enables + endpoint).",
+    "generic_http": "Alias of http.",
+    "graph": "Admin-gated: Microsoft Graph via configured endpoint (Off until Admin enables + endpoint).",
+    "mcp": "Admin-gated: MCP tool server via configured endpoint (Off until Admin enables + endpoint).",
 }
 
 
 def _tool_enabled(name: str, enabled_slugs: set[str] | None) -> bool:
-    """When enabled_slugs is set, only advertise tools whose skill is on."""
+    """When enabled_slugs is set, only advertise tools whose skill is on.
+
+    Forever-forbidden tools are never advertised. Admin-gated egress tools are
+    advertised only when their system skill is enabled (endpoint checked at invoke).
+    """
     if enabled_slugs is None:
-        return True
+        # Caller did not pass skill gates — still never advertise bash*.
+        canon = canonical_tool(name)
+        return canon in catalog_tools()
     canon = canonical_tool(name)
-    if canon not in CLOSED_TOOLS:
+    if canon in FOREVER_FORBIDDEN_TOOLS:
+        return False
+    if canon not in catalog_tools():
         return False
     from donna_harness.policy import _skill_allows
 
     return _skill_allows(canon, enabled_slugs)
 
 
-# Stable Admin → System Tools card order (DoD).
+# Stable Admin → System Tools card order (DoD): local closed first, then egress.
 _CATALOG_ORDER = (
     "vault_search",
     "read_file",
@@ -115,24 +133,44 @@ _CATALOG_ORDER = (
     "edit_output",
     "cite",
     "produce_office",
+    "web_search",
+    "fetch_url",
+    "graph",
+    "mcp",
+    "http",
 )
 
 
 def closed_tools_catalog() -> list[dict]:
-    """Admin System Tools catalog entries for every closed canonical tool."""
+    """Admin System Tools catalog: local closed tools + admin-gated egress tools."""
     from donna_harness.policy import aliases_for_tool
 
-    ordered = [n for n in _CATALOG_ORDER if n in CLOSED_TOOLS]
-    ordered.extend(sorted(CLOSED_TOOLS - set(ordered)))
-    return [
-        {
-            "name": name,
-            "skill": SKILL_FOR_TOOL.get(name) or name,
-            "description": _TOOL_HELP.get(name, f"Closed sandbox tool {name}."),
-            "aliases": aliases_for_tool(name),
-        }
-        for name in ordered
-    ]
+    all_tools = catalog_tools()
+    ordered = [n for n in _CATALOG_ORDER if n in all_tools]
+    ordered.extend(sorted(all_tools - set(ordered)))
+    out = []
+    for name in ordered:
+        gated = name in ADMIN_GATED_TOOLS
+        out.append(
+            {
+                "name": name,
+                "skill": SKILL_FOR_TOOL.get(name) or name,
+                "description": _TOOL_HELP.get(
+                    name,
+                    (
+                        f"Admin-gated egress tool {name}."
+                        if gated
+                        else f"Closed sandbox tool {name}."
+                    ),
+                ),
+                "aliases": aliases_for_tool(name),
+                "requires_egress": gated,
+                "needs_endpoint": gated,
+                "connector_kind": CONNECTOR_KIND_FOR_TOOL.get(name) or "",
+                "admin_gated": gated,
+            }
+        )
+    return out
 
 
 def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
@@ -237,6 +275,21 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
             "fields": {"type": "object"},
             "source": {"type": "string"},
         },
+        "web_search": {"query": {"type": "string"}, "k": {"type": "integer"}},
+        "fetch_url": {"url": {"type": "string"}},
+        "http_fetch": {"url": {"type": "string"}},
+        "http": {
+            "url": {"type": "string"},
+            "method": {"type": "string"},
+            "body": {"type": "string"},
+        },
+        "generic_http": {
+            "url": {"type": "string"},
+            "method": {"type": "string"},
+            "body": {"type": "string"},
+        },
+        "graph": {"path": {"type": "string"}, "method": {"type": "string"}, "body": {"type": "string"}},
+        "mcp": {"method": {"type": "string"}, "params": {"type": "object"}},
     }
     required = {
         "vault_search": ["query"],
@@ -255,8 +308,15 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
         "fill_template": [],
         "form_fill": [],
         "produce_docx": [],
+        "web_search": ["query"],
+        "fetch_url": ["url"],
+        "http_fetch": ["url"],
+        "http": ["url"],
+        "generic_http": ["url"],
+        "graph": ["path"],
+        "mcp": ["method"],
     }
-    names = sorted(set(CLOSED_TOOLS) | set(TOOL_ALIASES))
+    names = sorted(catalog_tools() | set(TOOL_ALIASES))
     out = []
     for name in names:
         if not _tool_enabled(name, enabled_slugs):
@@ -267,7 +327,7 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
                 "type": "function",
                 "function": {
                     "name": name,
-                    "description": _TOOL_HELP.get(name, f"Closed sandbox tool {name}. Network is off."),
+                    "description": _TOOL_HELP.get(name, f"Sandbox tool {name}."),
                     "parameters": {
                         "type": "object",
                         "properties": fields,
@@ -281,10 +341,11 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
 
 def assert_tool_name(name: str, enabled_slugs: set[str] | None = None) -> str:
     tool = (name or "").strip()
-    if tool in FORBIDDEN_TOOLS:
+    canon = canonical_tool(tool)
+    if canon in FOREVER_FORBIDDEN_TOOLS or tool in FOREVER_FORBIDDEN_TOOLS:
         raise ToolDenied(
-            f"{tool} is off: sandbox network is off; Graph, MCP, generic HTTP, "
-            "web_search, fetch_url, and bash_sandbox stay disabled"
+            f"{tool} is off forever: bash and bash_sandbox stay disabled "
+            "(Admin cannot enable host-shell tools)"
         )
     return assert_closed_tool(tool, enabled_slugs or set())
 
