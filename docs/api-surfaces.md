@@ -17,7 +17,7 @@ Human install and product overview live in the root [README](../README.md). This
 ## Matters / vault / conversations
 
 - `GET`/`POST` `/v1/matters` — list/create (title + client).
-- Matter vault files under `/v1/matters/{id}/files`; content/download via `/v1/files/{id}/…`.
+- Matter vault files under `/v1/matters/{id}/files`; content/download/bytes via `/v1/files/{id}/…` (`/bytes` = raw session-auth bytes for Preview).
 - `GET /v1/conversations` — Assistant History (filter + message preview).
 
 
@@ -69,7 +69,7 @@ Human install and product overview live in the root [README](../README.md). This
 ## Legal Assistant run posture (shipped)
 
 - Lawyer talks **only** to Legal Assistant (product UI label). Runs are always **Single** — there is no Team / Workforce chip in the composer.
-- Composer visible chips: **Prompts** | **Playbook** | **Workflow** | **Fill** | **Preview**. Cite and Libraries live under Prompts. Preview/Fill may load vault bytes via existing `/v1/files/…` (and Library content) API routes; persist only through Matter Outputs.
+- Composer visible chips: **Prompts** | **Playbook** | **Workflow** | **Fill** | **Preview**. Cite and Libraries live under Prompts. Preview/Fill may load vault bytes via `/v1/files/{id}/bytes` (and Library content) API routes, or invoke `inspect_pdf_form` / `fill_pdf_form` / `produce_office` through `POST /v1/tools/invoke`; persist only through Matter Outputs.
 - Sequenced multi-step matter jobs belong in **Workflows** (visual canvas edit + run), not a recycled Team toggle.
 - Send is approval (no plan-interrupt / Approve & run gate). Firm Library publish stays explicit Promote approve/reject.
 - Legacy `workforce=true` journal APIs may still exist in the tree for older cuts — do **not** document or revive them as the lawyer-facing path.

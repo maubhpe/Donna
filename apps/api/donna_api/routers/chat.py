@@ -394,11 +394,12 @@ def invoke_closed_tool(
         return {"tool": name, "filename": f.filename, "content": "\n".join(c.text for c in chunks[:12])}
     if name == "grep_files":
         return {"tool": name, "hits": _grep(db, matter.id, body.pattern or body.query)}
-    if name in {"write_output", "edit_output", "produce_office"}:
-        if not _can_edit(db, actor, matter):
-            raise HTTPException(status_code=403, detail="cannot write outputs")
+    if name in {"write_output", "edit_output", "produce_office", "inspect_pdf_form", "fill_pdf_form"}:
         from donna_api.sandbox import Sandbox
 
+        write_tools = {"write_output", "edit_output", "produce_office", "fill_pdf_form"}
+        if name in write_tools and not _can_edit(db, actor, matter):
+            raise HTTPException(status_code=403, detail="cannot write outputs")
         box = Sandbox(
             db,
             config,
@@ -425,6 +426,20 @@ def invoke_closed_tool(
                 template_name=body.template_name or body.template_filename or "",
                 source=body.source or "content",
             )
+        elif name == "inspect_pdf_form":
+            fid = (body.file_id or body.template_item_id or "").strip()
+            if not fid:
+                raise HTTPException(status_code=400, detail="file_id or template_item_id required")
+            result = box.inspect_pdf_form(file_id=fid)
+        elif name == "fill_pdf_form":
+            fid = (body.file_id or body.template_item_id or "").strip()
+            if not fid:
+                raise HTTPException(status_code=400, detail="file_id or template_item_id required")
+            result = box.fill_pdf_form(
+                file_id=fid,
+                fields=dict(body.fields or {}),
+                filename=body.filename or "",
+            )
         else:
             result = box.write_output(
                 filename=body.filename or "deliverable.md",
@@ -433,8 +448,9 @@ def invoke_closed_tool(
             )
         if not result.ok:
             raise HTTPException(status_code=400, detail=result.error or "tool failed")
-        db.commit()
-        return {"tool": name, "output": result.data, "artifact": result.data}
+        if name in write_tools:
+            db.commit()
+        return {"tool": name, "output": result.data, "artifact": result.data, "result": result.data}
     if name == "cite":
         pin = emit_cite(
             db,

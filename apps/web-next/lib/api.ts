@@ -54,3 +54,30 @@ export type DonnaUser = {
   org_id?: string;
   roles?: string[];
 };
+
+/** Fetch binary vault/output bytes through the API (session cookies). */
+export async function apiBytes(path: string, init: RequestInit = {}): Promise<{ data: ArrayBuffer; mime: string; filename: string }> {
+  const headers = new Headers(init.headers);
+  const method = (init.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    headers.set("X-CSRF-Token", csrfToken());
+  }
+  const url = path.startsWith("/v1/") || path === "/v1" ? path : `${API_PREFIX}${path.startsWith("/") ? path : `/${path}`}`;
+  const res = await fetch(url, { ...init, headers, credentials: "include" });
+  if (!res.ok) {
+    const textBody = await res.text();
+    let detail = res.statusText || "request failed";
+    try {
+      const data = JSON.parse(textBody) as { detail?: unknown };
+      if (typeof data.detail === "string") detail = data.detail;
+    } catch {
+      if (textBody.trim()) detail = textBody.slice(0, 200);
+    }
+    throw new Error(detail);
+  }
+  const cd = res.headers.get("Content-Disposition") || "";
+  const m = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(cd);
+  const filename = m ? decodeURIComponent(m[1].replace(/"/g, "").trim()) : "file";
+  const mime = (res.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim();
+  return { data: await res.arrayBuffer(), mime, filename };
+}

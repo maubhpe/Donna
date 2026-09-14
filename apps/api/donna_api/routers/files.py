@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File as FileUpload, HTTPException, UploadFile
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
@@ -163,6 +164,39 @@ def download(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"url": url, "filename": f.filename, "expires_s": 300}
 
+
+
+
+@router.get("/files/{file_id}/bytes")
+def file_bytes(
+    file_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> Response:
+    """Raw vault bytes for Preview/Fill (session-auth). Not a client vault path hack."""
+    f = db.get(File, file_id)
+    if f is None or f.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="file not found")
+    _get_matter(db, actor, f.matter_id)
+    store = (
+        db.query(ObjectStoreConfig)
+        .filter(ObjectStoreConfig.org_id == actor.org_id, ObjectStoreConfig.is_active.is_(True))
+        .first()
+    )
+    target = target_from_row(store, config)
+    try:
+        data = get_bytes(target, config, f.object_key)
+    except EgressDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ObjectStoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    mime = (f.mime or "application/octet-stream").split(";")[0].strip() or "application/octet-stream"
+    headers = {}
+    if f.filename:
+        safe = (f.filename or "file").replace('"', "").replace("\\", "_")
+        headers["Content-Disposition"] = f'inline; filename="{safe}"'
+    return Response(content=data, media_type=mime, headers=headers)
 
 @router.get("/files/{file_id}/content")
 def file_content(

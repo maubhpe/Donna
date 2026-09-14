@@ -1848,6 +1848,62 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   border-radius: 10px;
 }
 
+/* Fill / Preview composer chips (button, same footprint as Select chips) */
+button.donna-select-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1;
+}
+button.donna-select-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.preview-sheet,
+.fill-sheet {
+  gap: 0.85rem;
+  width: min(100vw - 1rem, 28rem);
+  max-width: 100%;
+}
+.preview-canvas-wrap {
+  overflow: auto;
+  max-height: min(70vh, 36rem);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0.5rem;
+}
+.preview-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.preview-pager {
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+.fill-mode-row {
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.fill-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: min(40vh, 20rem);
+  overflow: auto;
+}
+.fill-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+
 @media (prefers-reduced-motion: reduce) {
   .rail,
   .rail-label,

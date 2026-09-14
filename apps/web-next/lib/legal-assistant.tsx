@@ -18,6 +18,7 @@ import * as Icon from "./icons";
 import { lastOpenMatter, type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ArtifactChip, type ChatEvent, type CitationPin } from "./stream";
 import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
+import { FillSheet, PreviewSheet, type MatterFileRow } from "./preview-fill";
 
 type AgentRow = {
   id: string;
@@ -377,6 +378,10 @@ export function LegalAssistant({
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteTitle, setPromoteTitle] = useState("");
   const [promotePreview, setPromotePreview] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [fillOpen, setFillOpen] = useState(false);
+  const [matterFiles, setMatterFiles] = useState<MatterFileRow[]>([]);
+
   const [promoteCollection, setPromoteCollection] = useState("precedents");
   const [libraryCollections, setLibraryCollections] = useState<LibraryCollection[]>([]);
   const [promoteProposals, setPromoteProposals] = useState<PromoteProposal[]>([]);
@@ -963,6 +968,40 @@ export function LegalAssistant({
     } catch {
       /* local bubble is enough if persist fails */
     }
+  }
+
+
+  useEffect(() => {
+    if (!matterId) {
+      setMatterFiles([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const r = await api<{ files?: MatterFileRow[] }>(`/matters/${matterId}/files`);
+        if (!cancelled) setMatterFiles(r.files || []);
+      } catch {
+        if (!cancelled) setMatterFiles([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [matterId]);
+
+  function onFillComplete(art: ArtifactChip, summary: string) {
+    const chip = normalizeArtifact(art);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `fill-${Date.now()}`,
+        role: "assistant",
+        content: summary,
+        artifacts: chip ? [chip] : undefined,
+      },
+    ]);
+    // Refresh matter file list is N/A (outputs); keep sheet download chip.
   }
 
   function toggleDebug() {
@@ -1662,6 +1701,24 @@ export function LegalAssistant({
               ))}
             </SelectContent>
           </Select>
+          <button
+            type="button"
+            className="donna-select-chip"
+            aria-label="Fill"
+            disabled={!canCompose || !matterId || pending}
+            onClick={() => setFillOpen(true)}
+          >
+            Fill
+          </button>
+          <button
+            type="button"
+            className="donna-select-chip"
+            aria-label="Preview"
+            disabled={!canCompose || !matterId || pending}
+            onClick={() => setPreviewOpen(true)}
+          >
+            Preview
+          </button>
         </div>
 
         <div
@@ -1767,6 +1824,21 @@ export function LegalAssistant({
           </div>
         </div>
       </form>
+
+      <PreviewSheet
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        matterId={matterId}
+        files={matterFiles}
+      />
+      <FillSheet
+        open={fillOpen}
+        onOpenChange={setFillOpen}
+        matterId={matterId}
+        files={matterFiles}
+        libraryKeys={libraryKeys}
+        onFilled={onFillComplete}
+      />
     </div>
   );
 }
