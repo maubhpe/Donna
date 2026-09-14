@@ -2,7 +2,7 @@
 
 Donna does not vendor LiteLLM and never defaults to a public OpenAI host.
 Empty / misconfigured providers stay fail-closed. All destinations pass
-egress (assert_allowed) after loopback rewrite.
+egress (assert_inference_endpoint) after loopback rewrite.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from donna_shared.egress import assert_allowed, rewrite_loopback_url
+from donna_shared.egress import assert_inference_endpoint, rewrite_loopback_url
 from donna_shared.inference import InferenceNotConfigured, gated_inference_url
 
 # Product task classes for routing (cw-3). Ids only — not display labels.
@@ -108,7 +108,7 @@ def resolve_route(
 
     Order for base_url: override → per-route → inference.base_url.
     Empty base_url raises InferenceNotConfigured (no public vendor default).
-    Post-rewrite host is assert_allowed before return.
+    Post-rewrite host is assert_inference_endpoint before return.
     """
     tc = normalize_task_class(task_class)
     inference = cfg.get("inference") or {}
@@ -152,12 +152,16 @@ def resolve_route(
 
 
 def assert_gateway_endpoint(url: str, cfg: dict[str, Any]) -> str:
-    """Gate a provider URL: rewrite loopback, then assert_allowed on the result."""
+    """Gate a provider URL: rewrite loopback, then assert_inference_endpoint.
+
+    Admin-configured public IP:port / http(s) hosts are allowed. Empty stays
+    fail-closed (no silent OpenAI default).
+    """
     text = str(url or "").strip()
     if not text:
         raise InferenceNotConfigured(
             "no provider configured: empty base_url; Donna will not call a public model host"
         )
     rewritten = rewrite_loopback_url(text)
-    assert_allowed(rewritten, cfg)
+    assert_inference_endpoint(rewritten, cfg)
     return rewritten

@@ -1,7 +1,7 @@
 """Shared Donna libraries: config, fail-closed egress, inference client, gateway."""
 
 from donna_shared.config import ConfigError, apply_pcai_overlays, listen_host, load_config
-from donna_shared.egress import EgressDenied, assert_allowed, is_allowed, rewrite_loopback_url
+from donna_shared.egress import EgressDenied, assert_allowed, assert_inference_endpoint, is_allowed, rewrite_loopback_url
 from donna_shared.gateway import (
     RouteResolution,
     assert_gateway_endpoint,
@@ -18,6 +18,7 @@ __all__ = [
     "listen_host",
     "EgressDenied",
     "assert_allowed",
+    "assert_inference_endpoint",
     "is_allowed",
     "rewrite_loopback_url",
     "InferenceNotConfigured",

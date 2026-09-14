@@ -1,4 +1,4 @@
-"""Live Admin overlays and Discover policy. Discover is private-allowlist only."""
+"""Live Admin overlays and Discover policy for Admin-configured providers."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 from copy import deepcopy
 from typing import Any
 
-from donna_shared.egress import EgressDenied, assert_allowed, is_public_host
+from donna_shared.egress import EgressDenied, assert_inference_endpoint
 
 
 def overlay_live_settings(config: dict[str, Any], db: Any | None) -> dict[str, Any]:
@@ -45,10 +45,12 @@ def overlay_live_settings(config: dict[str, Any], db: Any | None) -> dict[str, A
 
 
 def assert_discover_destination(base_url: str, config: dict) -> str:
-    """Discover only against an allowlisted private base_url. No public OpenAI."""
+    """Discover/test Admin provider URLs (same inference gate as gateway).
+
+    Empty refused. Public IP:port / hostname allowed for Admin-configured
+    providers; private destinations still require egress.allowlist. No silent
+    vendor default when URL is empty.
+    """
     if not (base_url or "").strip():
         raise EgressDenied("no provider configured")
-    host = assert_allowed(base_url, config)
-    if is_public_host(host):
-        raise EgressDenied(f"Discover only against allowlisted private base_url: {host}")
-    return host
+    return assert_inference_endpoint(base_url, config)

@@ -1,4 +1,4 @@
-"""Specialist worker turns. Per-worker model fallback uses the same assert_allowed gate."""
+"""Specialist worker turns. Per-worker model fallback uses the same assert_gateway_endpoint gate."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class WorkerDenied(RuntimeError):
 
 
 def assert_worker_endpoints(config: dict, primary_url: str = "", fallback_url: str = "") -> None:
-    """Primary and fallback both pass assert_allowed post-rewrite. Fail-closed if empty when set."""
+    """Primary and fallback both pass assert_gateway_endpoint post-rewrite. Fail-closed if empty when set."""
     if (primary_url or "").strip():
         try:
             assert_gateway_endpoint(primary_url, config)
