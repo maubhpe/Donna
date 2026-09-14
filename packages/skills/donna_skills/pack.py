@@ -22,7 +22,7 @@ from donna_skills.license import (
 )
 
 CLOSED_DEFAULTS = {"read_matter_files", "search_vault", "cite_sources", "write_deliverable", "produce_office"}
-OFF_DEFAULTS = {"web_search", "fetch_url", "bash_sandbox"}
+OFF_DEFAULTS = {"web_search", "fetch_url", "bash_sandbox", "graph", "mcp", "http"}
 
 _PACK_MANIFEST_NAMES = frozenset(
     {

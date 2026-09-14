@@ -7,6 +7,6 @@ Production planner is `run_tool_loop` / `run_assistant_graph` (ReAct over closed
 
 Sandbox is network-off except closed tools: vault_search, read_file, list_files, grep_files, write_output, edit_output, cite.
 
-Denied in phases 1-6: web_search, fetch_url, bash, bash_sandbox, graph, mcp, http.
+Forever denied: bash, bash_sandbox. Admin-gated (default Off): web_search, fetch_url, graph, mcp, http.
 
 `write_output` / `edit_output` interrupt until the lawyer approves. LoopState serializes onto AgentRun so a process restart can resume.

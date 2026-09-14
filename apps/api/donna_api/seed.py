@@ -59,9 +59,14 @@ DEFAULT_LEGACY_TOOL_SKILLS = [
 DEFAULT_SKILLS = [
     *DEFAULT_TOOL_SKILLS,
     *DEFAULT_LEGACY_TOOL_SKILLS,
-    ("web_search", "Web search", False, False, "Disabled. Web search stays off."),
-    ("fetch_url", "Fetch URL", False, False, "Disabled generic HTTP connector."),
-    ("bash_sandbox", "Bash sandbox", False, False, "Disabled host-shell tool."),
+    # TC2: Admin-gated egress — default Off until System Tools enable + endpoint.
+    ("web_search", "Web search", False, False, "Admin-gated egress: Off until enabled with endpoint."),
+    ("fetch_url", "Fetch URL", False, False, "Admin-gated egress: Off until enabled with endpoint."),
+    ("graph", "Microsoft Graph", False, False, "Admin-gated egress: Off until enabled with endpoint."),
+    ("mcp", "MCP", False, False, "Admin-gated egress: Off until enabled with endpoint."),
+    ("http", "Generic HTTP", False, False, "Admin-gated egress: Off until enabled with endpoint."),
+    # Forever closed (Admin cannot enable).
+    ("bash_sandbox", "Bash sandbox", False, False, "Forever disabled host-shell tool."),
 ]
 # Donna-authored AU firm catalog stubs (Administration → Skills). Original text only.
 DEFAULT_FIRM_SKILLS = [
@@ -239,6 +244,7 @@ def seed_all(db: Session, config: dict) -> None:
     for slug, name, enabled, closed, desc in DEFAULT_SKILLS:
         pack = packs.get(slug) or {}
         if slug not in have_s:
+            egress_slugs = {"web_search", "fetch_url", "graph", "mcp", "http", "bash_sandbox"}
             db.add(
                 Skill(
                     slug=slug,
@@ -248,7 +254,7 @@ def seed_all(db: Session, config: dict) -> None:
                     description=pack.get("description") or desc,
                     body=pack.get("body") or "",
                     tools_json=_json.dumps(pack.get("tools") or []),
-                    requires_egress=bool(pack.get("requires_egress")),
+                    requires_egress=bool(pack.get("requires_egress")) or slug in egress_slugs,
                     builtin=True,
                     scope="system",
                     owner_user_id=None,
@@ -279,8 +285,11 @@ def seed_all(db: Session, config: dict) -> None:
                 }
                 if slug in tool_slugs:
                     row.enabled = True
-                if slug in {"web_search", "fetch_url", "bash_sandbox"}:
+                # TC2: only forever-forbid bash on reseed; leave Admin egress toggles intact.
+                if slug in {"bash_sandbox", "bash"}:
                     row.enabled = False
+                if slug in {"web_search", "fetch_url", "graph", "mcp", "http"}:
+                    row.requires_egress = True
                 # Keep system closed-tool contracts / tools_json aligned with disk packs.
                 if pack.get("tools") is not None and slug in tool_slugs:
                     row.tools_json = _json.dumps(pack.get("tools") or [])
@@ -364,9 +373,8 @@ def seed_all(db: Session, config: dict) -> None:
     have_c = {c.kind for c in db.query(Connector).filter(Connector.org_id == org.id)}
     for kind, name in connector_kinds:
         if kind not in have_c:
-            db.add(Connector(org_id=org.id, kind=kind, name=name, enabled=False))
-    for row in db.query(Connector).filter(Connector.org_id == org.id):
-        row.enabled = False
+            db.add(Connector(org_id=org.id, kind=kind, name=name, enabled=False, config_json="{}"))
+    # TC2: do not wipe Admin connector enables / endpoints on reseed.
     if db.query(Workflow).filter(Workflow.org_id == org.id).count() == 0:
         db.add(
             Workflow(

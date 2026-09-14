@@ -5,7 +5,14 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, ToolDenied, resolve_tool
+from donna_harness.policy import (
+    ADMIN_GATED_TOOLS,
+    CLOSED_TOOLS,
+    FOREVER_FORBIDDEN_TOOLS,
+    ToolDenied,
+    catalog_tools,
+    resolve_tool,
+)
 
 
 @dataclass
@@ -56,28 +63,24 @@ def default_tools_for(worker_type: str) -> list[str]:
 
 
 def assert_plan_tools_allowed(tools: list[str] | None) -> list[str]:
-    """Fail closed: forbidden or unknown tools are denied, never added.
+    """Fail closed: forever-forbidden or unknown tools are denied, never added.
 
     Skill slugs (read_matter_files, write_deliverable, …) resolve to closed tools.
+    Admin-gated egress tools may appear in a plan but still require Admin enable at invoke.
     """
     out: list[str] = []
+    allowed = catalog_tools()
     for raw in tools or []:
         name = str(raw or "").strip()
         if not name:
             continue
-        if name in FORBIDDEN_TOOLS:
-            raise ToolDenied(
-                f"{name} is off: sandbox network is off; Graph, MCP, generic HTTP, "
-                "web_search, fetch_url, and bash_sandbox stay disabled"
-            )
         tool = resolve_tool(name)
-        if tool in FORBIDDEN_TOOLS:
+        if name in FOREVER_FORBIDDEN_TOOLS or tool in FOREVER_FORBIDDEN_TOOLS:
             raise ToolDenied(
-                f"{name} is off: sandbox network is off; Graph, MCP, generic HTTP, "
-                "web_search, fetch_url, and bash_sandbox stay disabled"
+                f"{name} is off forever: bash and bash_sandbox stay disabled"
             )
-        if tool not in CLOSED_TOOLS:
-            raise ToolDenied(f"unknown tool {name}: sandbox only exposes closed tools")
+        if tool not in allowed:
+            raise ToolDenied(f"unknown tool {name}: sandbox only exposes closed and Admin-gated tools")
         if tool not in out:
             out.append(tool)
     return out

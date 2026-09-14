@@ -66,9 +66,11 @@ _DEFAULT_LA_INSTRUCTIONS = (
 )
 
 _CLOSED_TOOL_POLICY = (
-    "Use only closed sandbox tools registered in this session. "
-    "Cite vault locators. Never call web_search, fetch_url, bash, graph, mcp, or http. "
-    "Closed tools (map natural-language asks to these — the lawyer need not name the tool): "
+    "Use only tools registered in this session's tool schemas. "
+    "Cite vault locators. Never call bash or bash_sandbox (forever off). "
+    "Do not call web_search, fetch_url, graph, mcp, or http unless those tools appear "
+    "in this session (Admin must enable them under System Tools with an endpoint). "
+    "Local closed tools (map natural-language asks to these — the lawyer need not name the tool): "
     "list_files / read_file / read_matter_files (matter + opted-in Library files), "
     "vault_search / search_vault / grep_files, cite / cite_sources, "
     "write_output / write_deliverable / edit_output (markdown notes), "

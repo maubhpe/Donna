@@ -11,16 +11,18 @@ sys.path.insert(0, str(ROOT.parent.parent / "packages" / "harness"))
 
 from donna_harness.loop import closed_tool_schemas, closed_tools_catalog  # noqa: E402
 from donna_harness.policy import (  # noqa: E402
+    ADMIN_GATED_TOOLS,
     CLOSED_TOOLS,
     LEGACY_SKILLS_FOR_TOOL,
     SKILL_FOR_TOOL,
     assert_closed_tool,
     aliases_for_tool,
+    catalog_tools,
 )
 
 
 def test_skill_for_tool_is_one_to_one() -> None:
-    assert set(SKILL_FOR_TOOL) == CLOSED_TOOLS
+    assert set(SKILL_FOR_TOOL) == catalog_tools()
     for tool, slug in SKILL_FOR_TOOL.items():
         assert tool == slug
 
@@ -28,7 +30,7 @@ def test_skill_for_tool_is_one_to_one() -> None:
 def test_closed_tools_catalog_tools_first() -> None:
     rows = closed_tools_catalog()
     names = [r["name"] for r in rows]
-    assert names == [
+    assert names[:8] == [
         "vault_search",
         "read_file",
         "list_files",
@@ -38,7 +40,8 @@ def test_closed_tools_catalog_tools_first() -> None:
         "cite",
         "produce_office",
     ]
-    assert set(names) == CLOSED_TOOLS
+    assert set(names) == catalog_tools()
+    assert ADMIN_GATED_TOOLS <= set(names)
     by_name = {r["name"]: r for r in rows}
     assert by_name["vault_search"]["skill"] == "vault_search"
     assert "search_vault" in by_name["vault_search"]["aliases"]

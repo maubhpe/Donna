@@ -4,9 +4,10 @@ name: Fetch URL
 version: 1.0.0
 enabled_default: false
 requires_egress: true
-tools: [http_fetch]
+tools: [fetch_url, http_fetch]
 ---
 
 # Fetch URL
 
-Disabled by default. HTTP GET a remote URL only when enabled and the destination passes the fail-closed allowlist.
+Admin-gated. Off by default. HTTP GET a remote URL only when enabled under System Tools
+with an endpoint (or absolute URL), and the destination passes the fail-closed allowlist.

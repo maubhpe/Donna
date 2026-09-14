@@ -31,12 +31,19 @@ def test_production_planner_is_the_loop() -> None:
 
 
 def test_forbidden_tools_denied() -> None:
-    for name in ("web_search", "bash", "fetch_url", "mcp", "http", "graph", "bash_sandbox"):
+    # Egress tools denied when skill Off; bash forever denied.
+    for name in ("web_search", "fetch_url", "mcp", "http", "graph"):
         try:
             assert_closed_tool(name, ALL_SKILLS)
-            raise AssertionError(f"{name} should be denied")
+            raise AssertionError(f"{name} should be denied while Off")
         except ToolDenied as exc:
-            assert name in str(exc) or "off" in str(exc)
+            assert name in str(exc) or "off" in str(exc).lower() or "Admin" in str(exc)
+    for name in ("bash", "bash_sandbox"):
+        try:
+            assert_closed_tool(name, ALL_SKILLS | {"bash", "bash_sandbox"})
+            raise AssertionError(f"{name} should be forever denied")
+        except ToolDenied as exc:
+            assert "bash" in str(exc).lower() or "forever" in str(exc).lower()
 
 
 def test_forbidden_tools_never_execute() -> None:

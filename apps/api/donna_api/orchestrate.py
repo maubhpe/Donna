@@ -478,7 +478,7 @@ def run_specialist(
         text = f"Reviewer scanned files: {names}.\n" + (_format_hits(hits) or "No matching passages.")
     elif worker_type == "researcher":
         denied = box.invoke("web_search", query=query)
-        extra = denied.error or "web_search off"
+        extra = denied.error or "web_search off (Admin-gated)"
         search = box.invoke("vault_search", query=query, k=10)
         hits = (search.data or {}).get("hits") or []
         citations = hits
@@ -510,7 +510,7 @@ def run_specialist(
                         f"You are Donna's {agent.name} ({worker_type}). "
                         f"{agent.instructions or SPECIALIST_INSTRUCTIONS.get(worker_type, LEGAL_WORKER_INSTRUCTIONS)} "
                         "Sandbox is network-off. Closed tools only. Cite vault locators as [n]. "
-                        "Web search, Graph, MCP, and generic HTTP are off."
+                        "Web search, Graph, MCP, and generic HTTP stay off unless Admin enabled them."
                     ),
                 },
                 {"role": "user", "content": f"Assignment: {query}\n\nClosed-tool notes:\n{text}"},

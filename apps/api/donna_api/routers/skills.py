@@ -13,7 +13,15 @@ from donna_api.deps import Actor, get_actor, require_role, settings_dep
 from donna_api.models import AgentBinding, Skill
 from donna_api.skills_catalog import _parse_front_matter
 from donna_api.skills_defaults import default_body_markdown, load_disk_pack
-from donna_api.skills_exec import SkillDenied, assert_skill_runnable, refuse_restricted_enable, render_skill_md, RESTRICTED_SLUGS
+from donna_api.skills_exec import (
+    EGRESS_SKILL_SLUGS,
+    RESTRICTED_SLUGS,
+    SkillDenied,
+    assert_skill_runnable,
+    is_egress_skill,
+    refuse_restricted_enable,
+    render_skill_md,
+)
 from donna_api.tools import ToolDenied, assert_tool_allowed
 
 router = APIRouter(tags=["skills"])
@@ -271,7 +279,7 @@ def create_skill(
             raise HTTPException(status_code=403, detail=str(exc)) from exc
     enabled = body.enabled if slug not in RESTRICTED_SLUGS else False
     closed = body.closed and slug not in RESTRICTED_SLUGS
-    requires = body.requires_egress or slug in RESTRICTED_SLUGS
+    requires = body.requires_egress or slug in RESTRICTED_SLUGS or slug in EGRESS_SKILL_SLUGS
     if slug in RESTRICTED_SLUGS:
         enabled = False
         closed = False
@@ -521,7 +529,7 @@ def inherit_skill(
         body=src.body or "",
         enabled=enabled,
         closed=bool(src.closed) and slug not in RESTRICTED_SLUGS,
-        requires_egress=bool(src.requires_egress) or slug in RESTRICTED_SLUGS,
+        requires_egress=bool(src.requires_egress) or slug in RESTRICTED_SLUGS or slug in EGRESS_SKILL_SLUGS,
         tools_json=getattr(src, "tools_json", None) or "[]",
         builtin=False,
         scope="user",
@@ -576,6 +584,13 @@ def patch_skill(
                 refuse_restricted_enable(s.slug)
             except SkillDenied as exc:
                 raise HTTPException(status_code=403, detail=str(exc)) from exc
+            if is_egress_skill(s.slug) and not actor.has("app_admin"):
+                raise HTTPException(
+                    status_code=403,
+                    detail="only Admin can enable egress tools (System Tools)",
+                )
+            if is_egress_skill(s.slug):
+                s.requires_egress = True
         s.enabled = body.enabled
     audit(db, actor.id, actor.org_id, "skill.patch", "skill", s.id)
     db.commit()
@@ -601,7 +616,15 @@ def enable_skill(
         refuse_restricted_enable(s.slug)
     except SkillDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if is_egress_skill(s.slug) and not actor.has("app_admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="only Admin can enable egress tools (System Tools)",
+        )
     s.enabled = True
+    # Mark requires_egress for gated tools
+    if is_egress_skill(s.slug):
+        s.requires_egress = True
     audit(db, actor.id, actor.org_id, "skill.enable", "skill", s.id)
     db.commit()
     return {"skill": _out(s, config)}

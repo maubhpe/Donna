@@ -1,39 +1,51 @@
-"""Admin-gated connectors. Fresh install cannot call the public web.
+"""Admin-gated connectors. Fresh install cannot call the public web until enabled.
 
-Parked means: catalog exists, every kind starts disabled, and public-web
-kinds (web_search, fetch_url, graph, mcp, http) stay refused even after
-an admin toggle. A later operator can unlock a named *local* kind only.
+TC2: public-web kinds may be Admin-enabled when an endpoint is configured and the
+matching System Tool skill is On. Bash remains forever forbidden in the harness.
 """
 
 from __future__ import annotations
 
-from donna_connectors.policy import DISABLED_KINDS, ConnectorDenied, catalog
+from donna_connectors.policy import (
+    ADMIN_GATED_KINDS,
+    ConnectorDenied,
+    assert_enable_allowed,
+    catalog,
+    endpoint_from_config,
+)
 
-PUBLIC_WEB_KINDS = frozenset(DISABLED_KINDS)
+PUBLIC_WEB_KINDS = frozenset(ADMIN_GATED_KINDS)
 
 
 def fresh_install_can_call_public_web() -> bool:
     return False
 
 
-def enable_allowed(kind: str, *, admin: bool, unlocked: bool = False) -> bool:
-    """Named enable is only for admins, only when unlocked, never for public web."""
+def enable_allowed(kind: str, *, admin: bool, unlocked: bool = True, config_json: str | None = None) -> bool:
+    """Named enable is for admins on gated kinds when an endpoint is present."""
     label = (kind or "").strip().lower()
-    if label in PUBLIC_WEB_KINDS:
+    if label not in PUBLIC_WEB_KINDS:
         return False
-    return bool(admin and unlocked)
+    if not admin:
+        return False
+    if not unlocked:
+        return False
+    return bool(endpoint_from_config(config_json))
 
 
-def assert_may_enable(kind: str, *, admin: bool, unlocked: bool = False) -> None:
-    if not enable_allowed(kind, admin=admin, unlocked=unlocked):
-        raise ConnectorDenied(
-            f"{kind or 'connector'}: parked. Fresh install cannot call the public web. "
-            "Admin unlock does not enable graph/mcp/http/web_search/fetch_url."
-        )
+def assert_may_enable(kind: str, *, admin: bool, unlocked: bool = True, config_json: str | None = None) -> None:
+    if not admin:
+        raise ConnectorDenied(f"{kind or 'connector'}: Admin only")
+    try:
+        assert_enable_allowed(kind, config_json=config_json)
+    except ConnectorDenied:
+        raise
+    if not unlocked:
+        raise ConnectorDenied(f"{kind or 'connector'}: locked")
 
 
 def closed_tools_unchanged() -> tuple[str, ...]:
-    """Assistant closed-tool list must not gain web_search/bash/mcp from this phase."""
+    """Local closed-tool list (egress tools are separate Admin-gated catalog entries)."""
     return (
         "vault_search",
         "read_file",
@@ -42,13 +54,16 @@ def closed_tools_unchanged() -> tuple[str, ...]:
         "write_output",
         "edit_output",
         "cite",
+        "produce_office",
     )
 
 
 def parked_catalog() -> list[dict]:
+    """Catalog view: enable_allowed when Admin could configure an endpoint."""
     items = catalog()
     for item in items:
         item["enabled"] = False
-        item["enable_allowed"] = False
-        item["parked"] = True
+        item["enable_allowed"] = True
+        item["parked"] = False
+        item["default_off"] = True
     return items
