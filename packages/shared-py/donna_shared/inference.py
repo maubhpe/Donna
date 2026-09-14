@@ -6,7 +6,7 @@ import os
 from typing import Any
 from urllib.parse import urlparse
 
-from donna_shared.egress import assert_allowed
+from donna_shared.egress import assert_inference_endpoint
 
 
 class InferenceNotConfigured(RuntimeError):
@@ -23,16 +23,18 @@ def _disable_sdk_telemetry() -> None:
 
 
 def gated_inference_url(url: str, cfg: dict[str, Any]) -> str:
-    """Primary and per-route / fallback URLs use the SAME egress gate.
+    """Primary and per-route / fallback URLs use the inference endpoint gate.
 
-    Empty URLs are refused. allow_public_endpoints cannot be skipped.
+    Empty URLs are refused (no silent public vendor default). Admin-configured
+    public IP:port / hostname base_url is allowed via assert_inference_endpoint;
+    general egress (assert_allowed) stays fail-closed for other outbound paths.
     """
     base_url = str(url or "").strip()
     if not base_url:
         raise InferenceNotConfigured(
             "inference.base_url is empty; refusing to construct a client that would use a vendor default"
         )
-    assert_allowed(base_url, cfg)
+    assert_inference_endpoint(base_url, cfg)
     return base_url
 
 
@@ -60,7 +62,7 @@ def openai_client(cfg: dict[str, Any]):
     never omits it: empty config is an error, and the constructed client's
     resolved host must not become a vendor host that was not configured.
     Per-agent / per-route fallback must call gated_inference_url / openai_client
-    with the same cfg so allow_public_endpoints cannot be skipped.
+    with the same cfg so empty URLs stay fail-closed (no vendor default).
     """
     inference = cfg.get("inference") or {}
     base_url = gated_inference_url(str(inference.get("base_url") or ""), cfg)

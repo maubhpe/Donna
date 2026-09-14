@@ -27,7 +27,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 - Installers do not auto-pull Ollama weights.
 - `egress.allow_public_endpoints` is false and `egress.network_mode` is `private`.
 - Private mode is an **allowlist that fails closed**. A destination that is not on `egress.allowlist` is denied. This is not a public-host denylist.
-- A public hostname also requires `allow_public_endpoints: true` **and** an allowlist entry.
+- A public hostname on **general** egress (S3, vector, Redis) requires `allow_public_endpoints: true` **and** an allowlist entry. **Exception:** Admin-configured inference / Model Provider `base_url` (gateway + discover/test) may be a public IP:port or http(s) host without flipping that flag; empty `base_url` still refuses any call (no OpenAI default).
 - Compose publishes host ports on `app.bind` (default loopback).
 - Object storage default is local MinIO (`s3.driver: minio`). That is S3-compatible storage, not AWS.
 - Native API/web listen on `app.bind` (default `127.0.0.1`), overlay `APP__BIND` or `DONNA_CONTAINER_BIND`. Native never defaults to `0.0.0.0`.

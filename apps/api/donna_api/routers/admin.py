@@ -209,7 +209,7 @@ def delete_provider(
 
 
 def _discover_models(base_url: str, api_key: str, live: dict) -> list[str]:
-    """List models from an allowlisted private OpenAI-compatible (or Ollama tags) endpoint."""
+    """List models from an Admin-gated OpenAI-compatible (or Ollama tags) endpoint."""
     import httpx
 
     base = rewrite_loopback_url(base_url).rstrip("/")
@@ -296,7 +296,7 @@ def discover(
         assert_discover_destination(dest, live)
     except EgressDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    # Discover only after the private-allowlist gate. Public OpenAI is never called.
+    # Discover only after the inference endpoint gate (empty refused; public IP:port OK).
     key = decrypt_secret(p.api_key_enc, config)
     models = _discover_models(dest, key, live)
     prior_embeds = _prior_embed_names(db, p.id)

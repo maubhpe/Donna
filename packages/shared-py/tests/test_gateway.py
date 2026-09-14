@@ -82,10 +82,26 @@ def test_no_public_openai_default(monkeypatch):
         openai_client(cfg)
 
 
-def test_public_host_denied_even_if_listed():
+def test_general_egress_still_denies_public_without_flag():
+    """assert_allowed (S3/vector/etc.) stays fail-closed; inference gate is separate."""
+    from donna_shared.egress import assert_allowed, assert_inference_endpoint
+
     cfg = _cfg(base_url="https://api.openai.com/v1", allowlist=["api.openai.com"], allow_public=False)
-    with pytest.raises(EgressDenied):
-        resolve_route(cfg, "chat")
+    with pytest.raises(EgressDenied, match="allow_public_endpoints"):
+        assert_allowed("https://api.openai.com/v1", cfg)
+    # Admin-configured inference/provider URL may be a public host or IP:port.
+    assert assert_inference_endpoint("https://api.openai.com/v1", cfg) == "api.openai.com"
+    route = resolve_route(cfg, "chat")
+    assert "api.openai.com" in route.base_url
+
+
+def test_public_ip_port_allowed_for_providers():
+    cfg = _cfg(base_url="http://1.2.3.4:8080/v1", allow_public=False, allowlist=["127.0.0.1", "localhost"])
+    route = resolve_route(cfg, "chat")
+    assert route.base_url.startswith("http://1.2.3.4:8080")
+    dest = assert_gateway_endpoint("http://1.2.3.4:8080/v1", cfg)
+    assert "1.2.3.4" in dest
+    assert gated_inference_url("http://1.2.3.4:8080/v1", cfg) == "http://1.2.3.4:8080/v1"
 
 
 def test_post_rewrite_assert_allowed(monkeypatch):
@@ -101,8 +117,11 @@ def test_post_rewrite_assert_allowed(monkeypatch):
     cfg = _cfg(allowlist=["localhost", "127.0.0.1"])
     dest = assert_gateway_endpoint("http://localhost:8000/v1", cfg)
     assert "host.docker.internal" in dest
+    # Private / single-label not on allowlist still denied (inference gate keeps SSRF closed).
     with pytest.raises(EgressDenied):
-        assert_gateway_endpoint("http://evil.example/v1", cfg)
+        assert_gateway_endpoint("http://not-allowlisted:8000/v1", cfg)
+    with pytest.raises(EgressDenied):
+        assert_gateway_endpoint("http://10.9.9.9:8000/v1", cfg)
 
 
 def test_worker_task_class_map():
