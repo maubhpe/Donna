@@ -55,6 +55,11 @@ def closed_tools_unchanged() -> tuple[str, ...]:
         "edit_output",
         "cite",
         "produce_office",
+        "inspect_pdf_form",
+        "fill_pdf_form",
+        "ocr_document",
+        "render_pdf_page",
+        "run_sidecar",
     )
 
 

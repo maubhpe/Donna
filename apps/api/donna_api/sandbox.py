@@ -873,3 +873,234 @@ class Sandbox:
         if src in {"last_answer", "answer", "last_reply", "export_answer"}:
             view["source"] = "last_answer"
         return ToolResult(ok=True, data=view)
+
+    # --- CONST-T2 closed PDF / sidecar tools ---------------------------------
+
+    def _load_pdf_bytes(self, file_id: str = "", **_kwargs) -> tuple[bytes, str]:
+        """Load PDF bytes from Matter file or opted-in Library item."""
+        from donna_api.library_context import library_items_for_run
+        from donna_api.library_store import read_library_item_bytes
+        from donna_api.memory import library_retrievable
+        from donna_api.models import ObjectStoreConfig
+        from donna_api.pdf_closed import is_library_path
+        from donna_api.s3store import get_bytes, target_from_row
+
+        fid = (file_id or str(_kwargs.get("id") or "")).strip()
+        raw_b64 = _kwargs.get("pdf_base64") or _kwargs.get("bytes_base64")
+        if raw_b64:
+            import base64
+
+            try:
+                return base64.b64decode(str(raw_b64)), "inline.pdf"
+            except Exception as exc:
+                raise ValueError(f"invalid pdf_base64: {exc}") from exc
+        raw_bytes = _kwargs.get("pdf_bytes") or _kwargs.get("data")
+        if isinstance(raw_bytes, (bytes, bytearray)):
+            return bytes(raw_bytes), "inline.pdf"
+        if not fid:
+            raise ValueError("file_id required")
+        f = self.db.get(File, fid)
+        if f is not None and f.matter_id == self.matter_id and f.deleted_at is None:
+            if is_library_path(f.object_key):
+                raise ValueError("refused Library-path object key on Matter file")
+            store = (
+                self.db.query(ObjectStoreConfig)
+                .filter(ObjectStoreConfig.org_id == f.org_id, ObjectStoreConfig.is_active.is_(True))
+                .first()
+            )
+            target = target_from_row(store, self.config)
+            data = get_bytes(target, self.config, f.object_key) if f.object_key else b""
+            if not data:
+                raise ValueError("matter PDF has no bytes")
+            return data, (f.filename or "document.pdf")
+        if self.library_retrieval and fid:
+            allowed = {
+                item.id
+                for item, _ in library_items_for_run(
+                    self.db,
+                    self.org_id,
+                    library_on=True,
+                    library_key=self.library_key,
+                    library_id=self.library_id,
+                    library_keys=self.library_keys,
+                    library_ids=self.library_ids,
+                )
+            }
+            item = self.db.get(LibraryItem, fid)
+            if item is not None and item.id in allowed and library_retrievable(item, library_on=True):
+                data = read_library_item_bytes(self.db, self.config, item)
+                if not data:
+                    raise ValueError("library PDF has no bytes")
+                return data, (item.filename or item.title or "library.pdf")
+        raise ValueError("file not found")
+
+    def inspect_pdf_form(self, file_id: str = "", **kwargs) -> ToolResult:
+        from donna_api.pdf_closed import inspect_pdf_bytes
+
+        try:
+            data, fname = self._load_pdf_bytes(file_id, **kwargs)
+            info = inspect_pdf_bytes(data)
+        except Exception as exc:
+            return ToolResult(ok=False, error=f"inspect_pdf_form: {exc}")
+        info["filename"] = fname
+        return ToolResult(ok=True, data=info)
+
+    def fill_pdf_form(
+        self,
+        file_id: str = "",
+        fields: dict | None = None,
+        filename: str = "",
+        dest_path: str = "",
+        **kwargs,
+    ) -> ToolResult:
+        """Fill AcroForm PDF; persist under Matter Outputs only."""
+        from donna_api.pdf_closed import assert_not_library_path, fill_pdf_bytes, is_library_path
+
+        dest = (dest_path or str(kwargs.get("output_path") or kwargs.get("path") or "")).strip()
+        try:
+            assert_not_library_path(dest, label="dest_path")
+        except ValueError as exc:
+            return ToolResult(ok=False, error=str(exc))
+        try:
+            data, src_name = self._load_pdf_bytes(file_id, **kwargs)
+            filled = fill_pdf_bytes(data, fields if isinstance(fields, dict) else kwargs.get("fields"))
+        except Exception as exc:
+            return ToolResult(ok=False, error=f"fill_pdf_form: {exc}")
+        safe_name = (filename or "").strip() or src_name.rsplit(".", 1)[0] + "-filled.pdf"
+        if not safe_name.lower().endswith(".pdf"):
+            safe_name = f"{safe_name}.pdf"
+        if is_library_path(safe_name):
+            return ToolResult(ok=False, error="filename rejects Library lane path")
+        rec = Output(
+            matter_id=self.matter_id,
+            filename=safe_name,
+            mime="application/pdf",
+            text_body="",
+            byte_size=len(filled),
+            created_by=self.actor_id,
+            object_key="",
+        )
+        self.db.add(rec)
+        self.db.flush()
+        stored_key = self._store_output_bytes(rec, filled, safe_name, "application/pdf")
+        key_norm = (stored_key or "").replace("\\", "/")
+        if is_library_path(key_norm):
+            return ToolResult(ok=False, error="refused to write PDF outside Matter outputs (Library path)")
+        if stored_key and not stored_key.startswith("local:"):
+            if "/outputs/" not in key_norm and f"{self.matter_id}/outputs/" not in key_norm:
+                return ToolResult(ok=False, error="PDF fill must use Matter outputs object key")
+        view = self._artifact_view(rec)
+        view["filled"] = True
+        view["format"] = "pdf"
+        view["library_mutated"] = False
+        return ToolResult(ok=True, data=view)
+
+    def ocr_document(self, file_id: str = "", **kwargs) -> ToolResult:
+        _ = file_id, kwargs
+        return ToolResult(ok=False, error="OCR worker not configured")
+
+    def render_pdf_page(
+        self,
+        file_id: str = "",
+        page_index: int = 0,
+        scale: float = 1.5,
+        filename: str = "",
+        **kwargs,
+    ) -> ToolResult:
+        import base64
+
+        from donna_api.pdf_closed import PNG_MIME, render_pdf_page_bytes
+
+        try:
+            data, src_name = self._load_pdf_bytes(file_id, **kwargs)
+            png = render_pdf_page_bytes(data, page_index=int(page_index or 0), scale=float(scale or 1.5))
+        except Exception as exc:
+            return ToolResult(ok=False, error=f"render_pdf_page: {exc}")
+        name = (filename or "").strip() or f"{src_name.rsplit('.', 1)[0]}-p{int(page_index or 0)}.png"
+        if not name.lower().endswith(".png"):
+            name = f"{name}.png"
+        return ToolResult(
+            ok=True,
+            data={
+                "filename": name,
+                "mime": PNG_MIME,
+                "byte_size": len(png),
+                "page_index": int(page_index or 0),
+                "image_base64": base64.b64encode(png).decode("ascii"),
+            },
+        )
+
+    def run_sidecar(
+        self,
+        binary: str = "",
+        args: list | None = None,
+        stdin_text: str = "",
+        **kwargs,
+    ) -> ToolResult:
+        """Allowlisted subprocess only; no shell string; network intentionally unused."""
+        import os
+        import shutil
+        import subprocess
+
+        name = (binary or str(kwargs.get("name") or "")).strip()
+        cfg = self.config.get("sidecar") if isinstance(self.config.get("sidecar"), dict) else {}
+        # Default allowlist starts with docling; explicit empty list = deny all.
+        if "allowlist" in cfg:
+            raw = cfg.get("allowlist")
+            if raw is None:
+                allow = []
+            elif isinstance(raw, str):
+                allow = [p.strip() for p in raw.split(",") if p.strip()]
+            else:
+                allow = [str(p).strip() for p in list(raw) if str(p).strip()]
+        else:
+            allow = ["docling"]
+        if not allow:
+            return ToolResult(ok=False, error="run_sidecar: empty allowlist = deny")
+        if not name or name not in allow:
+            return ToolResult(
+                ok=False,
+                error=f"run_sidecar: binary not allowlisted (allowed={allow})",
+            )
+        base = os.path.basename(name)
+        if base != name or "/" in name or "\\" in name or name in {".", ".."}:
+            return ToolResult(ok=False, error="run_sidecar: path-like binary rejected")
+        exe = shutil.which(base)
+        if not exe:
+            return ToolResult(ok=False, error=f"run_sidecar: {base} not found on PATH")
+        argv = [exe]
+        extra = args if isinstance(args, list) else kwargs.get("args")
+        if isinstance(extra, list):
+            for a in extra:
+                s = str(a)
+                if any(ch in s for ch in "\n;|&`$"):
+                    return ToolResult(ok=False, error="run_sidecar: unsafe argument rejected")
+                argv.append(s)
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", ""),
+            "LANG": os.environ.get("LANG", "C.UTF-8"),
+        }
+        try:
+            completed = subprocess.run(
+                argv,
+                input=(stdin_text or "") or None,
+                capture_output=True,
+                text=True,
+                timeout=float((cfg or {}).get("timeout_sec") or 60),
+                env=env,
+                shell=False,
+                check=False,
+            )
+        except Exception as exc:
+            return ToolResult(ok=False, error=f"run_sidecar failed: {exc}")
+        return ToolResult(
+            ok=completed.returncode == 0,
+            data={
+                "binary": base,
+                "returncode": completed.returncode,
+                "stdout": (completed.stdout or "")[:50000],
+                "stderr": (completed.stderr or "")[:20000],
+            },
+            error="" if completed.returncode == 0 else f"run_sidecar exit {completed.returncode}",
+        )

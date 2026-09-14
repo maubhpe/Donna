@@ -70,7 +70,7 @@ _CLOSED_TOOL_POLICY = (
     "Cite vault locators. Never call bash or bash_sandbox (forever off). "
     "Do not call web_search, fetch_url, graph, mcp, or http unless those tools appear "
     "in this session (Admin must enable them under System Tools with an endpoint). "
-    "Local closed tools (map natural-language asks to these — the lawyer need not name the tool): "
+    "Local closed sandbox tools (map natural-language asks to these — the lawyer need not name the tool): "
     "list_files / read_file / read_matter_files (matter + opted-in Library files), "
     "vault_search / search_vault / grep_files, cite / cite_sources, "
     "write_output / write_deliverable / edit_output (markdown notes), "
@@ -78,7 +78,10 @@ _CLOSED_TOOL_POLICY = (
     "or template_name such as form_f8 from Forms Library with matter/client fields). "
     "Aliases fill_form / fill_template / draft_docx / draft_office also call produce_office. "
     "When the lawyer asks to fill a form or template from the Forms Library, call produce_office "
-    "(with template_name or template_item_id) — do not ask them for the exact tool name."
+    "(with template_name or template_item_id) — do not ask them for the exact tool name. "
+    "PDF AcroForm inspect/fill: inspect_pdf_form / fill_pdf_form (filled PDF → Matter Outputs only). "
+    "render_pdf_page for page images; ocr_document until OCR worker configured; "
+    "run_sidecar only for allowlisted binaries (docling)."
 )
 
 

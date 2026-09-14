@@ -18,7 +18,7 @@ from donna_harness.policy import (
     resolve_tool as canonical_tool,
 )
 
-WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable", "produce_office", "draft_docx", "draft_office", "fill_form", "fill_template", "form_fill", "produce_docx"})
+WRITE_TOOLS = frozenset({"write_output", "edit_output", "write_deliverable", "produce_office", "draft_docx", "draft_office", "fill_form", "fill_template", "form_fill", "produce_docx", "fill_pdf_form"})
 MAX_STEPS = 8
 
 InvokeTool = Callable[..., Any]
@@ -93,6 +93,11 @@ _TOOL_HELP = {
     "fill_template": "Alias of produce_office for Library Form-Template fill.",
     "form_fill": "Alias of produce_office for Library Form-Template fill.",
     "produce_docx": "Alias of produce_office.",
+    "inspect_pdf_form": "Inspect PDF AcroForm field names/types/values (local; Matter or Library read).",
+    "fill_pdf_form": "Fill PDF AcroForm fields and write Matter Outputs only ({matter_id}/outputs/). Never Library.",
+    "ocr_document": "OCR a document (fail-closed until an OCR worker is configured).",
+    "render_pdf_page": "Rasterize one PDF page to PNG image bytes (local).",
+    "run_sidecar": "Run an allowlisted local sidecar binary (default: docling). Empty allowlist denies. No shell string; network off.",
     "web_search": "Admin-gated: query a configured search endpoint (Off until Admin enables + endpoint).",
     "fetch_url": "Admin-gated: HTTP GET a URL via configured fetch connector (Off until Admin enables + endpoint).",
     "http_fetch": "Alias of fetch_url.",
@@ -133,6 +138,11 @@ _CATALOG_ORDER = (
     "edit_output",
     "cite",
     "produce_office",
+    "inspect_pdf_form",
+    "fill_pdf_form",
+    "ocr_document",
+    "render_pdf_page",
+    "run_sidecar",
     "web_search",
     "fetch_url",
     "graph",
@@ -275,6 +285,31 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
             "fields": {"type": "object"},
             "source": {"type": "string"},
         },
+        "inspect_pdf_form": {
+            "file_id": {"type": "string", "description": "Matter file id (or Library item id when Library opted in)"},
+            "filename": {"type": "string"},
+        },
+        "fill_pdf_form": {
+            "file_id": {"type": "string"},
+            "fields": {"type": "object", "description": "AcroForm field name → value"},
+            "filename": {"type": "string", "description": "Output filename under Matter Outputs"},
+            "dest_path": {"type": "string", "description": "Optional path hint; Library paths are rejected"},
+        },
+        "ocr_document": {
+            "file_id": {"type": "string"},
+            "filename": {"type": "string"},
+        },
+        "render_pdf_page": {
+            "file_id": {"type": "string"},
+            "page_index": {"type": "integer", "description": "0-based page index"},
+            "scale": {"type": "number"},
+            "filename": {"type": "string"},
+        },
+        "run_sidecar": {
+            "binary": {"type": "string", "description": "Allowlisted sidecar name (e.g. docling)"},
+            "args": {"type": "array", "description": "Argument list (no shell string)"},
+            "stdin_text": {"type": "string"},
+        },
         "web_search": {"query": {"type": "string"}, "k": {"type": "integer"}},
         "fetch_url": {"url": {"type": "string"}},
         "http_fetch": {"url": {"type": "string"}},
@@ -308,6 +343,11 @@ def closed_tool_schemas(enabled_slugs: set[str] | None = None) -> list[dict]:
         "fill_template": [],
         "form_fill": [],
         "produce_docx": [],
+        "inspect_pdf_form": [],
+        "fill_pdf_form": ["fields"],
+        "ocr_document": [],
+        "render_pdf_page": [],
+        "run_sidecar": ["binary"],
         "web_search": ["query"],
         "fetch_url": ["url"],
         "http_fetch": ["url"],
@@ -398,7 +438,7 @@ def run_tool_loop(
                 }
             )
             canon = canonical_tool(call["name"])
-            if canon in {"write_output", "edit_output", "produce_office"} and isinstance(result, dict):
+            if canon in {"write_output", "edit_output", "produce_office", "fill_pdf_form"} and isinstance(result, dict):
                 box.artifacts.append(result)
         box.pending_writes = []
         box.status = "running"
@@ -435,7 +475,7 @@ def run_tool_loop(
                 box.messages.append({"role": "tool", "name": name, "content": str(exc)})
                 continue
             call = {**call, "name": canon}
-            if require_approve_writes and canon in {"write_output", "edit_output", "produce_office"}:
+            if require_approve_writes and canon in {"write_output", "edit_output", "produce_office", "fill_pdf_form"}:
                 held.append(call)
                 box.events.append(
                     {
@@ -455,7 +495,7 @@ def run_tool_loop(
                     "skill": SKILL_FOR_TOOL.get(canon) or canon,
                 }
             )
-            if canon in {"write_output", "edit_output", "produce_office"} and isinstance(result, dict):
+            if canon in {"write_output", "edit_output", "produce_office", "fill_pdf_form"} and isinstance(result, dict):
                 box.artifacts.append(result)
         if held:
             box.pending_writes = held

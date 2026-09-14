@@ -19,6 +19,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 | `auth` | Session/CSRF secrets, cookie flags, OIDC hook fields |
 | `egress` | `network_mode: private`, `allow_public_endpoints: false`, fail-closed `allowlist` |
 | `pcai` | Namespace, image tag, Istio host/gateway, Kyverno vendor-service label, MLIS / KB / object storage URLs |
+| `sidecar` | Optional. `allowlist` of local binaries for `run_sidecar` (default `[docling]`; **empty list = deny all**). `timeout_sec` optional. No shell string; network off. |
 
 ## Private defaults
 

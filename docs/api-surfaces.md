@@ -69,7 +69,7 @@ Human install and product overview live in the root [README](../README.md). This
 ## Legal Assistant run posture (shipped)
 
 - Lawyer talks **only** to Legal Assistant (product UI label). Runs are always **Single** — there is no Team / Workforce chip in the composer.
-- Composer visible chips: **Prompts** | **Playbook** | **Workflow** (≤4). Cite and Libraries live under Prompts.
+- Composer visible chips: **Prompts** | **Playbook** | **Workflow** | **Fill** | **Preview**. Cite and Libraries live under Prompts. Preview/Fill may load vault bytes via existing `/v1/files/…` (and Library content) API routes; persist only through Matter Outputs.
 - Sequenced multi-step matter jobs belong in **Workflows** (visual canvas edit + run), not a recycled Team toggle.
 - Send is approval (no plan-interrupt / Approve & run gate). Firm Library publish stays explicit Promote approve/reject.
 - Legacy `workforce=true` journal APIs may still exist in the tree for older cuts — do **not** document or revive them as the lawyer-facing path.
@@ -95,3 +95,14 @@ Human install and product overview live in the root [README](../README.md). This
 python -m donna_api
 curl -sS http://127.0.0.1:8080/health
 ```
+
+## Closed tools (CONST-T2)
+
+Sandbox invoke exposes Constitution **A** closed tools (skill-gated) including PDF helpers:
+
+- `inspect_pdf_form` / `fill_pdf_form` — AcroForm inspect/fill via pypdf; fill writes `{matter_id}/outputs/` only (Library paths rejected).
+- `render_pdf_page` — page → PNG bytes (pypdfium2).
+- `ocr_document` — fail-closed stub until OCR worker configured.
+- `run_sidecar` — argv subprocess for allowlisted binaries (default `docling`); empty allowlist denies; no shell string.
+
+Constitution **B** Admin-gated egress tools remain default Off (see System Tools). `bash` / `bash_sandbox` forever denied.

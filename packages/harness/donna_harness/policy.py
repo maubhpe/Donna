@@ -12,6 +12,12 @@ CLOSED_TOOLS = {
     "edit_output",
     "cite",
     "produce_office",
+    # CONST-T2 closed baseline A (always catalogued; skill-gated)
+    "inspect_pdf_form",
+    "fill_pdf_form",
+    "ocr_document",
+    "render_pdf_page",
+    "run_sidecar",
 }
 
 # Forever-forbidden: cannot be Admin-enabled (TC2 keeps bash closed).
@@ -43,6 +49,11 @@ SKILL_FOR_TOOL = {
     "edit_output": "edit_output",
     "cite": "cite",
     "produce_office": "produce_office",
+    "inspect_pdf_form": "inspect_pdf_form",
+    "fill_pdf_form": "fill_pdf_form",
+    "ocr_document": "ocr_document",
+    "render_pdf_page": "render_pdf_page",
+    "run_sidecar": "run_sidecar",
     "web_search": "web_search",
     "fetch_url": "fetch_url",
     "graph": "graph",

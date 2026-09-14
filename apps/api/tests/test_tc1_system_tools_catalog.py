@@ -30,7 +30,7 @@ def test_skill_for_tool_is_one_to_one() -> None:
 def test_closed_tools_catalog_tools_first() -> None:
     rows = closed_tools_catalog()
     names = [r["name"] for r in rows]
-    assert names[:8] == [
+    assert names[:13] == [
         "vault_search",
         "read_file",
         "list_files",
@@ -39,6 +39,11 @@ def test_closed_tools_catalog_tools_first() -> None:
         "edit_output",
         "cite",
         "produce_office",
+        "inspect_pdf_form",
+        "fill_pdf_form",
+        "ocr_document",
+        "render_pdf_page",
+        "run_sidecar",
     ]
     assert set(names) == catalog_tools()
     assert ADMIN_GATED_TOOLS <= set(names)
@@ -73,12 +78,22 @@ def test_one_to_one_skill_enables_without_legacy() -> None:
     assert "grep_files" not in names
 
 
+_OWN_SLUG_ONLY = {
+    "produce_office",
+    "inspect_pdf_form",
+    "fill_pdf_form",
+    "ocr_document",
+    "render_pdf_page",
+    "run_sidecar",
+}
+
+
 def test_legacy_map_covers_closed_tools() -> None:
     for tool in CLOSED_TOOLS:
-        if tool == "produce_office":
+        if tool in _OWN_SLUG_ONLY:
             continue
-        # produce_office may rely on own slug only; others have legacy packs historically.
-        assert tool in LEGACY_SKILLS_FOR_TOOL or tool == "produce_office"
+        # Newer 1:1 tools rely on own slug only; original eight keep legacy packs.
+        assert tool in LEGACY_SKILLS_FOR_TOOL
 
 
 def test_new_tool_skill_packs_on_disk() -> None:
@@ -92,6 +107,11 @@ def test_new_tool_skill_packs_on_disk() -> None:
         "edit_output",
         "cite",
         "produce_office",
+        "inspect_pdf_form",
+        "fill_pdf_form",
+        "ocr_document",
+        "render_pdf_page",
+        "run_sidecar",
     ):
         path = root / slug / "SKILL.md"
         assert path.is_file(), path

@@ -35,6 +35,11 @@ SKILL_TO_TOOLS = {
     "edit_output": ["edit_output"],
     "cite": ["cite"],
     "produce_office": ["produce_office"],
+    "inspect_pdf_form": ["inspect_pdf_form"],
+    "fill_pdf_form": ["fill_pdf_form"],
+    "ocr_document": ["ocr_document"],
+    "render_pdf_page": ["render_pdf_page"],
+    "run_sidecar": ["run_sidecar"],
     # Legacy packs (back-compat)
     "read_matter_files": ["read_file", "list_files"],
     "search_vault": ["vault_search", "grep_files"],

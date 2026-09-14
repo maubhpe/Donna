@@ -170,3 +170,8 @@ pcai:
   virtualService:
     endpoint: ""
     istioGateway: ""
+
+# CONST-T2: allowlisted local sidecars for run_sidecar (empty allowlist = deny).
+# sidecar:
+#   allowlist: [docling]
+#   timeout_sec: 60

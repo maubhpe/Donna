@@ -19,7 +19,7 @@ Donna is a local-first Harvey.AI-like legal work platform. The model is replacea
 | Control plane | API owns policy. UI never talks to models, S3, or the vector DB. |
 | Data plane | Object store holds blobs. Vector DB holds embeddings. Postgres holds metadata. |
 | Inference | Operator-configured private endpoint via LiteLLM-class task-class routes. Empty by default (no public OpenAI / no phone-home). |
-| Sandbox (P1+) | Matter snapshot; documents read-only; **Matter Outputs** writable (`{matter_id}/outputs/…`); Library shelf read-only for templates/sources; network off. |
+| Sandbox (P1+) | Matter snapshot; documents read-only; **Matter Outputs** write lane only (`{matter_id}/outputs/…`); Library shelf never written (templates/sources read-only); network off. Preview/Fill may fetch vault bytes through the API (UI never talks to models or the vector DB). |
 | Egress | Fail-closed allowlist on every outbound call, including OpenAI SDK, gateway routes, and per-agent fallback (assert after loopback rewrite). |
 
 ## Processes
@@ -32,7 +32,7 @@ Donna is a local-first Harvey.AI-like legal work platform. The model is replacea
 - `packages/skills` — pack loader for `skills/*/SKILL.md`.
 - `packages/connectors` — Graph, MCP, generic HTTP, web_search, fetch_url remain off; enable refused.
 - `apps/office` — Word task pane served at `/office` on the API.
-- `skills/*/SKILL.md` — catalog packs (firm + system). Closed tools (sandbox allowlist): `vault_search`, `read_file`, `list_files`, `grep_files`, `write_output`, `edit_output`, `cite`, `produce_office`. Typical enabled packs: read_matter_files, search_vault, cite_sources, write_deliverable, produce_office (DOCX/XLSX/PPTX/CSV + Library Form-Template fill; NL aliases such as fill_form / draft_docx). Admin-gated egress (default Off until System Tools enable + endpoint): web_search, fetch_url, graph, mcp, http. Forever forbidden: bash, bash_sandbox. Administration → **System Tools** is a Tools-first catalog (one card per closed tool; influence editable; aliases secondary). Administration → **Skills** Enable/Disable gates firm packs into Legal Assistant runs. Workflow stage binds use the same closed catalog.
+- `skills/*/SKILL.md` — catalog packs (firm + system). **Constitution A — closed tools** (always catalogued; skill-gated; sandbox allowlist): `vault_search`, `read_file`, `list_files`, `grep_files`, `write_output`, `edit_output`, `cite`, `produce_office`, plus CONST-T2 PDF/sidecar: `inspect_pdf_form`, `fill_pdf_form`, `ocr_document`, `render_pdf_page`, `run_sidecar`. Typical enabled packs include read_matter_files, search_vault, cite_sources, write_deliverable, produce_office (DOCX/XLSX/PPTX/CSV + Library Form-Template fill; NL aliases such as fill_form / draft_docx). **Constitution B — Admin-gated egress** (default Off until System Tools enable + endpoint): web_search, fetch_url, graph, mcp, http. Forever forbidden: bash, bash_sandbox. Administration → **System Tools** is a Tools-first catalog (one card per closed + gated tool; influence editable; aliases secondary). Administration → **Skills** Enable/Disable gates firm packs into Legal Assistant runs. Workflow stage binds use the same closed catalog.
 
 ## Multi-agent
 
@@ -40,4 +40,14 @@ Lawyers chat with **Legal Assistant** (default Chat Agent instructions). LA plan
 
 ## Phases on disk
 
-Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Office/PDF read from Matter and Library; produce/fill → Matter Outputs only; Admin Skills / Models; Chat Agent / Worker Agent name/instructions under User → Settings; Review Tables; Workflows canvas; Word add-in path; connectors off until named.
+Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Office/PDF read from Matter and Library; produce/fill (Office + PDF AcroForm) → Matter Outputs only (Library never written); Admin Skills / Models / System Tools; **Chat Agent / Worker Agent** name/instructions under **User → Settings** (no Agents admin door); composer chips **Prompts | Playbook | Workflow | Fill | Preview**; Review Tables; Workflows canvas; Word add-in path; Admin-gated egress off until named.
+
+## Constitution tools (A / B)
+
+| Tier | Behaviour |
+| --- | --- |
+| **A — Closed** | Always in the System Tools catalog; skill-gated; local/network-off sandbox. Includes the original eight plus PDF inspect/fill/render, OCR stub, and allowlisted `run_sidecar`. |
+| **B — Admin-gated** | Default **Off**. Admin enables under System Tools and configures an endpoint (web_search, fetch_url, graph, mcp, http). Fail-closed until both skill On and endpoint present. |
+| **Forever forbidden** | `bash`, `bash_sandbox` — Admin cannot enable. |
+
+Write lane lock: filled/produced bytes land under `{matter_id}/outputs/…` only. Library object keys are rejected on write.

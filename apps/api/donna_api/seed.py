@@ -49,6 +49,11 @@ DEFAULT_TOOL_SKILLS = [
         True,
         "Closed tool: DOCX/XLSX/PPTX/CSV produce and Library Form-Template fill.",
     ),
+    ("inspect_pdf_form", "Inspect PDF form", True, True, "Closed tool: inspect PDF AcroForm fields."),
+    ("fill_pdf_form", "Fill PDF form", True, True, "Closed tool: fill PDF AcroForm → Matter Outputs only."),
+    ("ocr_document", "OCR document", True, True, "Closed tool: OCR (fail-closed until worker configured)."),
+    ("render_pdf_page", "Render PDF page", True, True, "Closed tool: rasterize PDF page to PNG bytes."),
+    ("run_sidecar", "Run sidecar", True, True, "Closed tool: allowlisted local sidecar (docling)."),
 ]
 DEFAULT_LEGACY_TOOL_SKILLS = [
     ("read_matter_files", "Read matter files", True, True, "Legacy pack: gates read_file / list_files."),
@@ -277,6 +282,11 @@ def seed_all(db: Session, config: dict) -> None:
                     "edit_output",
                     "cite",
                     "produce_office",
+                    "inspect_pdf_form",
+                    "fill_pdf_form",
+                    "ocr_document",
+                    "render_pdf_page",
+                    "run_sidecar",
                     # Legacy packs remain enable-gates when present.
                     "read_matter_files",
                     "search_vault",
