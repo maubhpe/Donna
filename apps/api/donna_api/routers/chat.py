@@ -65,6 +65,9 @@ class ChatIn(BaseModel):
     run: bool = True
     step_ids: list[str] = []
     steps: list[PlanStepIn] = []
+    # LF1: lawyer LA model override — picker id ``providerId::modelName`` (or bare name).
+    # Empty keeps Legal Assistant agent binding. Invalid selection → 400 (not ignored).
+    model_name: str = ""
     # cw-6 / B5: Team = specialist plan path; Single (default) = Counsel tool loop
     workforce: bool = False
     # L4/F3/U1: Library shelf opt-in for this run (Legal Assistant Library multi-select).
@@ -219,14 +222,22 @@ def _cos(db: Session, org_id: str) -> Agent:
     return agent
 
 
-def _provider_pair(db: Session, config: dict, agent: Agent) -> tuple[str, str, str, str, str, str]:
+def _provider_pair(
+    db: Session,
+    config: dict,
+    agent: Agent,
+    *,
+    model_override: str = "",
+    provider_id_override: str = "",
+) -> tuple[str, str, str, str, str, str]:
     inf = _inf(config)
     base = str(inf.get("base_url") or "")
     key = str(inf.get("api_key") or "")
-    model = agent.model_name or str(inf.get("chat_model") or inf.get("model") or "")
+    model = (model_override or "").strip() or agent.model_name or str(inf.get("chat_model") or inf.get("model") or "")
     fb_base = fb_key = fb_model = ""
-    if agent.provider_id:
-        p = db.get(Provider, agent.provider_id)
+    primary_id = (provider_id_override or "").strip() or agent.provider_id
+    if primary_id:
+        p = db.get(Provider, primary_id)
         if p and p.enabled:
             base = p.base_url or base
             key = decrypt_secret(p.api_key_enc, config) or key
@@ -795,8 +806,36 @@ def chat_stream(
     if not actor.has("reviewer"):
         raise HTTPException(status_code=403, detail="viewers cannot chat")
     cos = _cos(db, actor.org_id)
-    base, key, model, fb_base, fb_key, fb_model = _provider_pair(db, config, cos)
-    display_model = model or "unconfigured"
+    override_provider_id = ""
+    override_model = ""
+    display_model = ""
+    raw_pick = (body.model_name or "").strip()
+    if raw_pick:
+        from donna_api.role_models import ModelsError, picker_id_for, resolve_assistant_chat_model
+
+        try:
+            resolved = resolve_assistant_chat_model(db, actor.org_id, raw_pick)
+        except ModelsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if resolved:
+            override_provider_id = str(resolved["provider_id"] or "")
+            override_model = str(resolved["model_name"] or "")
+            display_model = str(resolved["picker_id"] or picker_id_for(override_provider_id, override_model))
+    base, key, model, fb_base, fb_key, fb_model = _provider_pair(
+        db,
+        config,
+        cos,
+        model_override=override_model,
+        provider_id_override=override_provider_id,
+    )
+    if not display_model:
+        from donna_api.role_models import picker_id_for
+
+        # Prefer picker id so the robot Select can show the model that actually ran.
+        display_model = picker_id_for(
+            override_provider_id or cos.provider_id,
+            model or cos.model_name,
+        )
     convo = _ensure_convo(db, matter, actor, body.conversation_id, body.text or "Thread", cos.id, display_model)
     user_msg = Message(conversation_id=convo.id, role="user", content=body.text)
     db.add(user_msg)
@@ -840,6 +879,8 @@ def chat_stream(
                 library_id=body.selected_library_id(),
                 library_keys=body.selected_library_keys(),
                 library_ids=body.selected_library_ids(),
+                model_name=override_model,
+                provider_id=override_provider_id,
             )
         except (InferenceNotConfigured, EgressDenied) as exc:
             counsel_view = {
@@ -972,6 +1013,8 @@ def chat_stream(
     stored_cos_id = cos.id
     stored_counsel = counsel_view
     stored_use_counsel = use_counsel
+    stored_model_override = override_model
+    stored_provider_override = override_provider_id
 
     def gen():
         yield _sse(
@@ -1036,6 +1079,8 @@ def chat_stream(
                             notes=stored_notes,
                             history=stored_history,
                             usage_out=usage_out,
+                            model_override=stored_model_override,
+                            provider_id_override=stored_provider_override,
                         ):
                             parts.append(token)
                             yield _sse({"type": "token", "text": token})

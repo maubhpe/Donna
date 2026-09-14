@@ -313,3 +313,69 @@ def apply_patch(
     else:
         raise ModelsError("nothing to update")
     return list_models_admin(db, org_id)
+
+
+def parse_assistant_picker_id(raw: str) -> tuple[str, str]:
+    """Split picker id ``providerId::modelName`` → (provider_id, model_name).
+
+    Bare model names return ``("", name)``. Empty / unconfigured → ``("", "")``.
+    """
+    text = (raw or "").strip()
+    if not text or text.lower() == "unconfigured":
+        return "", ""
+    if "::" in text:
+        pid, _, name = text.partition("::")
+        return pid.strip(), name.strip()
+    return "", text
+
+
+def picker_id_for(provider_id: str | None, model_name: str | None) -> str:
+    """Canonical LA picker id when both halves are known."""
+    pid = (provider_id or "").strip()
+    name = (model_name or "").strip()
+    if pid and name:
+        return f"{pid}::{name}"
+    return name or "unconfigured"
+
+
+def resolve_assistant_chat_model(
+    db: Session,
+    org_id: str,
+    raw: str,
+) -> dict | None:
+    """Resolve a lawyer LA model override against Admin-enabled assistant models.
+
+    Accepts picker id ``providerId::modelName`` or a bare model name.
+    Returns ``{provider_id, model_name, picker_id}`` or ``None`` when raw is empty
+    (caller keeps agent binding). Raises ``ModelsError`` when a non-empty selection
+    cannot be matched to an enabled assistant model (do not silently ignore UI).
+    """
+    text = (raw or "").strip()
+    if not text or text.lower() == "unconfigured":
+        return None
+    pid, name = parse_assistant_picker_id(text)
+    enabled = list_assistant_picker(db, org_id)
+    if not enabled:
+        raise ModelsError("no Admin-enabled assistant models available")
+    hit = None
+    if pid and name:
+        hit = next((m for m in enabled if m["provider_id"] == pid and m["name"] == name), None)
+        if hit is None:
+            # Exact picker id match (covers label-stable ids).
+            hit = next((m for m in enabled if m["id"] == text), None)
+    elif name:
+        # Bare model name: unique match preferred; first match if unique-by-name.
+        same = [m for m in enabled if m["name"] == name]
+        if len(same) == 1:
+            hit = same[0]
+        elif len(same) > 1:
+            raise ModelsError(f"model {name!r} is ambiguous; pick providerId::modelName")
+        else:
+            hit = next((m for m in enabled if m["id"] == text or m["label"] == text), None)
+    if hit is None:
+        raise ModelsError("selected model is not an Admin-enabled assistant model")
+    return {
+        "provider_id": hit["provider_id"],
+        "model_name": hit["name"],
+        "picker_id": hit["id"],
+    }

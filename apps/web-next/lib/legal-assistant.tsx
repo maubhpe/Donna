@@ -17,6 +17,7 @@ import { queryKeys } from "./query";
 import * as Icon from "./icons";
 import { lastOpenMatter, type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ArtifactChip, type ChatEvent, type CitationPin } from "./stream";
+import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
 
 type AgentRow = {
   id: string;
@@ -45,6 +46,14 @@ type PlanStep = {
   detail?: string;
   status?: string;
   order?: number;
+};
+
+type DebugEvent = {
+  type: string;
+  name?: string;
+  status?: string;
+  error?: string;
+  skill?: string;
 };
 
 type JournalRun = {
@@ -190,6 +199,8 @@ const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
 /** Legacy L4 on/off flag — migrated once into LIBRARY_COLLECTION_KEYS. */
 const LIBRARY_KEY_LEGACY = "donna.libraryRetrievalOn";
 export const ASSISTANT_DEBUG_KEY = "donna.assistantDebug";
+/** Sticky LA robot-picker model (picker id ``providerId::modelName``). */
+export const ASSISTANT_MODEL_KEY = "donna.assistantModel";
 const LIBRARY_NONE = "none";
 const PLAYBOOK_NONE = "none";
 const WORKFLOW_NONE = "none";
@@ -220,6 +231,39 @@ function persistLibraryKeys(keys: string[]) {
   } catch {
     /* ignore */
   }
+}
+
+function readStoredAssistantModel(): string {
+  try {
+    return (localStorage.getItem(ASSISTANT_MODEL_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function persistAssistantModel(id: string) {
+  try {
+    const v = (id || "").trim();
+    if (!v || v === "unconfigured") localStorage.removeItem(ASSISTANT_MODEL_KEY);
+    else localStorage.setItem(ASSISTANT_MODEL_KEY, v);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Map meta/stream model (picker id or bare name) onto an option id for the robot Select. */
+function mapReturnedModel(returned: string, options: AssistantModel[], fallback: string): string {
+  const raw = (returned || "").trim();
+  if (!raw) return fallback;
+  const hit =
+    options.find((o) => o.id === raw) ||
+    options.find((o) => o.name === raw) ||
+    options.find((o) => o.label === raw);
+  if (hit) return hit.id;
+  // Keep sticky picker when server echoed a bare name that still matches current selection.
+  const cur = options.find((o) => o.id === fallback);
+  if (cur && (cur.name === raw || cur.label === raw)) return cur.id;
+  return raw;
 }
 
 function libraryControlLabel(keys: string[], collections: LibraryCollection[]): string {
@@ -328,6 +372,7 @@ export function LegalAssistant({
   const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
   const libraryMenuRef = useRef<HTMLDivElement>(null);
   const [debugOn, setDebugOn] = useState(false);
+  const [debugEvents, setDebugEvents] = useState<DebugEvent[]>([]);
   const [runWorkforce, setRunWorkforce] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteTitle, setPromoteTitle] = useState("");
@@ -385,7 +430,7 @@ export function LegalAssistant({
     const el = threadRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages, pending, planSteps, planStatus, error, promoteProposals, promoteOpen]);
+  }, [messages, pending, planSteps, planStatus, error, promoteProposals, promoteOpen, debugEvents, debugOn]);
 
   function dismissVaultHint() {
     setShowVaultHint(false);
@@ -408,6 +453,7 @@ export function LegalAssistant({
     setRunId("");
     setJournalRunId("");
     setRunSource("");
+    setDebugEvents([]);
     setRunWorkforce(false);
     setPromoteOpen(false);
     setPromotePreview("");
@@ -440,8 +486,9 @@ export function LegalAssistant({
     );
     if (hist.model_name) {
       setModel((cur) => {
-        const hit = models.find((o) => o.id === hist.model_name || o.name === hist.model_name);
-        return hit?.id || hist.model_name || cur;
+        const next = mapReturnedModel(hist.model_name || "", models, cur);
+        persistAssistantModel(next);
+        return next;
       });
     }
   }, []);
@@ -482,8 +529,11 @@ export function LegalAssistant({
       if (latest) {
         setConvoId(latest.id);
         if (latest.model_name) {
-          const hit = models.find((o) => o.id === latest.model_name || o.name === latest.model_name);
-          setModel(hit?.id || latest.model_name);
+          setModel((cur) => {
+            const next = mapReturnedModel(latest.model_name || "", models, cur);
+            persistAssistantModel(next);
+            return next;
+          });
         }
         await loadConversation(latest.id);
       }
@@ -526,11 +576,19 @@ export function LegalAssistant({
     }));
     const options = (picker.models || []).filter((m) => m.id && m.label);
     setModels(options.length ? options : [{ id: "unconfigured", label: "unconfigured", name: "unconfigured" }]);
+    const sticky = readStoredAssistantModel();
+    const stickyHit = sticky
+      ? options.find((o) => o.id === sticky) || options.find((o) => o.name === sticky)
+      : undefined;
     const preferred =
+      stickyHit ||
       options.find((o) => o.provider_id && o.provider_id === cos?.provider_id && o.name === cos?.model_name) ||
       options.find((o) => o.name === cos?.model_name) ||
       options[0];
-    if (preferred) setModel(preferred.id);
+    if (preferred) {
+      setModel(preferred.id);
+      persistAssistantModel(preferred.id);
+    }
 
     let all = await queryClient.fetchQuery({
       queryKey: queryKeys.matters.all,
@@ -611,12 +669,15 @@ export function LegalAssistant({
     }
     let assistant = "";
     try {
+      setDebugEvents([]);
       await streamChat(
         matterId,
         {
           text,
           conversation_id: convoId || null,
           run: true,
+          // LF1: pass robot-picker selection (providerId::modelName) — API must not ignore it.
+          model_name: model || "",
           // WF1: always Single (Counsel tool loop); Team toggle removed.
           workforce: false,
           // U1: Library multi-select → opt-in when any collection chosen (None = off).
@@ -630,8 +691,27 @@ export function LegalAssistant({
         (ev: ChatEvent) => {
           if (ev.type === "meta") {
             if (ev.conversation_id) setConvoId(ev.conversation_id);
-            if (ev.model) setModel(ev.model);
+            if (ev.model) {
+              setModel((cur) => {
+                const next = mapReturnedModel(ev.model || "", models, cur);
+                persistAssistantModel(next);
+                return next;
+              });
+            }
             if (ev.run_id) setRunId(ev.run_id);
+          }
+          if (ev.type === "tool" || ev.type === "tool_denied" || ev.type === "interrupt") {
+            const raw = ev as ChatEvent & { name?: string; status?: string; error?: string; skill?: string };
+            setDebugEvents((prev) => [
+              ...prev,
+              {
+                type: ev.type,
+                name: raw.name || "",
+                status: raw.status || (ev.type === "tool_denied" ? "denied" : ""),
+                error: raw.error,
+                skill: raw.skill,
+              },
+            ]);
           }
           if (ev.type === "plan") {
             const nested = (ev as ChatEvent & { plan?: { steps?: PlanStep[] } }).plan?.steps;
@@ -704,7 +784,13 @@ export function LegalAssistant({
           }
           if (ev.type === "done") {
             if (ev.conversation_id) setConvoId(ev.conversation_id);
-            if (ev.model) setModel(ev.model);
+            if (ev.model) {
+              setModel((cur) => {
+                const next = mapReturnedModel(ev.model || "", models, cur);
+                persistAssistantModel(next);
+                return next;
+              });
+            }
             if (ev.run_id) setRunId(ev.run_id);
             if (ev.status) setPlanStatus(ev.status);
           }
@@ -1347,6 +1433,45 @@ export function LegalAssistant({
                 )}
               </p>
             ) : null}
+
+        {debugOn && (debugEvents.length > 0 || planSteps.length > 0) ? (
+          <div className="history-debug chat-plan" aria-label="LA debug timeline">
+            <div className="chat-plan-head">
+              <strong>Debug</strong>
+              <span className="muted chat-plan-status">
+                {models.find((o) => o.id === model)?.label || model || "model"}
+                {runId ? ` · run ${runId.slice(0, 8)}` : ""}
+              </span>
+            </div>
+            {debugEvents.length ? (
+              <ul className="workflow-steps" style={{ listStyle: "none", padding: 0 }}>
+                {debugEvents.map((ev, i) => (
+                  <li key={`${ev.type}-${ev.name}-${i}`} className="chat-step-card">
+                    <div className="chat-step-card-head">
+                      <strong>{ev.name || ev.type}</strong>
+                      <span className="muted">{ev.status || ev.type}</span>
+                    </div>
+                    {ev.skill ? <p className="chat-step-card-body">skill: {ev.skill}</p> : null}
+                    {ev.error ? <p className="chat-step-card-body err">{ev.error}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">No tool events on this turn yet.</p>
+            )}
+            <WorkerTimeline
+              items={itemsFromWorkerEvents(
+                debugEvents.map((ev) => ({
+                  worker_id: "counsel",
+                  tool: ev.name || ev.type,
+                  status: ev.status || ev.type,
+                })),
+              )}
+              title="Tool timeline"
+            />
+          </div>
+        ) : null}
+
             {planSteps.map((s) => (
               <div key={s.id} className="chat-step-card">
                 <div className="chat-step-card-head">
@@ -1585,10 +1710,28 @@ export function LegalAssistant({
               <Icon.Plus />
             </Button>
 
+            <Button
+              variant={debugOn ? "default" : "secondary"}
+              size="sm"
+              type="button"
+              aria-pressed={debugOn}
+              title={
+                debugOn
+                  ? "Debug on — show tools / skills / run timeline"
+                  : "Debug off — normal lawyer chat"
+              }
+              onClick={() => toggleDebug()}
+            >
+              Debug: {debugOn ? "On" : "Off"}
+            </Button>
+
             <Select
               value={model || undefined}
               disabled={!models.length}
-              onValueChange={(value) => setModel(value)}
+              onValueChange={(value) => {
+                setModel(value);
+                persistAssistantModel(value);
+              }}
             >
               <SelectTrigger
                 className="h-9 w-9 shrink-0 justify-center gap-0 overflow-hidden px-0 shadow-sm hover:bg-[var(--surface)] [&>svg]:hidden"
@@ -1607,6 +1750,9 @@ export function LegalAssistant({
                 ))}
               </SelectContent>
             </Select>
+            <span className="muted text-xs truncate max-w-[10rem]" title={models.find((o) => o.id === model)?.label || model || ""}>
+              {models.find((o) => o.id === model)?.label || model || ""}
+            </span>
 
             <span className="chat-composer-toolbar-spacer" aria-hidden />
 

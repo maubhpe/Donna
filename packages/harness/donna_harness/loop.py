@@ -389,7 +389,14 @@ def run_tool_loop(
     if approve_pending and box.pending_writes:
         for call in list(box.pending_writes):
             result = _exec_tool(invoke_tool, call, slugs, box)
-            box.events.append({"type": "tool", "name": call["name"], "status": "approved"})
+            box.events.append(
+                {
+                    "type": "tool",
+                    "name": call["name"],
+                    "status": "approved",
+                    "skill": SKILL_FOR_TOOL.get(canonical_tool(call["name"])) or call["name"],
+                }
+            )
             canon = canonical_tool(call["name"])
             if canon in {"write_output", "edit_output", "produce_office"} and isinstance(result, dict):
                 box.artifacts.append(result)
@@ -417,16 +424,37 @@ def run_tool_loop(
             try:
                 canon = assert_tool_name(name, slugs)
             except ToolDenied as exc:
-                box.events.append({"type": "tool_denied", "name": name, "error": str(exc)})
+                box.events.append(
+                    {
+                        "type": "tool_denied",
+                        "name": name,
+                        "error": str(exc),
+                        "skill": SKILL_FOR_TOOL.get(canonical_tool(name)) or name,
+                    }
+                )
                 box.messages.append({"role": "tool", "name": name, "content": str(exc)})
                 continue
             call = {**call, "name": canon}
             if require_approve_writes and canon in {"write_output", "edit_output", "produce_office"}:
                 held.append(call)
-                box.events.append({"type": "interrupt", "name": canon, "status": "awaiting_approval"})
+                box.events.append(
+                    {
+                        "type": "interrupt",
+                        "name": canon,
+                        "status": "awaiting_approval",
+                        "skill": SKILL_FOR_TOOL.get(canon) or canon,
+                    }
+                )
                 continue
             result = _exec_tool(invoke_tool, call, slugs, box)
-            box.events.append({"type": "tool", "name": canon, "status": "ok"})
+            box.events.append(
+                {
+                    "type": "tool",
+                    "name": canon,
+                    "status": "ok",
+                    "skill": SKILL_FOR_TOOL.get(canon) or canon,
+                }
+            )
             if canon in {"write_output", "edit_output", "produce_office"} and isinstance(result, dict):
                 box.artifacts.append(result)
         if held:
