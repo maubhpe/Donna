@@ -1,10 +1,12 @@
 """Admin-gated connectors. Fresh install cannot call the public web until enabled.
 
-TC2: public-web kinds may be Admin-enabled when an endpoint is configured and the
-matching System Tool skill is On. Bash remains forever forbidden in the harness.
+Constitution B / TC2+T3: public-web kinds may be Admin-enabled when an endpoint is
+configured and the matching System Tool skill is On. Bash remains forever forbidden.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from donna_connectors.policy import (
     ADMIN_GATED_KINDS,
@@ -13,12 +15,26 @@ from donna_connectors.policy import (
     catalog,
     endpoint_from_config,
 )
+from donna_harness.policy import CONNECTOR_KIND_FOR_TOOL, resolve_tool
 
 PUBLIC_WEB_KINDS = frozenset(ADMIN_GATED_KINDS)
 
 
 def fresh_install_can_call_public_web() -> bool:
+    """Product law: a fresh install never reaches the public web."""
     return False
+
+
+def connector_kind_for_skill(slug: str) -> str:
+    """Map System Tool / skill slug (incl. aliases) to connector kind."""
+    tool = resolve_tool((slug or "").strip())
+    kind = CONNECTOR_KIND_FOR_TOOL.get(tool) or ""
+    if not kind:
+        raise ConnectorDenied(
+            f"{slug or 'skill'}: not an Admin-gated egress skill "
+            "(no connector kind)"
+        )
+    return kind
 
 
 def enable_allowed(kind: str, *, admin: bool, unlocked: bool = True, config_json: str | None = None) -> bool:
@@ -42,6 +58,51 @@ def assert_may_enable(kind: str, *, admin: bool, unlocked: bool = True, config_j
         raise
     if not unlocked:
         raise ConnectorDenied(f"{kind or 'connector'}: locked")
+
+
+def _connector_row(db: Any, org_id: str, kind: str) -> Any:
+    from donna_api.models import Connector
+
+    if not org_id:
+        raise ConnectorDenied(f"{kind}: org required to enable egress tool")
+    return (
+        db.query(Connector)
+        .filter(Connector.org_id == org_id, Connector.kind == kind)
+        .first()
+    )
+
+
+def assert_egress_skill_endpoint(db: Any, org_id: str, slug: str) -> Any:
+    """Fail closed: Admin must name an endpoint on the matching connector before enable."""
+    kind = connector_kind_for_skill(slug)
+    row = _connector_row(db, org_id, kind)
+    if row is None:
+        raise ConnectorDenied(
+            f"{slug}: no {kind} connector row — re-seed connectors, then set an endpoint "
+            "under System Tools before enabling"
+        )
+    assert_enable_allowed(kind, config_json=row.config_json)
+    return row
+
+
+def sync_connector_on_skill_enable(db: Any, org_id: str, slug: str) -> Any:
+    """Require endpoint, then mark the matching connector enabled (System Tools On)."""
+    row = assert_egress_skill_endpoint(db, org_id, slug)
+    row.enabled = True
+    return row
+
+
+def sync_connector_on_skill_disable(db: Any, org_id: str, slug: str) -> Any | None:
+    """When an egress System Tool is turned Off, disable its connector too."""
+    try:
+        kind = connector_kind_for_skill(slug)
+    except ConnectorDenied:
+        return None
+    row = _connector_row(db, org_id, kind)
+    if row is None:
+        return None
+    row.enabled = False
+    return row
 
 
 def closed_tools_unchanged() -> tuple[str, ...]:

@@ -13,6 +13,10 @@ from donna_api.deps import Actor, get_actor, require_role, settings_dep
 from donna_api.models import AgentBinding, Skill
 from donna_api.skills_catalog import _parse_front_matter
 from donna_api.skills_defaults import default_body_markdown, load_disk_pack
+from donna_api.connectors_gate import (
+    sync_connector_on_skill_disable,
+    sync_connector_on_skill_enable,
+)
 from donna_api.skills_exec import (
     EGRESS_SKILL_SLUGS,
     RESTRICTED_SLUGS,
@@ -23,6 +27,7 @@ from donna_api.skills_exec import (
     render_skill_md,
 )
 from donna_api.tools import ToolDenied, assert_tool_allowed
+from donna_connectors.policy import ConnectorDenied
 
 router = APIRouter(tags=["skills"])
 
@@ -590,7 +595,13 @@ def patch_skill(
                     detail="only Admin can enable egress tools (System Tools)",
                 )
             if is_egress_skill(s.slug):
+                try:
+                    sync_connector_on_skill_enable(db, actor.org_id, s.slug)
+                except ConnectorDenied as exc:
+                    raise HTTPException(status_code=403, detail=str(exc)) from exc
                 s.requires_egress = True
+        elif body.enabled is False and is_egress_skill(s.slug):
+            sync_connector_on_skill_disable(db, actor.org_id, s.slug)
         s.enabled = body.enabled
     audit(db, actor.id, actor.org_id, "skill.patch", "skill", s.id)
     db.commit()
@@ -621,10 +632,13 @@ def enable_skill(
             status_code=403,
             detail="only Admin can enable egress tools (System Tools)",
         )
-    s.enabled = True
-    # Mark requires_egress for gated tools
     if is_egress_skill(s.slug):
+        try:
+            sync_connector_on_skill_enable(db, actor.org_id, s.slug)
+        except ConnectorDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         s.requires_egress = True
+    s.enabled = True
     audit(db, actor.id, actor.org_id, "skill.enable", "skill", s.id)
     db.commit()
     return {"skill": _out(s, config)}
@@ -645,6 +659,8 @@ def disable_skill(
     if _scope_of(s) == "user" and s.owner_user_id and s.owner_user_id != actor.id and not actor.has("app_admin"):
         raise HTTPException(status_code=403, detail="not allowed to disable this skill")
     s.enabled = False
+    if is_egress_skill(s.slug):
+        sync_connector_on_skill_disable(db, actor.org_id, s.slug)
     audit(db, actor.id, actor.org_id, "skill.disable", "skill", s.id)
     db.commit()
     return {"skill": _out(s, config)}

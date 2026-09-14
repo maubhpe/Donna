@@ -47,7 +47,7 @@ Historical labels P0–P3 remain in older notes. Shipped product: local auth + m
 | Tier | Behaviour |
 | --- | --- |
 | **A — Closed** | Always in the System Tools catalog; skill-gated; local/network-off sandbox. Includes the original eight plus PDF inspect/fill/render, OCR stub, and allowlisted `run_sidecar`. |
-| **B — Admin-gated** | Default **Off**. Admin enables under System Tools and configures an endpoint (web_search, fetch_url, graph, mcp, http). Fail-closed until both skill On and endpoint present. |
+| **B — Admin-gated** | Default **Off**. Admin enables under System Tools (On/Off cards for web_search, fetch_url, graph, mcp, http) and names an endpoint. Fail-closed until skill On **and** connector endpoint present; enabling a skill without an endpoint is refused. Fresh install cannot call the public web. General public egress also needs `egress.allow_public_endpoints`; inference uses Admin-configured provider URL only (no silent vendor default). |
 | **Forever forbidden** | `bash`, `bash_sandbox` — Admin cannot enable. |
 
 Write lane lock: filled/produced bytes land under `{matter_id}/outputs/…` only. Library object keys are rejected on write.
