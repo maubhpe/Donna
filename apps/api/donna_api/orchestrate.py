@@ -603,6 +603,8 @@ def synthesize(
     notes: list[dict],
     history: list[dict],
     usage_out: dict | None = None,
+    model_override: str = "",
+    provider_id_override: str = "",
 ) -> Iterator[str]:
     cites = []
     blocks = [f"Plan: {plan.rationale}", f"Specialists: {', '.join(plan.workers) or 'none'}"]
@@ -623,7 +625,7 @@ def synthesize(
     messages.append({"role": "system", "content": "Specialist notes:\n" + "\n\n".join(blocks)})
     messages.extend(history)
 
-    base, key, model, fb_base, fb_key, fb_model = provider_pair(db, config, cos)
+    base, key, model, fb_base, fb_key, fb_model = provider_pair(db, config, cos, model_override=model_override, provider_id_override=provider_id_override)
     if not (base or "").strip():
         # Fail closed: do not call a public host. Still return the coordinated result.
         summary = ["Legal Assistant coordinated specialists without a bound inference endpoint."]

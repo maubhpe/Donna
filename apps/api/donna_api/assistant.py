@@ -107,11 +107,24 @@ def _counsel_agent(db: Session, org_id: str) -> Agent | None:
     )
 
 
-def _invoke_llm_factory(db: Session, config: dict, agent: Agent | None) -> Callable:
+def _invoke_llm_factory(
+    db: Session,
+    config: dict,
+    agent: Agent | None,
+    *,
+    model_override: str = "",
+    provider_id_override: str = "",
+) -> Callable:
     def invoke_llm(messages: list[dict], schemas: list[dict]) -> LlmDecision:
         if agent is None:
             return LlmDecision(content="Legal Assistant is not configured.")
-        base, key, model, fb_base, fb_key, fb_model = provider_pair(db, config, agent)
+        base, key, model, fb_base, fb_key, fb_model = provider_pair(
+            db,
+            config,
+            agent,
+            model_override=model_override,
+            provider_id_override=provider_id_override,
+        )
         raw = complete_chat_tools(
             config=config,
             base_url=base,
@@ -202,6 +215,8 @@ def run_assistant_turn(
     library_id: str = "",
     library_keys: list[str] | None = None,
     library_ids: list[str] | None = None,
+    model_name: str = "",
+    provider_id: str = "",
 ) -> dict:
     """Matter-scoped Counsel ReAct turn. Production planner. Send runs."""
     from donna_api.library_context import library_opt_in, normalize_library_keys
@@ -245,6 +260,8 @@ def run_assistant_turn(
         "library_id": lib_id,
         "library_keys": lib_keys,
         "library_ids": lib_ids,
+        "model_name": (model_name or "").strip(),
+        "provider_id": (provider_id or "").strip(),
     }
     if run is None:
         run = AgentRun(
@@ -264,7 +281,13 @@ def run_assistant_turn(
             state = LoopState.from_dict(payload["loop"])
     state.thread_id = state.thread_id or run.id
     result = run_assistant_graph(
-        invoke_llm=_invoke_llm_factory(db, config, agent),
+        invoke_llm=_invoke_llm_factory(
+            db,
+            config,
+            agent,
+            model_override=model_name or "",
+            provider_id_override=provider_id or "",
+        ),
         invoke_tool=_invoke_tool_factory(box),
         query=query,
         context=matter_context_pack(

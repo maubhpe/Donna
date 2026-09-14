@@ -257,18 +257,30 @@ def complete_chat_tools(
     return {"content": "", "tool_calls": []}
 
 
-def provider_pair(db, config: dict, agent) -> tuple[str, str, str, str, str, str]:
-    """Resolve primary and fallback endpoints. Both must pass the egress gate later."""
+def provider_pair(
+    db,
+    config: dict,
+    agent,
+    *,
+    model_override: str = "",
+    provider_id_override: str = "",
+) -> tuple[str, str, str, str, str, str]:
+    """Resolve primary and fallback endpoints. Both must pass the egress gate later.
+
+    Optional ``model_override`` / ``provider_id_override`` apply a per-turn LA
+    lawyer selection without mutating the agent binding (Worker/Embedder unchanged).
+    """
     from donna_api.models import Provider
     from donna_api.security import decrypt_secret
 
     inf = config.get("inference") or {}
     base = str(inf.get("base_url") or "")
     key = str(inf.get("api_key") or "")
-    model = agent.model_name or str(inf.get("chat_model") or "")
+    model = (model_override or "").strip() or agent.model_name or str(inf.get("chat_model") or "")
     fb_base = fb_key = fb_model = ""
-    if agent.provider_id:
-        p = db.get(Provider, agent.provider_id)
+    primary_id = (provider_id_override or "").strip() or getattr(agent, "provider_id", None)
+    if primary_id:
+        p = db.get(Provider, primary_id)
         if p and p.enabled:
             base = p.base_url or base
             key = decrypt_secret(p.api_key_enc, config) or key
