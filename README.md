@@ -12,7 +12,6 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 | **Libraries** | Firm shelf / templates / sources — create/open libraries; **Choose files** then **Upload**; Office/PDF text is readable by Legal Assistant; filled or new Office files land as **Matter Outputs** |
 | **Workflows** | Visual canvas — add/remove/rename stages; bind Tools/Skills; edit, save, run on a matter |
 | **Review Tables** | One required **primary** matter file; columns pick enabled **Tools** / **Skills**; Save, then Run a cited grid beside Export / Run Review |
-| **Tabular Review** | Rail under Review Tables — Matter-scoped cited grid (docs as rows, questions as columns); **Fill table**; export → **Matter Outputs** |
 | **Admin Menu** | ------|
 | **Command Center** | Admins only (under Administration) — see how the firm is using Donna (usage, active matters, who’s busy) |
 | **Word add-in** | Local Office.js task pane (no M365 cloud) |
@@ -53,7 +52,7 @@ Provide Postgres, Redis, local object storage, and Qdrant yourself (or point at 
 
 After install, open **http://127.0.0.1:3000** (or your configured `app.bind` / `app.web_port`) and Register with an email/password, the account becomes the first user with admin rights. Compose builds and serves the UI.
 
-**Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, Tabular Review, then Recent Matters and Assistant History. 
+**Left navigation:** Legal Assistant, Matters, Libraries, Workflows, Review Tables, then Recent Matters and Assistant History. 
 **Administration** is a separate expandable door at the bottom left (above **User**), it holds **Model Providers**, **Models**, **Object Storage**, **Vector DB**, **Users/Groups**, **Command Center**, **System Tools**, and **Skills**. 
 **User** opens **Profile**, **Settings**, **Skills**, and **sign-out** 
 **Admins** edit **Chat Agent** / **Worker Agent** (default names **Legal Assistant** / **Specialist Worker**) under **User → Settings**; model assignment is **Administration → Models**.
@@ -67,7 +66,6 @@ After install, open **http://127.0.0.1:3000** (or your configured `app.bind` / `
 | **Libraries** | Create and open libraries; **files only** (no publish-text path). **Choose files** (one or many) then **Upload**; browse the full file list (scroll); view or delete files; modify or delete a library. Firm shelf for shared knowledge and **form templates** — separate object-store lane from the Matter vault; no Matter link. Uploaded Office/PDF becomes readable text for Legal Assistant. Filling a template or producing a new file writes **Matter Outputs** only — never mutates Library bytes. **Promote** from a matter still needs one human **Approve** or **Reject** and lands a firm-only copy with no Matter link / Matter metadata. |
 | **Workflows** | Visual node/edge canvas (MIT `@xyflow/react`) to **edit**, **save**, and **run** a workflow on the open matter — no menu blurbs. Stage kinds **Ingest** / **Research** / **Draft** / **Review** / **Produce**: **add** (more than one of each OK), **remove**, and **rename** steps; select a stage to bind closed **Tools** and/or **Skills**, **Save**, then **Run** on the matter. Start a saved workflow from Legal Assistant’s **Workflow** chip or from this pane. Playbooks still start from Legal Assistant with **Send** (no second approve). |
 | **Review Tables** | Dense layout: pick **one primary** matter file (required) plus optional **correlate / intersect** files that enrich column answers — not one row per file and not all columns against every file. Add/edit/delete columns; each column action lists enabled closed **Tools** and enabled firm/user **Skills**. **Save**, then **Run Review** into a cited exportable grid beside **Export**. Empty/load errors offer **Try again** that refetches; display errors remount the pane cleanly. |
-| **Tabular Review** | Lawyer rail under Review Tables. Matter-scoped cited grid: documents as rows, questions as columns; **Matter ·** / **Library ·** correlate; **Fill table** on outstanding cells (pending → Filling… → done | retry); expand a cell for quote + location (no invented pins); export CSV/XLSX → **Matter Outputs** only. Mike-pattern feel only — never AGPL source. |
 | **Recent Matters** | Matters you recently opened in this browser. |
 | **Assistant History** | Past chat threads — conversation list and detail fill the remaining width to the scrollbar; continue one in Legal Assistant. Cards show summary + date/time (or Matter + date/time) and the model name only. |
 | **Command Center** | Admins only (under **Administration**). Usage, active matters, and who’s busy — download CSV on this host only. |
