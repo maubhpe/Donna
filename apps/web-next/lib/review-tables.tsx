@@ -181,6 +181,28 @@ function Err({ text }: { text: string }) {
   ) : null;
 }
 
+/** Load / detail failure with a reliable refetch path (not just clear). */
+function LoadErr({
+  text,
+  onRetry,
+  pending,
+}: {
+  text: string;
+  onRetry: () => void;
+  pending?: boolean;
+}) {
+  if (!text) return null;
+  return (
+    <div className="empty-state" role="alert" data-rt-state="load-error">
+      <p className="empty-title">Could not load</p>
+      <p className="danger">{text}</p>
+      <Button type="button" variant="secondary" disabled={pending} onClick={onRetry}>
+        {pending ? "Retrying…" : "Try again"}
+      </Button>
+    </div>
+  );
+}
+
 
 /** Radix Select throws if value is "" or not among SelectItem values. */
 function safeSelectValue(value: string | null | undefined, allowed: Iterable<string>): string | undefined {
@@ -196,7 +218,7 @@ function columnReactKey(col: ReviewColumn, index: number): string {
 }
 
 class ReviewTablesErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  { children: React.ReactNode; onRetry: () => void },
   { error: Error | null }
 > {
   state: { error: Error | null } = { error: null };
@@ -212,12 +234,21 @@ class ReviewTablesErrorBoundary extends React.Component<
   render() {
     if (this.state.error) {
       return (
-        <div className="empty-state" role="alert">
+        <div className="empty-state" role="alert" data-rt-state="boundary-error">
           <p className="empty-title">Review Tables hit a display error</p>
           <p className="muted">
-            Try switching matter or refreshing. If it keeps happening, check the browser console for the stack.
+            Try again reloads this pane. If it keeps happening, switch matter or check the browser
+            console for the stack.
           </p>
-          <Button type="button" variant="secondary" onClick={() => this.setState({ error: null })}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              // Parent remounts children via reset key; clearing here alone was flaky when the
+              // same throw path re-fired on the next paint.
+              this.props.onRetry();
+            }}
+          >
             Try again
           </Button>
         </div>
@@ -395,7 +426,12 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     enabled: Boolean(matterId),
   });
   const tables = matterId ? tablesQuery.data || [] : [];
-  const loading = Boolean(matterId) && tablesQuery.isPending;
+  // Stable empty state: do not flash "No review tables yet" while the first fetch is in flight
+  // or while a matter switch has no cached list yet.
+  const loading =
+    Boolean(matterId) &&
+    (tablesQuery.isPending || (tablesQuery.isFetching && tablesQuery.data === undefined));
+  const listRetrying = tablesQuery.isFetching && Boolean(tablesQuery.isError);
   const error =
     tablesQuery.error instanceof Error
       ? tablesQuery.error.message
@@ -520,7 +556,10 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     enabled: Boolean(selected),
   });
   const detail = selected ? detailQuery.data || null : null;
-  const detailLoading = Boolean(selected) && detailQuery.isPending;
+  const detailLoading =
+    Boolean(selected) &&
+    (detailQuery.isPending || (detailQuery.isFetching && detailQuery.data === undefined));
+  const detailRetrying = detailQuery.isFetching && Boolean(detailQuery.isError);
   const detailError =
     detailQuery.error instanceof Error
       ? detailQuery.error.message
@@ -750,7 +789,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
 
   if (matters.length === 0) {
     return (
-      <div className="empty-state">
+      <div className="empty-state" data-rt-state="no-matters">
         <p className="empty-title">No matters yet</p>
         <p className="muted">
           Reviews belong to a matter. Create a matter first, then line up the same questions across
@@ -816,18 +855,27 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
             placeholder="Table name"
           />
         </label>
-        <Err text={error} />
-        {loading ? (
-          <p className="muted">Loading</p>
+        {error ? (
+          <LoadErr
+            text={error}
+            pending={listRetrying}
+            onRetry={() => {
+              void tablesQuery.refetch();
+            }}
+          />
+        ) : loading ? (
+          <p className="muted" data-rt-state="list-loading">
+            Loading
+          </p>
         ) : tables.length === 0 ? (
-          <div className="empty-state">
+          <div className="empty-state" data-rt-state="list-empty">
             <p className="empty-title">No review tables yet</p>
             <Button type="button" onClick={() => setCreating(true)}>
               Create your first table
             </Button>
           </div>
         ) : visible.length === 0 ? (
-          <div className="empty-state">
+          <div className="empty-state" data-rt-state="list-filtered-empty">
             <p className="empty-title">No matching tables</p>
             <p className="muted">Try a different name or clear the filter.</p>
           </div>
@@ -888,11 +936,19 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
             create a new one.
           </p>
         ) : detailLoading ? (
-          <p className="muted">Loading detail…</p>
+          <p className="muted" data-rt-state="detail-loading">
+            Loading detail…
+          </p>
         ) : detailError ? (
-          <Err text={detailError} />
+          <LoadErr
+            text={detailError}
+            pending={detailRetrying}
+            onRetry={() => {
+              void detailQuery.refetch();
+            }}
+          />
         ) : !detail ? (
-          <div className="empty-state">
+          <div className="empty-state" data-rt-state="detail-missing">
             <p className="empty-title">Table not found</p>
             <p className="muted">It may have been removed. Pick another from the list.</p>
           </div>
@@ -932,7 +988,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
 
               <div className="review-rows-panel" aria-label="Review rows">
                 {gridRows.length === 0 ? (
-                  <div className="empty-state">
+                  <div className="empty-state" data-rt-state="rows-empty">
                     <p className="empty-title">No rows yet</p>
                     <p className="muted">
                       Choose a primary file, optionally add correlate files, save columns, then Run
@@ -1196,8 +1252,18 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
 
 
 export function ReviewTablesPane(props: { matters?: MatterRow[] | null }) {
+  const queryClient = useQueryClient();
+  const [resetKey, setResetKey] = useState(0);
+
+  const onBoundaryRetry = () => {
+    // Invalidate list + detail so remount does not immediately re-throw on stale bad payloads.
+    void queryClient.invalidateQueries({ queryKey: ["matters"] });
+    void queryClient.invalidateQueries({ queryKey: ["review-tables"] });
+    setResetKey((k) => k + 1);
+  };
+
   return (
-    <ReviewTablesErrorBoundary>
+    <ReviewTablesErrorBoundary key={resetKey} onRetry={onBoundaryRetry}>
       <ReviewTablesPaneInner {...props} />
     </ReviewTablesErrorBoundary>
   );
