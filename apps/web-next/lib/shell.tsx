@@ -191,7 +191,7 @@ export function AppShell({ me }: Props) {
   const title =
     pane === "matter"
       ? matterTitle || "Matter"
-      : pane === "admin-models"
+      : pane === "admin-models" || pane === "admin-skills"
         ? paneTitle || PANE_TITLE[pane]
         : PANE_TITLE[pane];
 

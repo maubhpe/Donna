@@ -19,6 +19,7 @@ import { lastOpenMatter, type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ArtifactChip, type ChatEvent, type CitationPin } from "./stream";
 import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
 import { FillSheet, PreviewSheet, type MatterFileRow } from "./preview-fill";
+import { loadLaFunctionParams, promptActions, type PromptAction } from "./la-function-params";
 
 type AgentRow = {
   id: string;
@@ -275,32 +276,9 @@ function libraryControlLabel(keys: string[], collections: LibraryCollection[]): 
 }
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
-const QUICK_ACTIONS: { id: string; label: string; prompt: string }[] = [
-  {
-    id: "cite_sources",
-    label: "Cite",
-    prompt:
-      "Using the cite_sources skill, attach vault quote locators (file and span) to the claims in the current matter context. Stay closed-tool; do not use web_search or fetch_url.",
-  },
-  {
-    id: "search_vault",
-    label: "Libraries",
-    prompt:
-      "Using the search_vault skill, search this matter's vault for material relevant to the question below and return locators for citation. Stay closed-tool; do not use web_search or fetch_url.\n\nQuestion: ",
-  },
-  {
-    id: "read_matter_files",
-    label: "Matter files",
-    prompt:
-      "Using the read_matter_files skill, list and read the documents in this matter's data room, then summarize what is available for work. Stay closed-tool; do not use web_search or fetch_url.",
-  },
-  {
-    id: "write_deliverable",
-    label: "Draft",
-    prompt:
-      "Draft a matter deliverable. For markdown notes use write_deliverable/write_output; for DOCX/XLSX/PPTX/CSV or filling a Library Form-Template (e.g. form_f8 with client info) call produce_office. Stay closed-tool; do not use web_search, fetch_url, HTTP, Graph, or MCP.",
-  },
-];
+function liveQuickActions(): PromptAction[] {
+  return promptActions();
+}
 
 function syncMatterQuery(matterId: string, convoId?: string | null) {
   if (typeof window === "undefined") return;
@@ -1056,6 +1034,7 @@ export function LegalAssistant({
           body: JSON.stringify({
             conversation_id: convoId || null,
             model_name: model || "",
+            title: loadLaFunctionParams().playbooks.title || "",
             workforce: false,
           }),
         },
@@ -1125,7 +1104,7 @@ export function LegalAssistant({
     }
   }
 
-  function applyQuickAction(action: (typeof QUICK_ACTIONS)[number], sendNow: boolean) {
+  function applyQuickAction(action: PromptAction, sendNow: boolean) {
     if (sendNow && !action.prompt.endsWith("Question: ")) {
       void send({ text: action.prompt });
       return;
@@ -1671,7 +1650,7 @@ export function LegalAssistant({
                 void openPromoteForm();
                 return;
               }
-              const action = QUICK_ACTIONS.find((a) => a.id === value);
+              const action = liveQuickActions().find((a) => a.id === value);
               if (!action) return;
               applyQuickAction(action, empty && action.id !== "search_vault");
             }}
@@ -1681,7 +1660,7 @@ export function LegalAssistant({
             </SelectTrigger>
             <SelectContent>
               {(["cite_sources", "search_vault", "write_deliverable", "read_matter_files"] as const).map((id) => {
-                const action = QUICK_ACTIONS.find((a) => a.id === id)!;
+                const action = liveQuickActions().find((a) => a.id === id)!;
                 return (
                   <SelectItem key={action.id} value={action.id}>
                     {action.label}

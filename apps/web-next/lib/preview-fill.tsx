@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { api, apiBytes } from "./api";
 import type { ArtifactChip } from "./stream";
+import { loadLaFunctionParams } from "./la-function-params";
 
 export type MatterFileRow = {
   id: string;
@@ -359,7 +360,10 @@ export function FillSheet({
             name: "fill_pdf_form",
             matter_id: matterId,
             file_id: fileId,
-            fields: fieldValues,
+            ...(loadLaFunctionParams().fill.filename
+              ? { filename: loadLaFunctionParams().fill.filename }
+              : {}),
+            fields: { ...loadLaFunctionParams().fill.fields, ...fieldValues },
             ...(pdfFromLibrary
               ? {
                   library_retrieval: true,
@@ -407,9 +411,9 @@ export function FillSheet({
             name: "produce_office",
             matter_id: matterId,
             template_item_id: templateId,
-            fields: fieldValues,
+            fields: { ...loadLaFunctionParams().fill.fields, ...fieldValues },
             source: "template",
-            format: "docx",
+            format: ["docx", "xlsx", "pptx", "csv"].includes(loadLaFunctionParams().fill.format) ? loadLaFunctionParams().fill.format : "docx",
             library_retrieval: true,
             use_libraries: true,
             library_keys: keys,

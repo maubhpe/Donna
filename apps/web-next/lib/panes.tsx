@@ -25,6 +25,7 @@ import { UsersPane } from "./users";
 import { CommandCenterPane } from "./command-center";
 import { LibrariesPane } from "./libraries-pane";
 import { SkillsPane } from "./skills-pane";
+import { AdminSkillsPane } from "./admin-debug";
 import { SystemToolsPane } from "./system-tools-pane";
 import { WorkflowsPane } from "./workflows-pane";
 import * as Icon from "./icons";
@@ -165,7 +166,7 @@ export function RightPane(props: {
     case "admin-system-tools":
       return <SystemToolsPane />;
     case "admin-skills":
-      return <SkillsPane scope="firm" />;
+      return <AdminSkillsPane onTitle={props.onPaneTitle} />;
     case "more":
       return <Note>Placeholder</Note>;
     case "history":

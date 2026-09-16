@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, require_role, settings_dep
+from donna_api.debug_runs import LA_FUNCTIONS, get_debug_run, list_debug_runs
 from donna_api.models import (
     AuditEvent,
     Group,
@@ -825,3 +826,38 @@ def admin_usage_export_csv(
         "Cache-Control": "no-store",
     }
     return Response(content=body, media_type="text/csv; charset=utf-8", headers=headers)
+
+
+# --- Admin Debug (CH4; app_admin; local runs only, no host disk dumps) ---
+
+
+@router.get("/debug/runs")
+def admin_debug_runs(
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+    failed: bool = Query(False),
+    limit: int = Query(50, ge=1, le=100),
+) -> dict:
+    rows = list_debug_runs(db, org_id=actor.org_id, failed_only=failed, limit=limit)
+    return {"runs": rows, "local_only": True}
+
+
+@router.get("/debug/runs/{run_id}")
+def admin_debug_run_detail(
+    run_id: str,
+    source: str = Query(..., description="agent | journal | workflow"),
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("app_admin")),
+) -> dict:
+    row = get_debug_run(db, org_id=actor.org_id, run_id=run_id, source=source)
+    return {"run": row, "local_only": True}
+
+
+@router.get("/debug/functions")
+def admin_debug_functions(
+    actor: Actor = Depends(require_role("app_admin")),
+) -> dict:
+    """Per-function local API paths for Prompts/Playbook/Workflow/Fill/Preview."""
+    _ = actor
+    return {"functions": list(LA_FUNCTIONS), "local_only": True}
+

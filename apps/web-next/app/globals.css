@@ -2046,3 +2046,47 @@ button.donna-select-chip:disabled {
   max-width: 40rem; /* match .admin-cards-pane / Vector DB chip */
   box-sizing: border-box;
 }
+
+/* CH4 Admin Debug (Skills → Debug). Dense; Administration only. */
+.admin-skills-wrap {
+  gap: 0.85rem;
+  width: 100%;
+  max-width: 52rem;
+}
+.admin-debug-pane {
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 52rem;
+}
+.admin-debug-run-list { gap: 0.4rem; }
+.admin-debug-run {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.12rem;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 0.55rem 0.8rem;
+  color: inherit;
+  cursor: pointer;
+}
+.admin-debug-run.on {
+  border-color: var(--muted);
+  background: var(--elevated);
+}
+.admin-debug-run .admin-card-name {
+  font-size: 0.9rem;
+}
+.admin-debug-curl,
+.admin-debug-json .skills-contents {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+}
+.admin-debug-json .skills-contents {
+  max-height: 18rem;
+  overflow: auto;
+  margin: 0;
+}

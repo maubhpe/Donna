@@ -38,6 +38,11 @@ export const queryKeys = {
   models: {
     assistant: ["models", "assistant"] as const,
   },
+  adminDebug: {
+    runs: (failed: boolean) => ["admin", "debug", "runs", failed] as const,
+    run: (source: string, id: string) => ["admin", "debug", "run", source, id] as const,
+    functions: ["admin", "debug", "functions"] as const,
+  },
 };
 
 function makeQueryClient() {
