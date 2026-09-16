@@ -854,6 +854,33 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   min-width: 0;
 }
 
+/* CH2: History cards — title/meta ellipsis; citation chips stay inside the pane */
+.assistant-history-layout .history-list .matter-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.assistant-history-layout .history-list .matter-card-title,
+.assistant-history-layout .history-list .matter-card-meta {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-history-layout .history-messages .chat-cites,
+.assistant-history-layout .history-messages .chat-downloads {
+  max-width: 100%;
+  min-width: 0;
+}
+.assistant-history-layout .history-messages .chat-cite-chip,
+.assistant-history-layout .history-messages .chat-download-chip {
+  max-width: min(100%, 22rem);
+}
+
+
 /* Workflows — visual canvas (WF2/WF3) */
 .workflows-layout { min-height: 55vh; }
 .wf-layout { min-height: 62vh; width: 100%; }

@@ -588,6 +588,51 @@ type HistoryRun = {
   steps?: { id?: string; label?: string; detail?: string; status?: string; order?: number }[];
 };
 
+
+/** CH2: format conversation created_at for History card title (date + time). */
+function formatHistoryWhen(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    const raw = iso.trim();
+    if (raw.length >= 16) return raw.slice(0, 16).replace("T", " ");
+    return raw;
+  }
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * CH2 History card title: one-liner conversation summary + date/time when a
+ * summary exists; else Matter Name + Date and Time — never the first user query.
+ * `title` on the conversation row is the optional summary (empty/"Thread" = none).
+ */
+function historyCardTitle(opts: {
+  summary?: string | null;
+  matterName: string;
+  createdAt?: string | null;
+}): string {
+  const when = formatHistoryWhen(opts.createdAt || undefined);
+  const summary = (opts.summary || "").trim();
+  const hasSummary = Boolean(summary) && summary.toLowerCase() !== "thread";
+  const head = hasSummary ? summary : (opts.matterName || "Matter").trim() || "Matter";
+  return when ? `${head} · ${when}` : head;
+}
+
+/** CH2: matter-card-meta shows model name only — strip ``UUID::model`` → model. */
+function historyModelLabel(modelName?: string | null): string {
+  const raw = (modelName || "").trim();
+  if (!raw) return "";
+  if (!raw.includes("::")) return raw;
+  const part = raw.split("::").slice(1).join("::").trim();
+  return part || raw;
+}
+
 function AssistantHistoryPane({
   matters,
   onContinue,
@@ -670,7 +715,7 @@ function AssistantHistoryPane({
   const needle = filter.trim().toLowerCase();
   const visible = needle
     ? rows.filter((r) => {
-        const blob = `${r.title || ""} ${matterTitle(r.matter_id)} ${r.model_name || ""}`.toLowerCase();
+        const blob = `${r.title || ""} ${matterTitle(r.matter_id)} ${historyModelLabel(r.model_name)}`.toLowerCase();
         return blob.includes(needle);
       })
     : rows;
@@ -724,12 +769,14 @@ function AssistantHistoryPane({
                 type="button"
                 onClick={() => setSelected(r.id)}
               >
-                <span className="matter-card-title">{r.title?.trim() || "Thread"}</span>
-                <span className="matter-card-meta">
-                  {matterTitle(r.matter_id)}
-                  {r.created_at ? ` · ${r.created_at.slice(0, 10)}` : ""}
-                  {r.model_name ? ` · ${r.model_name}` : ""}
+                <span className="matter-card-title">
+                  {historyCardTitle({
+                    summary: r.title,
+                    matterName: matterTitle(r.matter_id),
+                    createdAt: r.created_at,
+                  })}
                 </span>
+                <span className="matter-card-meta">{historyModelLabel(r.model_name)}</span>
               </button>
             </li>
           ))}
@@ -741,7 +788,15 @@ function AssistantHistoryPane({
         ) : (
           <>
             <div className="row history-actions">
-              <p className="matter-card-title">{active?.title?.trim() || "Thread"}</p>
+              <p className="matter-card-title">
+                {active
+                  ? historyCardTitle({
+                      summary: active.title,
+                      matterName: matterTitle(active.matter_id),
+                      createdAt: active.created_at,
+                    })
+                  : "Thread"}
+              </p>
               {onContinue && active ? (
                 <Button
                   type="button"

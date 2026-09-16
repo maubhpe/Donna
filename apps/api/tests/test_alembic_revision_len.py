@@ -26,4 +26,5 @@ def test_alembic_revision_ids_fit_version_num_varchar32() -> None:
         assert rev not in seen, f"duplicate revision id {rev!r}"
         seen[rev] = path.name
     assert "0012_am4_drop_prov_flags" in seen
+    assert "0013_ch2_history_titles" in seen
     assert "0012_am4_drop_provider_role_flags" not in seen

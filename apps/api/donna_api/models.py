@@ -235,6 +235,7 @@ class Conversation(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    # CH2: optional one-liner History summary (empty/"Thread" → Matter + date/time on cards)
     title: Mapped[str] = mapped_column(String(300), default="Thread")
     agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id"), nullable=True)
     model_name: Mapped[str] = mapped_column(String(200), default="")

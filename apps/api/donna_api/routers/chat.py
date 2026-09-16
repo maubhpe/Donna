@@ -699,8 +699,9 @@ def create_plan(
     _, _, model, _, _, _ = _provider_pair(db, config, cos)
     convo = None
     if body.conversation_id or body.text:
+        # CH2: title is optional History summary — do not seed from plan text.
         convo = _ensure_convo(
-            db, matter, actor, body.conversation_id, body.text or "Plan", cos.id, model or "unconfigured"
+            db, matter, actor, body.conversation_id, "", cos.id, model or "unconfigured"
         )
     try:
         plan = plan_from_request(
@@ -852,7 +853,8 @@ def chat_stream(
             override_provider_id or cos.provider_id,
             model or cos.model_name,
         )
-    convo = _ensure_convo(db, matter, actor, body.conversation_id, body.text or "Thread", cos.id, display_model)
+    # CH2: do not seed title from first user query — History cards use summary||Matter+time.
+    convo = _ensure_convo(db, matter, actor, body.conversation_id, "", cos.id, display_model)
     user_msg = Message(conversation_id=convo.id, role="user", content=body.text)
     db.add(user_msg)
     chat_run = AgentRun(
