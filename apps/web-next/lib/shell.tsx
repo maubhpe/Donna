@@ -16,7 +16,6 @@ import {
   PanelLeft,
   Settings,
   Shield,
-  Sheet,
   Table2,
   UserRound,
 } from "lucide-react";
@@ -52,6 +51,7 @@ function isAdmin(me: DonnaUser) {
 }
 
 function parsePane(raw: string | null): Pane {
+  if (raw === "tabular-review") return "review-tables";
   if (raw && PANES.has(raw as Pane)) return migratePane(raw as Pane);
   return "home";
 }
@@ -268,13 +268,6 @@ export function AppShell({ me }: Props) {
             title="Compare documents side by side in a table"
             on={pane === "review-tables"}
             onClick={() => go("review-tables")}
-          />
-          <RailBtn
-            icon={<Sheet aria-hidden className="rail-lucide" />}
-            label="Tabular Review"
-            title="Spreadsheet-style cited extraction across matter documents"
-            on={pane === "tabular-review"}
-            onClick={() => go("tabular-review")}
           />
           <div className="rail-divider" aria-hidden>
             <Separator className="rail-sep" />

@@ -18,7 +18,6 @@ import { ASSISTANT_DEBUG_KEY, LegalAssistant } from "./legal-assistant";
 import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
 import { AgentsPane } from "./agents";
 import { ReviewTablesPane } from "./review-tables";
-import { TabularReviewPane } from "./tabular-review";
 import { ProvidersPane } from "./providers";
 import { ModelsPane } from "./models";
 import { StoragePane, KnowledgePane } from "./storage";
@@ -40,7 +39,6 @@ export type Pane =
   | "libraries"
   | "workflows"
   | "review-tables"
-  | "tabular-review"
   | "recent-matters"
   | "assistant-history"
   | "new-matter"
@@ -68,7 +66,6 @@ export const PANE_TITLE: Record<Pane, string> = {
   libraries: "Libraries",
   workflows: "Workflows",
   "review-tables": "Review Tables",
-  "tabular-review": "Tabular Review",
   "recent-matters": "Recent Matters",
   "assistant-history": "Assistant History",
   "new-matter": "New Matter",
@@ -150,8 +147,6 @@ export function RightPane(props: {
       return <WorkflowsPane matters={props.matters} />;
     case "review-tables":
       return <ReviewTablesPane matters={props.matters} />;
-    case "tabular-review":
-      return <TabularReviewPane matters={props.matters} />;
     case "recent-matters":
       return <RecentMattersPane matters={props.matters} onOpen={props.onOpenMatter} />;
     case "assistant-history":
