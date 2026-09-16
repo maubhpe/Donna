@@ -295,6 +295,11 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   border-bottom: 0;
   background: transparent;
 }
+/* Push New chat to the trailing edge of the matter bar (chrome, not a chip). */
+.chat-matter-bar-spacer {
+  flex: 1 1 auto;
+  min-width: 0.5rem;
+}
 /* Matter control: plain label + SelectTrigger only (no pill card wrapper). */
 .chat-matter-hint { margin: 0; font-size: 0.82rem; }
 .chat-composer {

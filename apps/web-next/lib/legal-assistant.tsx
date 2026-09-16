@@ -447,7 +447,24 @@ export function LegalAssistant({
   }
 
   function newChat() {
-    // Clear thread; keep matter chip.
+    // CH1: archive current thread into Assistant History (persisted /conversations),
+    // then clear composer + thread — matter chip stays put. Empty threads do not
+    // create History junk (no API create); prefer a quiet no-op when already fresh.
+    const hasThread = messages.length > 0 || Boolean(convoId);
+    const hasComposerNoise =
+      Boolean(draft.trim()) ||
+      planSteps.length > 0 ||
+      Boolean(error) ||
+      Boolean(workflowId) ||
+      Boolean(playbookKey) ||
+      promoteOpen;
+    if (!hasThread && !hasComposerNoise && !pending) return;
+
+    if (hasThread) {
+      // Prior convo stays on the server list consumed by Assistant History.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all });
+    }
+
     setMessages([]);
     setConvoId("");
     setDraft("");
@@ -464,6 +481,7 @@ export function LegalAssistant({
     setPromotePreview("");
     setWorkflowId("");
     setPlaybookKey("");
+    // Matter selection unchanged — only drop convo from the URL.
     if (matterId) syncMatterQuery(matterId, null);
     else syncMatterQuery("", null);
   }
@@ -1413,6 +1431,18 @@ export function LegalAssistant({
             </div>
           ) : null}
         </div>
+        <span className="chat-matter-bar-spacer" aria-hidden />
+        <Button
+          variant="secondary"
+          size="sm"
+          type="button"
+          disabled={!ready}
+          aria-label="New chat"
+          title="New chat — archive this thread to Assistant History and start fresh (same matter)"
+          onClick={() => newChat()}
+        >
+          New chat
+        </Button>
       </div>
       <div className="chat-thread" ref={threadRef}>
         {empty ? (
