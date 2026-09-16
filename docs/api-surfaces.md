@@ -59,6 +59,14 @@ Human install and product overview live in the root [README](../README.md). This
   - matters-overview, files-per-matter, by-matter (titles/ids only)
 - CSV: `GET /v1/admin/usage/export.csv` (browser download; no phone-home / no egress analytics SDK).
 
+## Admin Debug (app_admin)
+
+- Gate: `app_admin` only. UI lives under **Administration → Skills → Debug** (not primary lawyer nav; not an LA composer chip).
+- `GET /v1/admin/debug/runs` — recent org-scoped agent / journal / workflow runs (`failed=true` for errors). Donna DB rows only; no host disk dumps.
+- `GET /v1/admin/debug/runs/{id}?source=agent|journal|workflow` — request / tools / components (secrets redacted).
+- `GET /v1/admin/debug/functions` — Prompts / Playbook / Workflow / Fill / Preview local `/v1` paths for cURL. No public cloud URLs.
+- Hardcoded LA function params persist in the admin browser (`donna.adminDebug.params`); Revert to Default restores code defaults.
+
 ## Admin cards
 
 - Model Providers, Storage, Knowledge — Test/Discover on existing fail-closed allowlisted `/v1/admin/*` endpoints. `POST`/`PATCH /v1/admin/providers` persist display `name` (rename) and do **not** require chat/embed model ids; `GET /{id}/discover` registers every listed model.
