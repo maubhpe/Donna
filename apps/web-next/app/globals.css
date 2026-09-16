@@ -2046,3 +2046,57 @@ button.donna-select-chip:disabled {
   max-width: 40rem; /* match .admin-cards-pane / Vector DB chip */
   box-sizing: border-box;
 }
+
+/* CH3b — Tabular Review grid cells */
+.tabular-review-layout .tabular-setup-strip { gap: 0.85rem; }
+.tabular-setup-files { max-width: 40rem; }
+.tabular-grid-wrap { max-height: min(60vh, 36rem); }
+.tabular-cell { min-width: 9rem; max-width: 18rem; }
+.tabular-cell-pending,
+.tabular-cell-generating { font-size: 0.86rem; }
+.tabular-cell-error { gap: 0.25rem; }
+.tabular-cell-answer {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1.35;
+}
+.tabular-cell-answer:hover { text-decoration: underline; }
+.tabular-cite-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.25rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: var(--elevated);
+  font-size: 0.72rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tabular-cite-chip:hover { color: inherit; }
+.tabular-cell-expand {
+  margin-top: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  gap: 0.35rem;
+}
+.tabular-expand-answer { margin: 0; white-space: pre-wrap; }
+.tabular-doc-chip {
+  display: inline-block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabular-cell-done { gap: 0.2rem; }

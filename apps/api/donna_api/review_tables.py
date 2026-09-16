@@ -390,6 +390,232 @@ def run_review_table(
     return out
 
 
+
+# In-process generation leases (Donna-owned). Concurrent fills with a stale lease skip writes.
+_FILL_LEASES: dict[str, str] = {}
+
+
+def begin_tabular_lease(table_id: str, lease_id: str) -> str:
+    """Stamp the table so a newer Fill does not get overwritten by an older run."""
+    lease = (lease_id or "").strip() or f"lease-{table_id}"
+    _FILL_LEASES[table_id] = lease
+    return lease
+
+
+def _lease_active(table_id: str, lease_id: str | None) -> bool:
+    if not lease_id:
+        return True
+    current = _FILL_LEASES.get(table_id)
+    if current is None:
+        return True
+    return current == lease_id
+
+
+def _cell_is_done(value: str | None) -> bool:
+    """Done = stored answer present (including verified 'not found'). Empty = outstanding."""
+    return bool((value or "").strip())
+
+
+def _build_correlate_texts(
+    db: Session, correlate_files: list[Any]
+) -> list[tuple[Any, str, tuple[str, str | None, int]]]:
+    correlate: list[tuple[Any, str, tuple[str, str | None, int]]] = []
+    for rec in correlate_files:
+        if getattr(rec, "_donna_kind", None) == "library":
+            text = str(getattr(rec, "_library_text", "") or "")
+            loc = f"Library · {rec.filename}"
+            correlate.append((rec, text, (loc, None, 0)))
+        else:
+            text, loc, chunk_id, ordinal = _file_text(db, rec.id)
+            correlate.append((rec, text, (loc, chunk_id, ordinal)))
+    return correlate
+
+
+def run_tabular_fill(
+    db: Session,
+    table: ReviewTable,
+    *,
+    row_file_ids: list[str],
+    correlate_file_ids: list[str] | None = None,
+    correlate_mode: str = "correlate",
+    column_keys: list[str] | None = None,
+    outstanding_only: bool = True,
+    lease_id: str | None = None,
+    claim_lease: bool = True,
+    config: dict | None = None,
+) -> list[dict]:
+    """CH3b: documents as rows, questions as columns. Local extract + verify_span only.
+
+    Idempotent when outstanding_only: skips cells that already have a stored answer.
+    Generation lease: if lease_id is set and another Fill stamped a newer lease, skip writes.
+    Does not wipe unrelated rows (unlike single-primary run_review_table).
+    """
+    del config
+    mode = (correlate_mode or "correlate").strip().lower()
+    if mode not in {"correlate", "intersect"}:
+        mode = "correlate"
+    schema = parse_schema(table.schema_json)
+    if column_keys:
+        wanted = {k.strip() for k in column_keys if isinstance(k, str) and k.strip()}
+        schema = [c for c in schema if c["key"] in wanted] or schema
+
+    # Claim on entry (default). Tests / reconnect can pass claim_lease=False to only check.
+    if lease_id and claim_lease:
+        begin_tabular_lease(table.id, lease_id)
+    lease = (lease_id or "").strip() or None
+
+    # Stable row_index by order of row_file_ids (matter files only — Library is correlate).
+    q = db.query(File).filter(File.matter_id == table.matter_id, File.deleted_at.is_(None))
+    wanted_ids = [fid.strip() for fid in row_file_ids if isinstance(fid, str) and fid.strip()]
+    by_id = {f.id: f for f in q.filter(File.id.in_(wanted_ids)).all()} if wanted_ids else {}
+    primaries = [by_id[fid] for fid in wanted_ids if fid in by_id]
+    if not primaries:
+        return []
+
+    corr_ids = [
+        fid.strip()
+        for fid in (correlate_file_ids or [])
+        if isinstance(fid, str) and fid.strip() and fid.strip() not in {p.id for p in primaries}
+    ]
+    # Resolve correlate once against the first primary for library/matter lookup.
+    _, correlate_files = _resolve_primary_and_correlate(
+        db,
+        table,
+        primary_file_id=primaries[0].id,
+        correlate_file_ids=corr_ids,
+        file_ids=None,
+    )
+    correlate = _build_correlate_texts(db, correlate_files)
+
+    existing = (
+        db.query(ReviewRow)
+        .filter(ReviewRow.table_id == table.id)
+        .all()
+    )
+    # Map (file_id, field_key) → row for upsert / skip-done
+    by_cell: dict[tuple[str, str], ReviewRow] = {}
+    for r in existing:
+        if r.file_id and r.field_key:
+            by_cell[(r.file_id, r.field_key)] = r
+
+    out: list[dict] = []
+    for row_index, primary in enumerate(primaries):
+        if not _lease_active(table.id, lease):
+            break
+        primary_text, primary_loc, primary_chunk, primary_ord = _file_text(db, primary.id)
+        primary_meta = (primary_loc, primary_chunk, primary_ord)
+        # Drop correlate entries that are this primary (avoid self-correlate)
+        row_correlate = [(r, t, m) for r, t, m in correlate if getattr(r, "id", None) != primary.id]
+
+        for col in schema:
+            if not _lease_active(table.id, lease):
+                break
+            key = col["key"]
+            prior = by_cell.get((primary.id, key))
+            if outstanding_only and prior is not None and _cell_is_done(prior.field_value):
+                # Surface existing done cell without rewriting
+                out.append(
+                    {
+                        "id": prior.id,
+                        "field_key": prior.field_key,
+                        "field_value": prior.field_value,
+                        "locator": prior.locator,
+                        "file_id": primary.id,
+                        "row_index": row_index,
+                        "skipped": True,
+                        "status": "done",
+                        "pin": {
+                            "file_id": primary.id,
+                            "locator": prior.locator or "",
+                            "quote": prior.field_value or "",
+                            "snippet": prior.field_value or "",
+                            "href": f"/v1/files/{primary.id}/span",
+                        },
+                    }
+                )
+                continue
+
+            hit, cite_rec, cite_meta, source_kind = _extract_primary_or_correlate(
+                db,
+                col,
+                primary=primary,
+                primary_text=primary_text,
+                primary_meta=primary_meta,
+                correlate=row_correlate,
+                mode=mode,
+            )
+            if not _lease_active(table.id, lease):
+                break
+
+            value = hit["answer"] if hit.get("verified") else NOT_FOUND
+            if "(stub)" in (value or "").lower():
+                value = NOT_FOUND
+            cite_loc, cite_chunk, cite_ord = cite_meta
+            if source_kind == "correlate" and hit.get("verified"):
+                locator = f"{primary.filename or primary_loc} · via {cite_rec.filename or cite_loc}"
+            elif source_kind == "intersect" and hit.get("verified"):
+                locator = f"{primary.filename or primary_loc} · intersect"
+            else:
+                locator = primary.filename or primary_loc
+
+            if prior is not None:
+                prior.field_value = value
+                prior.locator = locator
+                prior.row_index = row_index
+                prior.file_id = primary.id
+                row = prior
+            else:
+                row = ReviewRow(
+                    table_id=table.id,
+                    file_id=primary.id,
+                    row_index=row_index,
+                    field_key=key,
+                    field_value=value,
+                    locator=locator,
+                )
+                db.add(row)
+                db.flush()
+                by_cell[(primary.id, key)] = row
+
+            cite_is_library = getattr(cite_rec, "_donna_kind", None) == "library"
+            pin = pin_from_extract(
+                file_id=None if cite_is_library else cite_rec.id,
+                locator=locator,
+                extracted=hit,
+                filename=cite_rec.filename or "",
+                chunk_id=None if cite_is_library else cite_chunk,
+                ordinal=0 if cite_is_library else (cite_ord or 0),
+            )
+            if cite_is_library:
+                pin["library_item_id"] = cite_rec.id
+                pin["href"] = f"/v1/libraries/items/{cite_rec.id}"
+            # Never invent pins: only expose quote when verify_span backed
+            if not hit.get("verified"):
+                pin["quote"] = ""
+                pin["snippet"] = ""
+                pin["start"] = None
+                pin["end"] = None
+                pin["char_span"] = [None, None]
+
+            out.append(
+                {
+                    "id": row.id,
+                    "field_key": row.field_key,
+                    "field_value": row.field_value,
+                    "locator": row.locator,
+                    "file_id": primary.id,
+                    "cite_file_id": cite_rec.id,
+                    "source_kind": source_kind,
+                    "row_index": row_index,
+                    "skipped": False,
+                    "status": "done" if hit.get("verified") else "done",
+                    "verified": bool(hit.get("verified")),
+                    "pin": pin,
+                }
+            )
+    return out
+
+
 def rows_as_dicts(rows: list[ReviewRow]) -> list[dict]:
     return [
         {
