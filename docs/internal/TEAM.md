@@ -92,6 +92,31 @@ Before every cut is briefed, CoS locks a **Description** with the user. The team
 - Done-when: (1) New chat control is visible in LA; (2) prior thread appears in Assistant History; (3) Matter chip stays selected.
 - Out of scope: History title/meta polish; Admin Debug.
 
+## Standards → Definitions
+
+For each cut, name the parts the Description introduces or reuses — plain English, tied to Audience.
+
+- One line per part in the living glossary ([`docs/internal/definitions.md`](definitions.md)): **Term** — meaning for User or Admin (not how coded).
+- Prefer existing locked terms; new term only when nothing fits; add it to `definitions.md` in the same cut.
+- If a definition would expose internals to Users, mark Admin- or System-internal — not User-facing.
+
+## Standards → Naming
+
+- Product roles: **User**, **Admin** only. Host/deploy person: **System Admin** (not an in-app role).
+- Product copy may say lawyer(s); TEAM/code role stays User.
+- User-facing labels: human words. No System Tool ids, vault/bucket ids, pins, spans in User UI or replies.
+- Code/docs identifiers: stable, consistent with Definitions; rename = update all call sites + `definitions.md` + `naming.md` + `reuse.md` in the same cut.
+- Do not invent a second name for an existing thing — locked names live in [`docs/internal/naming.md`](naming.md).
+
+## Standards → Reuse
+
+- Before adding a component/helper/pattern, check [`docs/internal/reuse.md`](reuse.md).
+- If one exists, extend it; don’t clone.
+- After a second successful use of a new pattern, add it to the registry (name, one-line purpose, where it lives).
+- Bare-minimum cuts still reuse first; “small cut” is not a reason to duplicate.
+
+**Living catalogs** (not Audience — Audience stays in TEAM only): [`definitions.md`](definitions.md), [`naming.md`](naming.md), [`reuse.md`](reuse.md), [`descriptions.md`](descriptions.md).
+
 ## Doc ownership
 
 | Audience | Files | Who commits on workbench |
@@ -102,6 +127,7 @@ Before every cut is briefed, CoS locks a **Description** with the user. The team
 | Developer / architect | `docs/architecture.md`, `docs/api-surfaces.md`, `docs/configuration.md` | Developer, in the same ticket that changes the wiring |
 | UX spec | `docs/specs/` | Researcher MODE B only when asked |
 | Team process | this file, `.donna-team/` | CoS |
+| Standards catalogs | `docs/internal/definitions.md`, `naming.md`, `reuse.md`, `descriptions.md` | Documenter (with CoS on Description log) |
 
 Documenter does not edit architecture/API/config docs.
 Developer does not edit User-facing README / product-ui, or System Admin install docs, unless the ticket is a one-line fact fix and Documenter is not on the slice.
