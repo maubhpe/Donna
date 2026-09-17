@@ -143,6 +143,13 @@ function asList<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+/** Stable empty list — never put a fresh `[]` in a useEffect dependency. */
+const EMPTY_LIBRARY_FILES: LibraryFileRow[] = [];
+
+function sameIdList(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
 /** Enabled closed tools + enabled firm/user skills (same sources as F1 / System Tools). */
 function buildActionOptions(skills: SkillRow[] | unknown): ActionOption[] {
   const list = asSkillRows(skills);
@@ -535,26 +542,39 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     },
     enabled: laLibraryKeys.length > 0,
   });
-  const libraryFiles = laLibraryKeys.length ? asList<LibraryFileRow>(libraryFilesQuery.data) : [];
+  // FIX-RT-185: memoize so Library-off / empty keys never feed a fresh `[]` into effects.
+  const libraryFiles = useMemo(() => {
+    if (!laLibraryKeys.length) return EMPTY_LIBRARY_FILES;
+    return asList<LibraryFileRow>(libraryFilesQuery.data);
+  }, [laLibraryKeys, libraryFilesQuery.data]);
 
   useEffect(() => {
     if (!matterId) {
-      setPrimaryFileId("");
-      setCorrelateFileIds([]);
+      setPrimaryFileId((prev) => (prev === "" ? prev : ""));
+      setCorrelateFileIds((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     if (!filesQuery.data) return;
     const ids = filesQuery.data.map((f) => f.id);
     const libIds = new Set(libraryFiles.map((f) => libCorrelateId(f.id)));
-    setPrimaryFileId((prev) => (prev && ids.includes(prev) ? prev : ids[0] || ""));
-    setCorrelateFileIds((prev) =>
-      prev.filter((id) => ids.includes(id) || libIds.has(id) || id.startsWith("lib:")),
-    );
+    setPrimaryFileId((prev) => {
+      const next = prev && ids.includes(prev) ? prev : ids[0] || "";
+      return next === prev ? prev : next;
+    });
+    setCorrelateFileIds((prev) => {
+      const next = prev.filter(
+        (id) => ids.includes(id) || libIds.has(id) || id.startsWith("lib:"),
+      );
+      return sameIdList(prev, next) ? prev : next;
+    });
   }, [matterId, filesQuery.data, libraryFiles]);
 
   useEffect(() => {
     if (!primaryFileId) return;
-    setCorrelateFileIds((prev) => prev.filter((id) => id !== primaryFileId));
+    setCorrelateFileIds((prev) => {
+      if (!prev.includes(primaryFileId)) return prev;
+      return prev.filter((id) => id !== primaryFileId);
+    });
   }, [primaryFileId]);
 
   const detailQuery = useQuery({
