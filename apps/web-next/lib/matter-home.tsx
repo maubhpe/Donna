@@ -45,7 +45,7 @@ export function MatterHome({
       <header className="matter-workspace-header">
         <div>
           <h2 className="matter-workspace-title">{matterTitle || "Matter"}</h2>
-          <p className="matter-workspace-meta matter-card-meta">Workspace · citation pins open the source span</p>
+          <p className="matter-workspace-meta matter-card-meta">Workspace · citations open the quote location</p>
         </div>
       </header>
       <MatterWorkspace
@@ -53,8 +53,7 @@ export function MatterHome({
         panes={{
           docs: (
             <p className="matter-card-meta">
-              Documents stay in this matter vault. Citation clicks already open {" "}
-               <code>/v1/files/{"{id}"}/span</code>.
+              Documents stay in Matter Files. Citations open the quote location.
             </p>
           ),
           assistant: <LegalAssistant resumeMatterId={matterId} />,
@@ -63,7 +62,7 @@ export function MatterHome({
           runs: (
             <div>
               <WorkerTimeline items={timeline} title="Runs" />
-              {!runs.length ? <p className="matter-card-meta">No journal runs yet.</p> : null}
+              {!runs.length ? <p className="matter-card-meta">No runs yet.</p> : null}
             </div>
           ),
           memory: <MemoryTab matterId={matterId} />,

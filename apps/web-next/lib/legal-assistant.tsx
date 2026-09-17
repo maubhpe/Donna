@@ -1209,7 +1209,7 @@ export function LegalAssistant({
   async function onUploadSelected(fileList: FileList | null) {
     if (!fileList?.length) return;
     if (!matterId) {
-      setError("Choose a matter before uploading — uploads go into that matter’s vault.");
+      setError("Choose a matter before uploading — files are added to this Matter.");
       return;
     }
     dismissVaultHint();
@@ -1218,7 +1218,7 @@ export function LegalAssistant({
     try {
       for (const file of Array.from(fileList)) {
         const displayName = file.name;
-        await appendAssistantNote(`File ${displayName} uploaded, proceeding with ingest`);
+        await appendAssistantNote(`Adding ${displayName} to this Matter…`);
         const fd = new FormData();
         fd.append("upload", file);
         const res = await api<{
@@ -1231,15 +1231,10 @@ export function LegalAssistant({
           };
         }>(`/matters/${matterId}/files`, { method: "POST", body: fd });
         const fname = res.file?.filename || displayName;
-        const engine = res.file?.ingest_engine;
-        const chunks = res.file?.chunk_count;
-        const bits: string[] = [`File ${fname} ingested into matter RAG`];
-        if (res.file?.deduped) bits.push("(already in vault)");
-        else {
-          if (engine) bits.push(engine);
-          if (typeof chunks === "number") bits.push(`${chunks} chunk${chunks === 1 ? "" : "s"}`);
-        }
-        await appendAssistantNote(bits.join(" · "));
+        const note = res.file?.deduped
+          ? `${fname} is already in Matter Files`
+          : `${fname} added to this Matter`;
+        await appendAssistantNote(note);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
@@ -1762,12 +1757,12 @@ export function LegalAssistant({
               variant="secondary"
               size="icon"
               type="button"
-              aria-label={uploading ? "Uploading" : "Upload to matter vault"}
-              title={matterId ? "Upload to matter vault" : "Choose a matter to upload"}
+              aria-label={uploading ? "Uploading" : "Add to Matter Files"}
+              title={matterId ? "Add to Matter Files" : "Choose a matter to upload"}
               disabled={!canUpload}
               onClick={() => {
                 if (!matterId) {
-                  setError("Choose a matter before uploading — uploads go into that matter’s vault.");
+                  setError("Choose a matter before uploading — files are added to this Matter.");
                   return;
                 }
                 fileInput.current?.click();

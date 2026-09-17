@@ -26,25 +26,25 @@ export const DEFAULT_PROMPT_ACTIONS: PromptAction[] = [
     id: "cite_sources",
     label: "Cite",
     prompt:
-      "Using the cite_sources skill, attach vault quote locators (file and span) to the claims in the current matter context. Stay closed-tool; do not use web_search or fetch_url.",
+      "Attach quote locations (file and page or section) to the claims in the current matter context. Use only Matter Files; do not search the web or fetch outside pages.",
   },
   {
     id: "search_vault",
     label: "Libraries",
     prompt:
-      "Using the search_vault skill, search this matter's vault for material relevant to the question below and return locators for citation. Stay closed-tool; do not use web_search or fetch_url.\n\nQuestion: ",
+      "Search this matter's files for material relevant to the question below and return quote locations for citation. Use only Matter Files; do not search the web or fetch outside pages.\n\nQuestion: ",
   },
   {
     id: "read_matter_files",
     label: "Matter files",
     prompt:
-      "Using the read_matter_files skill, list and read the documents in this matter's data room, then summarize what is available for work. Stay closed-tool; do not use web_search or fetch_url.",
+      "List and read the documents in Matter Files for this matter, then summarize what is available for work. Use only Matter Files; do not search the web or fetch outside pages.",
   },
   {
     id: "write_deliverable",
     label: "Draft",
     prompt:
-      "Draft a matter deliverable. For markdown notes use write_deliverable/write_output; for DOCX/XLSX/PPTX/CSV or filling a Library Form-Template (e.g. form_f8 with client info) call produce_office. Stay closed-tool; do not use web_search, fetch_url, HTTP, Graph, or MCP.",
+      "Draft a matter deliverable. For notes, write markdown into Matter Outputs; for Word, Excel, PowerPoint, CSV, or filling a Library form template with client info, produce the Office file into Matter Outputs. Stay on this matter; do not search the web, fetch outside pages, or use external connectors.",
   },
 ];
 

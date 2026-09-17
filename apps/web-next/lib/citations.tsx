@@ -15,15 +15,14 @@ import type { CitationPin } from "./stream";
 export type { CitationPin };
 
 export function pinLabel(c: CitationPin): string {
-  const name = (c.filename || "vault").trim();
+  const name = (c.filename || "Matter file").trim();
   const loc = (c.locator || "").trim();
-  const span =
-    c.start != null && c.end != null ? ` [${c.start}:${c.end}]` : c.ordinal != null ? ` · chunk ${c.ordinal}` : "";
-  return `${name}${loc ? ` ${loc}` : ""}${span}`.trim();
+  // User-facing quote location: filename + human locator only (no [start:end] / chunk N).
+  return `${name}${loc ? ` · ${loc}` : ""}`.trim();
 }
 
 function chipLabel(c: CitationPin, index: number): string {
-  const name = (c.filename || "vault").trim();
+  const name = (c.filename || "Matter file").trim();
   const short = name.length > 28 ? `${name.slice(0, 25)}…` : name;
   return `[${index + 1}] ${short}`;
 }
@@ -78,7 +77,7 @@ export function correlatedCitations(content: string, citations: CitationPin[] | 
 
 async function loadCitationSpan(pin: CitationPin): Promise<{ label: string; text: string }> {
   if (!pin.file_id) {
-    return { label: pinLabel(pin), text: pin.snippet || pin.quote || "No vault file on this pin." };
+    return { label: pinLabel(pin), text: pin.snippet || pin.quote || "No source file for this quote." };
   }
   const qs = new URLSearchParams();
   if (pin.chunk_id) qs.set("chunk_id", pin.chunk_id);
@@ -97,19 +96,19 @@ async function loadCitationSpan(pin: CitationPin): Promise<{ label: string; text
     }>(`/files/${pin.file_id}/span?${qs.toString()}`);
     const body = (r.span || r.text || pin.snippet || pin.quote || "").trim();
     return {
-      label: `${r.filename || pin.filename || "vault"}${r.locator ? ` · ${r.locator}` : ""}`,
-      text: body || "No Postgres chunk text for this pin.",
+      label: `${r.filename || pin.filename || "Matter file"}${r.locator ? ` · ${r.locator}` : ""}`,
+      text: body || "No quote text available.",
     };
   } catch (err) {
     return {
       label: pinLabel(pin),
-      text: err instanceof Error ? err.message : "Could not load citation span",
+      text: err instanceof Error ? err.message : "Could not load quote location",
     };
   }
 }
 
 /**
- * Compact citation chips. Click opens a right Sheet with the vault source span.
+ * Compact citation chips. Click opens a right Sheet with the quote location.
  * Deep-link: ?cite=<chunk|file:start:end|file> opens the matching chip.
  * Mike IA feel only — no AGPL / Mike OSS source.
  */
@@ -215,14 +214,14 @@ export function CitationChips({
         <SheetContent side="right" className="cite-sheet" aria-describedby={undefined}>
           <SheetHeader>
             <SheetTitle>{preview?.label || "Citation"}</SheetTitle>
-            <SheetDescription>Source span from the matter vault</SheetDescription>
+            <SheetDescription>Quote location from Matter Files</SheetDescription>
           </SheetHeader>
           {preview?.snippet ? (
             <p className="cite-sheet-snippet muted">{preview.snippet.slice(0, 320)}</p>
           ) : null}
-          {loading ? <p className="muted">Loading span…</p> : null}
+          {loading ? <p className="muted">Loading quote…</p> : null}
           {!loading && preview?.text ? <pre className="cite-sheet-body">{preview.text}</pre> : null}
-          {!loading && preview && !preview.text ? <p className="muted">No quote on this pin.</p> : null}
+          {!loading && preview && !preview.text ? <p className="muted">No quote text available.</p> : null}
         </SheetContent>
       </Sheet>
     </>
