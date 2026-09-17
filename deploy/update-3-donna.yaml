@@ -23,6 +23,7 @@ x-app-env: &app-env
   PATHS__CONFIG: ${PATHS__CONFIG:-/etc/donna}
   PATHS__LOGS: ${PATHS__LOGS:-/var/log/donna}
   PATHS__SKILLS: ${PATHS__SKILLS:-./skills}
+  PATHS__TOOLS: ${PATHS__TOOLS:-./packages/tools/donna_tools/packs}
   PATHS__TMP: ${PATHS__TMP:-/var/tmp/donna}
   POSTGRES__HOST: ${POSTGRES__HOST:-postgres}
   POSTGRES__PORT: ${POSTGRES__PORT:-5432}

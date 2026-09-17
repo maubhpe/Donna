@@ -233,15 +233,12 @@ def seed_all(db: Session, config: dict) -> None:
     have_s = {s.slug for s in db.query(Skill).all()}
     packs = {}
     try:
-        from pathlib import Path as _P
         from donna_skills.loader import load_packs
+        from donna_api.skills_defaults import pack_roots
 
-        skills_root = str((config.get("paths") or {}).get("skills") or "./skills")
-        root = _P(skills_root)
-        if not root.is_absolute():
-            root = _P.cwd() / root
-        for pack in load_packs(root):
-            packs[pack["slug"]] = pack
+        for root in pack_roots(config):
+            for pack in load_packs(root):
+                packs[pack["slug"]] = pack
     except Exception:
         packs = {}
     import json as _json

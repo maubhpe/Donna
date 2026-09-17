@@ -10,7 +10,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 | Group | Purpose |
 | --- | --- |
 | `app` | Name, bind address, web/api hosts and ports, public URL, log flags |
-| `paths` | Data, config, logs, skills, tmp, volume names |
+| `paths` | Data, config, logs, skills (firm), tools (System Tool packs), tmp, volume names |
 | `postgres` | Host, ports, database, role, password, sslmode |
 | `redis` | Host, ports, db, password, optional `dsn` (in-cluster ARQ queue; never a public Redis) |
 | `s3` | MinIO/S3 endpoint parts, keys, path-style, TLS. **Two lanes on one endpoint today:** Matter vault + Outputs use `bucket` / prefix (`{matter_id}/…` and `{matter_id}/outputs/…`); Library shelf/templates use `library_bucket` / `library_prefix` (empty `library_bucket` → same bucket + Library prefix only). Filled/new Office files never write to the Library lane. |

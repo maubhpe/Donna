@@ -57,7 +57,7 @@ def test_closed_tool_policy_mentions_form_fill() -> None:
 
 
 def test_produce_office_skill_pack_on_disk() -> None:
-    root = Path(__file__).resolve().parents[3] / "skills" / "produce_office" / "SKILL.md"
+    root = Path(__file__).resolve().parents[3] / "packages" / "tools" / "donna_tools" / "packs" / "produce_office" / "SKILL.md"
     assert root.is_file()
     text = root.read_text(encoding="utf-8")
     assert "produce_office" in text

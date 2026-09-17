@@ -97,7 +97,7 @@ def test_legacy_map_covers_closed_tools() -> None:
 
 
 def test_new_tool_skill_packs_on_disk() -> None:
-    root = Path(__file__).resolve().parents[3] / "skills"
+    root = Path(__file__).resolve().parents[3] / "packages" / "tools" / "donna_tools" / "packs"
     for slug in (
         "vault_search",
         "read_file",

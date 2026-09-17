@@ -51,6 +51,7 @@ paths:
   config: "/etc/donna"
   logs: "/var/log/donna"
   skills: "./skills"
+  tools: "./packages/tools/donna_tools/packs"
   tmp: "/var/tmp/donna"
   volumes:
     postgres: donna_pg

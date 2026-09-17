@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from donna_api.skills_defaults import default_body_markdown, load_disk_pack, skills_root
+from donna_api.skills_defaults import default_body_markdown, load_disk_pack, skills_root, tools_root
 
 
 def test_skills_root_default(tmp_path, monkeypatch):
@@ -13,11 +13,22 @@ def test_skills_root_default(tmp_path, monkeypatch):
     assert skills_root({"paths": {"skills": "./skills"}}) == tmp_path / "skills"
 
 
+def test_tools_root_default(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    tools = tmp_path / "packages" / "tools" / "donna_tools" / "packs"
+    tools.mkdir(parents=True)
+    assert tools_root({"paths": {"tools": str(tools)}}) == tools
+
+
 def test_load_disk_pack_read_matter_files():
-    root = Path(__file__).resolve().parents[3] / "skills"
-    if not (root / "read_matter_files" / "SKILL.md").is_file():
+    repo = Path(__file__).resolve().parents[3]
+    tools = repo / "packages" / "tools" / "donna_tools" / "packs"
+    if not (tools / "read_matter_files" / "SKILL.md").is_file():
         return
-    pack = load_disk_pack("read_matter_files", {"paths": {"skills": str(root)}})
+    pack = load_disk_pack(
+        "read_matter_files",
+        {"paths": {"skills": str(repo / "skills"), "tools": str(tools)}},
+    )
     assert pack is not None
     assert pack["slug"] == "read_matter_files"
     md = default_body_markdown(pack)
