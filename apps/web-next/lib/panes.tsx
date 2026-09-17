@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { CitationChips } from "./citations";
+import { formatTypeSize } from "./file-meta";
 import { AssistantMarkdown } from "./markdown";
 import type { CitationPin } from "./stream";
 import { Input } from "@/components/ui/input";
@@ -569,13 +570,6 @@ type VaultFile = {
   matter_title?: string;
 };
 
-function formatBytes(n?: number): string {
-  if (n == null || Number.isNaN(n)) return "—";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 type ConvoRow = {
   id: string;
   matter_id: string;
@@ -817,7 +811,7 @@ function AssistantHistoryPane({
               {messages.map((m) => (
                 <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-msg"}>
                   {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
-                  {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
+                  {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} debugOn={debugOn} />}
                 </div>
               ))}
             </div>
@@ -1163,8 +1157,11 @@ function MatterPane({
                   <div className="matter-card file-card">
                     <span className="matter-card-title">{f.filename}</span>
                     <span className="matter-card-meta">
-                      {formatBytes(f.byte_size)}
-                      {f.mime ? ` · ${f.mime}` : ""}
+                      {formatTypeSize({
+                        filename: f.filename,
+                        mime: f.mime,
+                        byte_size: f.byte_size,
+                      }) || "—"}
                     </span>
                     <div className="row file-actions">
                       <Button

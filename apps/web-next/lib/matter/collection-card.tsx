@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { queryKeys } from "../query";
 import type { MatterRow } from "../recents";
+import { formatTypeSize } from "../file-meta";
 
 type MatterFile = {
   id: string;
@@ -33,20 +34,9 @@ type DetailPayload = {
   outputs?: MatterOutput[];
 };
 
-function formatBytes(n?: number): string {
-  if (n == null || Number.isNaN(n)) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function fileLabel(f: { filename: string; mime?: string; byte_size?: number }): string {
-  const size = formatBytes(f.byte_size);
-  const mime = (f.mime || "").trim();
-  const bits = [f.filename];
-  if (mime) bits.push(mime);
-  if (size) bits.push(size);
-  return bits.join(" · ");
+  const meta = formatTypeSize(f);
+  return meta ? `${f.filename} · ${meta}` : f.filename;
 }
 
 /**

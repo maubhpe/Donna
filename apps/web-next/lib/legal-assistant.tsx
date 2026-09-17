@@ -1447,7 +1447,7 @@ export function LegalAssistant({
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-msg"}>
             {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
             {m.role === "user" ? null : <DownloadChips artifacts={m.artifacts} />}
-            {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} />}
+            {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} debugOn={debugOn} />}
           </div>
         ))}
         {planSteps.length && (isRunning(planStatus) || debugOn) ? (

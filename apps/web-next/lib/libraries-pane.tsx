@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { queryKeys } from "./query";
 import type { Pane } from "./panes";
+import { formatBytes, formatTypeSize } from "./file-meta";
 
 type LibraryCollection = {
   id: string;
@@ -43,20 +44,15 @@ function Err({ text }: { text: string }) {
 
 function fileMeta(item: LibraryItem): string {
   const parts: string[] = [];
-  if (item.filename) parts.push(item.filename);
-  if (typeof item.byte_size === "number" && item.byte_size > 0) {
-    parts.push(`${item.byte_size} bytes`);
-  }
-  if (item.mime) parts.push(item.mime);
-  if (item.object_key) parts.push("library store");
+  if (item.filename && item.filename !== item.title) parts.push(item.filename);
+  const typeSize = formatTypeSize({
+    filename: item.filename || item.title,
+    mime: item.mime,
+    byte_size: item.byte_size,
+  });
+  if (typeSize) parts.push(typeSize);
   else if (item.summary) parts.push(item.summary.slice(0, 80));
   return parts.join(" · ") || "Library item";
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function LibrariesPane({

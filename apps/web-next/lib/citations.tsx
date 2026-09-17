@@ -11,14 +11,13 @@ import {
 } from "@/components/ui/sheet";
 import { api } from "./api";
 import type { CitationPin } from "./stream";
+import { formatPlaceLabel } from "./file-meta";
 
 export type { CitationPin };
 
-export function pinLabel(c: CitationPin): string {
-  const name = (c.filename || "Matter file").trim();
-  const loc = (c.locator || "").trim();
-  // User-facing quote location: filename + human locator only (no [start:end] / chunk N).
-  return `${name}${loc ? ` · ${loc}` : ""}`.trim();
+export function pinLabel(c: CitationPin, opts?: { debug?: boolean }): string {
+  // User-facing quote location: filename + human place (Debug Off hides System ids).
+  return formatPlaceLabel(c.filename, c.locator, opts);
 }
 
 function chipLabel(c: CitationPin, index: number): string {
@@ -75,9 +74,15 @@ export function correlatedCitations(content: string, citations: CitationPin[] | 
   return (correlated.length ? correlated : usable).slice(0, 6);
 }
 
-async function loadCitationSpan(pin: CitationPin): Promise<{ label: string; text: string }> {
+async function loadCitationSpan(
+  pin: CitationPin,
+  opts?: { debug?: boolean },
+): Promise<{ label: string; text: string }> {
   if (!pin.file_id) {
-    return { label: pinLabel(pin), text: pin.snippet || pin.quote || "No source file for this quote." };
+    return {
+      label: pinLabel(pin, opts),
+      text: pin.snippet || pin.quote || "No source file for this quote.",
+    };
   }
   const qs = new URLSearchParams();
   if (pin.chunk_id) qs.set("chunk_id", pin.chunk_id);
@@ -96,12 +101,12 @@ async function loadCitationSpan(pin: CitationPin): Promise<{ label: string; text
     }>(`/files/${pin.file_id}/span?${qs.toString()}`);
     const body = (r.span || r.text || pin.snippet || pin.quote || "").trim();
     return {
-      label: `${r.filename || pin.filename || "Matter file"}${r.locator ? ` · ${r.locator}` : ""}`,
+      label: formatPlaceLabel(r.filename || pin.filename, r.locator || pin.locator, opts),
       text: body || "No quote text available.",
     };
   } catch (err) {
     return {
-      label: pinLabel(pin),
+      label: pinLabel(pin, opts),
       text: err instanceof Error ? err.message : "Could not load quote location",
     };
   }
@@ -115,9 +120,12 @@ async function loadCitationSpan(pin: CitationPin): Promise<{ label: string; text
 export function CitationChips({
   content,
   citations,
+  debugOn = false,
 }: {
   content: string;
   citations?: CitationPin[];
+  /** LA Debug On keeps System ids in place copy; Off is human file + place only. */
+  debugOn?: boolean;
 }) {
   const cites = correlatedCitations(content, citations);
   const router = useRouter();
@@ -128,6 +136,7 @@ export function CitationChips({
   const [preview, setPreview] = useState<{ label: string; text: string; snippet?: string } | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const openedFromUrl = useRef<string | null>(null);
+  const placeOpts = { debug: Boolean(debugOn) };
 
   const setCiteParam = useCallback(
     (key: string | null) => {
@@ -147,16 +156,16 @@ export function CitationChips({
       setOpen(true);
       setLoading(true);
       setPreview({
-        label: pinLabel(pin),
+        label: pinLabel(pin, placeOpts),
         text: "",
         snippet: pin.snippet || pin.quote || undefined,
       });
       if (syncUrl) setCiteParam(key);
-      const span = await loadCitationSpan(pin);
+      const span = await loadCitationSpan(pin, placeOpts);
       setPreview({ ...span, snippet: pin.snippet || pin.quote || undefined });
       setLoading(false);
     },
-    [setCiteParam],
+    [setCiteParam, debugOn],
   );
 
   const citeIds = cites.map((c, i) => citeKey(c, i)).join("|");
@@ -200,7 +209,7 @@ export function CitationChips({
               key={key}
               type="button"
               className="chat-cite-chip"
-              title={c.snippet || c.quote || pinLabel(c)}
+              title={c.snippet || c.quote || pinLabel(c, placeOpts)}
               data-cite={key}
               aria-current={activeKey === key ? "true" : undefined}
               onClick={() => void openPin(c, i)}
