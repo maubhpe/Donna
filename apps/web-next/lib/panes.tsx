@@ -25,7 +25,7 @@ import { UsersPane } from "./users";
 import { CommandCenterPane } from "./command-center";
 import { LibrariesPane } from "./libraries-pane";
 import { SkillsPane } from "./skills-pane";
-import { AdminSkillsPane } from "./admin-debug";
+import { AdminDebugPane } from "./admin-debug";
 import { SystemToolsPane } from "./system-tools-pane";
 import { WorkflowsPane } from "./workflows-pane";
 import * as Icon from "./icons";
@@ -57,6 +57,7 @@ export type Pane =
   | "admin-users"
   | "admin-system-tools"
   | "admin-skills"
+  | "admin-debug"
   | "profile"
   | "privacy"
   | "settings";
@@ -84,6 +85,7 @@ export const PANE_TITLE: Record<Pane, string> = {
   "admin-users": "Users/Groups",
   "admin-system-tools": "System Tools",
   "admin-skills": "Skills",
+  "admin-debug": "Debug",
   profile: "Profile",
   privacy: "Privacy",
   settings: "Settings",
@@ -166,7 +168,9 @@ export function RightPane(props: {
     case "admin-system-tools":
       return <SystemToolsPane />;
     case "admin-skills":
-      return <AdminSkillsPane onTitle={props.onPaneTitle} />;
+      return <SkillsPane scope="firm" />;
+    case "admin-debug":
+      return <AdminDebugPane onTitle={props.onPaneTitle} />;
     case "more":
       return <Note>Placeholder</Note>;
     case "history":

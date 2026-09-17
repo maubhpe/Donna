@@ -2047,12 +2047,7 @@ button.donna-select-chip:disabled {
   box-sizing: border-box;
 }
 
-/* CH4 Admin Debug (Skills → Debug). Dense; Administration only. */
-.admin-skills-wrap {
-  gap: 0.85rem;
-  width: 100%;
-  max-width: 52rem;
-}
+/* CH4 Admin Debug (Administration → Debug). Dense; Administration only. */
 .admin-debug-pane {
   gap: 1.25rem;
   width: 100%;

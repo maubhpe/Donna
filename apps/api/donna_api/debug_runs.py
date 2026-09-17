@@ -1,4 +1,4 @@
-"""Admin Debug (CH4): org-scoped recent runs for Administration → Skills → Debug.
+"""Admin Debug (CH4): org-scoped recent runs for Administration → Debug.
 
 Local-only, app_admin. Donna-owned journal/agent/workflow rows — no host disk dumps.
 Secrets redacted. Paths are /v1 local; no public cloud URLs.

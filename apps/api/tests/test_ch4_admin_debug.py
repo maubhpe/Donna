@@ -220,9 +220,17 @@ def test_ch4_ui_nav_and_chip_locks() -> None:
     assert 'label="Skills"' not in nav
     assert "admin-skills" not in nav
 
-    assert "AdminSkillsPane" in panes
-    assert "<AdminSkillsPane" in panes
-    assert 'TabsTrigger value="debug">Debug' in debug_ui or 'value="debug">Debug' in debug_ui
+    assert "AdminDebugPane" in panes
+    assert "<AdminDebugPane" in panes
+    assert 'case "admin-debug"' in panes
+    assert "AdminDebugStage" in debug_ui
+    assert "AdminSkillsPane" not in debug_ui
+    assert 'TabsTrigger value="debug"' not in debug_ui
+    assert "go(\"admin-debug\")" in shell or "go('admin-debug')" in shell
+    # Admin rail peer of Skills (below Skills in Administration menu)
+    skills_idx = shell.find('go("admin-skills")')
+    debug_idx = shell.find('go("admin-debug")')
+    assert skills_idx > 0 and debug_idx > skills_idx
 
     assert 'aria-label="Prompts"' in la
     assert 'aria-label="Playbook"' in la

@@ -61,7 +61,7 @@ Human install and product overview live in the root [README](../README.md). This
 
 ## Admin Debug (app_admin)
 
-- Gate: `app_admin` only. UI lives under **Administration → Skills → Debug** (not primary lawyer nav; not an LA composer chip).
+- Gate: `app_admin` only. UI lives under **Administration → Debug** (not primary lawyer nav; not an LA composer chip).
 - `GET /v1/admin/debug/runs` — recent org-scoped agent / journal / workflow runs (`failed=true` for errors). Donna DB rows only; no host disk dumps.
 - `GET /v1/admin/debug/runs/{id}?source=agent|journal|workflow` — request / tools / components (secrets redacted).
 - `GET /v1/admin/debug/functions` — Prompts / Playbook / Workflow / Fill / Preview local `/v1` paths for cURL. No public cloud URLs.

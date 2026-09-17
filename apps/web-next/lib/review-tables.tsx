@@ -135,9 +135,18 @@ function isSystemToolSkill(s: SkillRow): boolean {
   return Boolean(s.builtin) || s.kind === "system" || s.scope === "system";
 }
 
+function asSkillRows(value: unknown): SkillRow[] {
+  return Array.isArray(value) ? (value as SkillRow[]) : [];
+}
+
+function asList<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
 /** Enabled closed tools + enabled firm/user skills (same sources as F1 / System Tools). */
-function buildActionOptions(skills: SkillRow[]): ActionOption[] {
-  const enabled = skills.filter(
+function buildActionOptions(skills: SkillRow[] | unknown): ActionOption[] {
+  const list = asSkillRows(skills);
+  const enabled = list.filter(
     (s) => s.enabled === true && !RESTRICTED_ACTION_SLUGS.has((s.slug || "").trim()),
   );
   const tools = enabled
@@ -403,10 +412,10 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
         user_skills?: SkillRow[];
       }>("/skills");
       const merged = [
-        ...(r.skills || []),
-        ...(r.system_skills || []),
-        ...(r.firm_skills || []),
-        ...(r.user_skills || []),
+        ...asSkillRows(r.skills),
+        ...asSkillRows(r.system_skills),
+        ...asSkillRows(r.firm_skills),
+        ...asSkillRows(r.user_skills),
       ];
       const byId = new Map<string, SkillRow>();
       for (const s of merged) {
@@ -415,17 +424,17 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
       return Array.from(byId.values());
     },
   });
-  const skills = skillsQuery.data || [];
+  const skills = asSkillRows(skillsQuery.data);
 
   const tablesQuery = useQuery({
     queryKey: queryKeys.matters.reviewTables(matterId),
     queryFn: async () => {
       const r = await api<{ tables: ReviewTableRow[] }>(`/matters/${matterId}/review-tables`);
-      return r.tables || [];
+      return asList<ReviewTableRow>(r.tables);
     },
     enabled: Boolean(matterId),
   });
-  const tables = matterId ? tablesQuery.data || [] : [];
+  const tables = matterId ? asList<ReviewTableRow>(tablesQuery.data) : [];
   // Stable empty state: do not flash "No review tables yet" while the first fetch is in flight
   // or while a matter switch has no cached list yet.
   const loading =
@@ -445,7 +454,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
       return;
     }
     if (tablesQuery.isPending || tablesQuery.isFetching) return;
-    const ids = new Set((tablesQuery.data || []).map((t) => t.id).filter(Boolean));
+    const ids = new Set(asList<ReviewTableRow>(tablesQuery.data).map((t) => t.id).filter(Boolean));
     if (selected && !ids.has(selected)) setSelected("");
   }, [matterId, selected, tablesQuery.data, tablesQuery.isPending, tablesQuery.isFetching]);
 
@@ -453,11 +462,11 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     queryKey: queryKeys.matters.files(matterId),
     queryFn: async () => {
       const r = await api<{ files: MatterFile[] }>(`/matters/${matterId}/files`);
-      return r.files || [];
+      return asList<MatterFile>(r.files);
     },
     enabled: Boolean(matterId),
   });
-  const matterFiles = matterId ? filesQuery.data || [] : [];
+  const matterFiles = matterId ? asList<MatterFile>(filesQuery.data) : [];
   const filesLoading = Boolean(matterId) && filesQuery.isPending;
 
   const [laLibraryKeys, setLaLibraryKeys] = useState<string[]>(() =>
@@ -478,23 +487,24 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     queryKey: queryKeys.libraries.collections,
     queryFn: async () => {
       const r = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
-      return r.collections || [];
+      return asList<LibraryCollection>(r.collections);
     },
     enabled: laLibraryKeys.length > 0,
   });
-  const libraryCollections = libraryCollectionsQuery.data || [];
+  const libraryCollections = asList<LibraryCollection>(libraryCollectionsQuery.data);
 
   const libraryFilesQuery = useQuery({
     queryKey: ["review-tables", "la-library-files", laLibraryKeys.join("|")],
     queryFn: async () => {
-      const cols =
+      const cols = asList<LibraryCollection>(
         libraryCollections.length > 0
           ? libraryCollections
           : (
               await api<{ collections: LibraryCollection[] }>("/libraries/collections").catch(
                 () => ({ collections: [] as LibraryCollection[] }),
               )
-            ).collections || [];
+            ).collections,
+      );
       const rows: LibraryFileRow[] = [];
       for (const key of laLibraryKeys) {
         const coll = cols.find((c) => c.key === key);
@@ -503,12 +513,12 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
           const listed = await api<{ files?: LibraryFileRow[] }>(
             `/libraries/collections/${encodeURIComponent(key)}/files`,
           );
-          files = listed.files || [];
+          files = asList<LibraryFileRow>(listed.files);
         } catch {
           const items = await api<{ items: LibraryFileRow[] }>(
             `/libraries/items?collection_key=${encodeURIComponent(key)}`,
           ).catch(() => ({ items: [] as LibraryFileRow[] }));
-          files = items.items || [];
+          files = asList<LibraryFileRow>(items.items);
         }
         for (const f of files) {
           if (!f?.id) continue;
@@ -525,7 +535,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     },
     enabled: laLibraryKeys.length > 0,
   });
-  const libraryFiles = laLibraryKeys.length ? libraryFilesQuery.data || [] : [];
+  const libraryFiles = laLibraryKeys.length ? asList<LibraryFileRow>(libraryFilesQuery.data) : [];
 
   useEffect(() => {
     if (!matterId) {

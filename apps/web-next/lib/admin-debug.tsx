@@ -11,7 +11,6 @@ import {
   saveLaFunctionParams,
   type LaFunctionParams,
 } from "./la-function-params";
-import { SkillsPane } from "./skills-pane";
 
 type DebugRunRow = {
   id: string;
@@ -369,23 +368,10 @@ export function AdminDebugStage() {
   );
 }
 
-export function AdminSkillsPane({ onTitle }: { onTitle?: (title: string) => void }) {
-  const [stage, setStage] = useState<"catalog" | "debug">("catalog");
-
+export function AdminDebugPane({ onTitle }: { onTitle?: (title: string) => void }) {
   useEffect(() => {
-    onTitle?.(stage === "debug" ? "Skills · Debug" : "Skills");
+    onTitle?.("Debug");
     return () => onTitle?.("");
-  }, [stage, onTitle]);
-
-  return (
-    <div className="stack admin-skills-wrap">
-      <Tabs value={stage} onValueChange={(v) => setStage(v as typeof stage)}>
-        <TabsList aria-label="Skills stages">
-          <TabsTrigger value="catalog">Catalog</TabsTrigger>
-          <TabsTrigger value="debug">Debug</TabsTrigger>
-        </TabsList>
-      </Tabs>
-      {stage === "debug" ? <AdminDebugStage /> : <SkillsPane scope="firm" />}
-    </div>
-  );
+  }, [onTitle]);
+  return <AdminDebugStage />;
 }

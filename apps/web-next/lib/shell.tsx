@@ -117,6 +117,7 @@ export function AppShell({ me }: Props) {
       "admin-users",
       "admin-system-tools",
       "admin-skills",
+      "admin-debug",
     ]);
     if (adminPanes.has(pane) && !admin) {
       router.replace("/");
@@ -131,6 +132,7 @@ export function AppShell({ me }: Props) {
     pane === "admin-users" ||
     pane === "admin-system-tools" ||
     pane === "admin-skills" ||
+    pane === "admin-debug" ||
     pane === "command-center";
 
   useEffect(() => {
@@ -191,7 +193,7 @@ export function AppShell({ me }: Props) {
   const title =
     pane === "matter"
       ? matterTitle || "Matter"
-      : pane === "admin-models" || pane === "admin-skills"
+      : pane === "admin-models" || pane === "admin-skills" || pane === "admin-debug"
         ? paneTitle || PANE_TITLE[pane]
         : PANE_TITLE[pane];
 
@@ -382,6 +384,14 @@ export function AppShell({ me }: Props) {
                       onClick={() => go("admin-skills")}
                     >
                       Skills
+                    </button>
+                    <button
+                      type="button"
+                      className={pane === "admin-debug" ? "on" : undefined}
+                      tabIndex={adminOpen ? 0 : -1}
+                      onClick={() => go("admin-debug")}
+                    >
+                      Debug
                     </button>
                   </div>
                 </div>
