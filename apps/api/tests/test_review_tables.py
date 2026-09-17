@@ -134,6 +134,10 @@ def test_run_review_table_plants_and_recovers(db: Session) -> None:
     assert "(stub)" not in joined
     assert "$1,000,000" in joined or PLANTED in joined
     assert NOT_FOUND not in joined.lower() or "$1,000,000" in joined
+    assert any(isinstance(item, dict) and item.get("pin") for item in rows)
+    cited = next(item for item in rows if isinstance(item, dict) and item.get("pin"))
+    assert cited["pin"].get("file_id") == "file-1" or cited.get("file_id") == "file-1"
+    assert cited["pin"].get("quote") or cited["pin"].get("snippet")
 
 
 def test_active_review_router_uses_matter_primary_runner() -> None:
@@ -239,6 +243,50 @@ def test_run_review_table_library_compare_row(db: Session) -> None:
     assert "Matter:" in (compare["field_value"] or "")
     assert "Library:" in (compare["field_value"] or "")
     assert compare["locator"].startswith("Compare ·")
+    pin = compare.get("pin") or {}
+    assert pin.get("matter_quote")
+    assert pin.get("library_quote")
+    assert pin.get("matter_place")
+    assert pin.get("library_place")
+    assert PLANTED in pin["matter_quote"] or "$1,000,000" in pin["matter_quote"]
+
+
+def test_table_out_pin_keeps_dual_compare_sides(db: Session) -> None:
+    """GET/detail rebuilds pin with Matter/Library quote+place from Compare answer."""
+    from donna_api.models import LibraryCollection, LibraryItem, ReviewRow
+    from donna_api.review_tables import run_review_table, table_out
+
+    coll = LibraryCollection(id="coll-out", org_id="org-1", key="forms-out", name="Forms")
+    item = LibraryItem(
+        id="lib-item-out",
+        org_id="org-1",
+        collection_id=coll.id,
+        title="Cap schedule",
+        filename="cap-out.txt",
+        body_text=FIXTURE,
+        summary=FIXTURE[:80],
+    )
+    db.add_all([coll, item])
+    db.commit()
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    run_review_table(
+        db,
+        table,
+        config={"inference": {"base_url": ""}},
+        matter_file_ids=["file-1"],
+        library_compare_by_file={"file-1": "lib-item-out"},
+    )
+    db.commit()
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).order_by(ReviewRow.row_index).all()
+    payload = table_out(table, rows)
+    compare = next(r for r in payload["rows"] if r["row_kind"] == "compare")
+    pin = compare["pin"]
+    assert "matter_quote" in pin and "library_quote" in pin
+    assert "matter_place" in pin and "library_place" in pin
+    assert pin["matter_quote"] or pin["library_quote"]
+    source = next(r for r in payload["rows"] if r["row_kind"] == "source")
+    assert source.get("pin") and (source["pin"].get("file_id") or source["file_id"])
 
 
 def test_run_review_table_compare_challenge_when_library_differs(db: Session) -> None:
@@ -328,6 +376,9 @@ def test_review_tables_ui_skills_only_matter_primary() -> None:
     assert "matter_file_ids" in ui
     assert "library_compare_by_file" in ui
     assert "isNoCiteValue" in ui or "review-no-cite" in ui
+    assert "review-cite-cell" in ui
+    assert "openCiteCell" in ui or "loadCitationSpan" in ui
+    assert "matter_quote" in ui or "isDualCitePin" in ui
     assert "formatPlaceLabel" in ui
     assert "matter vault" not in ui.lower()
     assert "primary_file_id" not in ui

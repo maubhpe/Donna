@@ -1186,6 +1186,34 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   font-size: 0.78rem;
   letter-spacing: 0.02em;
 }
+.review-cite-cell {
+  cursor: pointer;
+}
+.review-cite-cell:hover,
+.review-cite-cell:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #3b82f6) 45%, transparent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--elevated) 70%, transparent);
+}
+.cite-sheet-dual {
+  gap: 1.1rem;
+}
+.cite-sheet-side-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.cite-sheet-k {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-right: 0.35rem;
+}
+.cite-sheet-place {
+  margin: 0 0 0.45rem;
+  font-size: 0.85rem;
+}
 .review-matter-file-card {
   padding: 0.45rem 0;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);

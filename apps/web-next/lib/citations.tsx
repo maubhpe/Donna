@@ -74,7 +74,7 @@ export function correlatedCitations(content: string, citations: CitationPin[] | 
   return (correlated.length ? correlated : usable).slice(0, 6);
 }
 
-async function loadCitationSpan(
+export async function loadCitationSpan(
   pin: CitationPin,
   opts?: { debug?: boolean },
 ): Promise<{ label: string; text: string }> {

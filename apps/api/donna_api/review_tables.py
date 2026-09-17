@@ -64,6 +64,52 @@ def _infer_row_kind(locator: str | None) -> str:
     return SOURCE_KIND
 
 
+
+def _dual_sides_from_compare_value(value: str) -> dict[str, str]:
+    """Recover Matter/Library quote+place from a Compare Skill answer string."""
+    out: dict[str, str] = {}
+    raw = value or ""
+    matter = re.search(
+        r"Matter:\s*(?:«(?P<quote>[^»]*)»|\(no cite\))\s*\((?P<place>[^)]*)\)",
+        raw,
+    )
+    library = re.search(
+        r"Library:\s*(?:«(?P<quote>[^»]*)»|\(no cite\))\s*\((?P<place>[^)]*)\)",
+        raw,
+    )
+    if matter:
+        out["matter_quote"] = (matter.group("quote") or "").strip()
+        out["matter_place"] = (matter.group("place") or "").strip()
+    if library:
+        out["library_quote"] = (library.group("quote") or "").strip()
+        out["library_place"] = (library.group("place") or "").strip()
+    return out
+
+
+def _pin_from_stored_row(r: ReviewRow) -> dict[str, Any]:
+    """Rebuild a cite pin for GET/detail (rich run pins are not persisted separately)."""
+    kind = _infer_row_kind(r.locator)
+    pin: dict[str, Any] = {
+        "file_id": r.file_id,
+        "locator": r.locator or "",
+        "chunk_id": None,
+        "ordinal": 0,
+        "start": None,
+        "end": None,
+        "snippet": r.field_value or "",
+        "quote": r.field_value or "",
+        "href": f"/v1/files/{r.file_id}/span" if r.file_id else "",
+    }
+    if kind == COMPARE_KIND:
+        dual = _dual_sides_from_compare_value(r.field_value or "")
+        pin.update(dual)
+        primary = dual.get("matter_quote") or dual.get("library_quote") or ""
+        if primary:
+            pin["quote"] = primary
+            pin["snippet"] = primary
+    return pin
+
+
 def table_out(table: ReviewTable, rows: list[ReviewRow] | None = None) -> dict:
     schema = []
     try:
@@ -88,17 +134,7 @@ def table_out(table: ReviewTable, rows: list[ReviewRow] | None = None) -> dict:
                 "file_id": r.file_id,
                 "row_index": r.row_index,
                 "row_kind": _infer_row_kind(r.locator),
-                "pin": {
-                    "file_id": r.file_id,
-                    "locator": r.locator or "",
-                    "chunk_id": None,
-                    "ordinal": 0,
-                    "start": None,
-                    "end": None,
-                    "snippet": r.field_value or "",
-                    "quote": r.field_value or "",
-                    "href": f"/v1/files/{r.file_id}/span" if r.file_id else "",
-                },
+                "pin": _pin_from_stored_row(r),
             }
             for r in rows
         ]
@@ -463,6 +499,8 @@ def run_review_table(
                 library_place=lib_place,
             )
             value = compared["answer"]
+            m_quote = str(compared.get("matter_quote") or "")
+            l_quote = str(compared.get("library_quote") or "")
             pin = {
                 "file_id": matter_file.id,
                 "locator": compare_locator,
@@ -471,10 +509,14 @@ def run_review_table(
                 "start": None,
                 "end": None,
                 "snippet": value or "",
-                "quote": compared.get("matter_quote") or compared.get("library_quote") or "",
+                "quote": m_quote or l_quote or "",
                 "href": f"/v1/files/{matter_file.id}/span",
                 "library_item_id": lib_rec.id,
                 "verdict": compared.get("verdict"),
+                "matter_quote": m_quote,
+                "library_quote": l_quote,
+                "matter_place": place,
+                "library_place": lib_place,
             }
             _append_cell(
                 db,

@@ -12,13 +12,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import React, { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { api } from "./api";
 import { queryKeys } from "./query";
 import * as Icon from "./icons";
 import type { MatterRow } from "./recents";
 import { formatPlaceLabel } from "./file-meta";
+import { loadCitationSpan, pinLabel, type CitationPin } from "./citations";
 
 type ReviewColumn = {
   key: string;
@@ -30,6 +38,17 @@ type ReviewColumn = {
   skill_slug?: string;
 };
 
+/** Cite pin on a review cell (API `pin`); dual Matter/Library fields on Compare. */
+type ReviewCellPin = CitationPin & {
+  href?: string;
+  library_item_id?: string;
+  verdict?: string | null;
+  matter_quote?: string;
+  library_quote?: string;
+  matter_place?: string;
+  library_place?: string;
+};
+
 type ReviewCellRow = {
   id: string;
   field_key: string;
@@ -38,6 +57,7 @@ type ReviewCellRow = {
   file_id?: string | null;
   row_index?: number;
   row_kind?: "source" | "compare" | string;
+  pin?: ReviewCellPin | null;
 };
 
 type ReviewTableRow = {
@@ -136,6 +156,23 @@ const NO_CITE_VALUES = new Set(["", "—", "-", "not found", "no cite", "(no cit
 function isNoCiteValue(value: string | undefined | null): boolean {
   const v = (value || "").trim().toLowerCase();
   return NO_CITE_VALUES.has(v) || v.startsWith("not found");
+}
+
+function isDualCitePin(pin: ReviewCellPin | null | undefined): boolean {
+  if (!pin) return false;
+  return (
+    pin.matter_quote != null ||
+    pin.library_quote != null ||
+    Boolean((pin.matter_place || "").trim()) ||
+    Boolean((pin.library_place || "").trim())
+  );
+}
+
+/** Prefer API human locator when already labeled; else LA pinLabel. */
+function reviewPlaceLabel(pin: ReviewCellPin): string {
+  const loc = (pin.locator || "").trim();
+  if (loc.includes("·") || /^compare\b/i.test(loc)) return loc;
+  return pinLabel(pin, { debug: false });
 }
 
 /** Enabled firm/user Skills + plain instruction only — no System Tool names on User binds. */
@@ -283,7 +320,7 @@ function slugKey(label: string, used: Set<string>): string {
   return key;
 }
 
-/** Pivot flat field_key cells into grid rows by row_index (API shape from review stub). */
+/** Pivot flat field_key cells into grid rows by row_index (keeps per-cell pin). */
 function pivotReviewRows(
   cells: ReviewCellRow[] | undefined,
   columns: ReviewColumn[],
@@ -293,6 +330,7 @@ function pivotReviewRows(
   fileId: string;
   rowKind: string;
   values: Record<string, string>;
+  pins: Record<string, ReviewCellPin | null>;
 }[] {
   const map = new Map<
     number,
@@ -302,6 +340,7 @@ function pivotReviewRows(
       fileId: string;
       rowKind: string;
       values: Record<string, string>;
+      pins: Record<string, ReviewCellPin | null>;
     }
   >();
   for (const c of cells || []) {
@@ -317,6 +356,7 @@ function pivotReviewRows(
         fileId: c.file_id || "",
         rowKind: kind,
         values: {},
+        pins: {},
       };
       map.set(idx, row);
     }
@@ -324,15 +364,37 @@ function pivotReviewRows(
     if (c.file_id && !row.fileId) row.fileId = c.file_id;
     if (c.row_kind && !row.rowKind) row.rowKind = c.row_kind;
     const fk = (c.field_key || "").trim();
-    if (fk) row.values[fk] = c.field_value || "";
+    if (fk) {
+      row.values[fk] = c.field_value || "";
+      const pin = c.pin && typeof c.pin === "object" ? (c.pin as ReviewCellPin) : null;
+      // Fall back to row file/locator so filled cells still open after GET rebuild.
+      row.pins[fk] = pin
+        ? {
+            ...pin,
+            file_id: pin.file_id ?? c.file_id ?? (row.fileId || null),
+            locator: (pin.locator || c.locator || row.locator || "").trim(),
+            quote: pin.quote || pin.snippet || c.field_value || "",
+            snippet: pin.snippet || pin.quote || c.field_value || "",
+          }
+        : {
+            file_id: c.file_id || row.fileId || null,
+            locator: c.locator || row.locator || "",
+            quote: c.field_value || "",
+            snippet: c.field_value || "",
+          };
+    }
   }
   const keys = columns.map((c) => (c.key || "").trim()).filter(Boolean);
   return Array.from(map.values())
     .sort((a, b) => a.rowIndex - b.rowIndex)
     .map((r) => {
       const values: Record<string, string> = {};
-      for (const k of keys) values[k] = r.values[k] || "";
-      return { ...r, values };
+      const pins: Record<string, ReviewCellPin | null> = {};
+      for (const k of keys) {
+        values[k] = r.values[k] || "";
+        pins[k] = r.pins[k] || null;
+      }
+      return { ...r, values, pins };
     });
 }
 
@@ -379,6 +441,16 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
   const [runPending, setRunPending] = useState(false);
   const [runError, setRunError] = useState("");
   const [runNote, setRunNote] = useState("");
+  const [citeOpen, setCiteOpen] = useState(false);
+  const [citeLoading, setCiteLoading] = useState(false);
+  const [citeDual, setCiteDual] = useState(false);
+  const [citePreview, setCitePreview] = useState<{
+    title: string;
+    place: string;
+    quote: string;
+    matter?: { place: string; quote: string };
+    library?: { place: string; quote: string };
+  } | null>(null);
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState("");
 
@@ -633,6 +705,62 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
 
   const cols = editCols.length ? editCols : tableColumns(detail);
   const gridRows = pivotReviewRows(detail?.rows, tableColumns(detail));
+
+  const openCiteCell = useCallback(async (pin: ReviewCellPin | null | undefined, cellValue: string) => {
+    if (!pin || isNoCiteValue(cellValue)) return;
+    setCiteOpen(true);
+    setCiteLoading(true);
+    setCitePreview(null);
+
+    if (isDualCitePin(pin)) {
+      setCiteDual(true);
+      const matterQuote = (pin.matter_quote || "").trim();
+      const libraryQuote = (pin.library_quote || "").trim();
+      const matterPlace = (pin.matter_place || "").trim() || reviewPlaceLabel(pin);
+      const libraryPlace = (pin.library_place || "").trim() || "Library";
+      // Prefer live Matter span when file_id is present; keep Library quote from pin.
+      let matterBody = matterQuote;
+      if (pin.file_id && matterQuote) {
+        try {
+          const span = await loadCitationSpan(pin, { debug: false });
+          if ((span.text || "").trim()) matterBody = span.text.trim();
+        } catch {
+          /* keep pin quote */
+        }
+      }
+      setCitePreview({
+        title: "Compare",
+        place: reviewPlaceLabel(pin),
+        quote: matterBody || libraryQuote || cellValue,
+        matter: {
+          place: matterPlace,
+          quote: matterBody || (matterQuote ? matterQuote : "(no cite)"),
+        },
+        library: {
+          place: libraryPlace,
+          quote: libraryQuote || "(no cite)",
+        },
+      });
+      setCiteLoading(false);
+      return;
+    }
+
+    setCiteDual(false);
+    const place = reviewPlaceLabel(pin);
+    setCitePreview({
+      title: "Citation",
+      place,
+      quote: (pin.snippet || pin.quote || cellValue || "").trim(),
+    });
+    const span = await loadCitationSpan(pin, { debug: false });
+    setCitePreview({
+      title: "Citation",
+      place: span.label || place,
+      quote: (span.text || pin.snippet || pin.quote || cellValue || "").trim() || "No quote text available.",
+    });
+    setCiteLoading(false);
+  }, []);
+
   const skillOptions = useMemo(() => buildActionOptions(skills), [skills]);
 
   const libraryPickOptions = useMemo(() => {
@@ -1077,11 +1205,39 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                               {tableColumns(detail).map((col, i) => {
                                 const raw = (col.key && row.values[col.key]) || "";
                                 const empty = isNoCiteValue(raw);
+                                const pin = (col.key && row.pins[col.key]) || null;
+                                const canCite = !empty && Boolean(pin);
                                 return (
                                   <td
                                     key={columnReactKey(col, i)}
-                                    className={empty ? "review-no-cite" : undefined}
+                                    className={
+                                      empty
+                                        ? "review-no-cite"
+                                        : canCite
+                                          ? "review-cite-cell"
+                                          : undefined
+                                    }
                                     data-cite={empty ? "none" : "ok"}
+                                    role={canCite ? "button" : undefined}
+                                    tabIndex={canCite ? 0 : undefined}
+                                    title={canCite ? "Open quote and place" : undefined}
+                                    onClick={
+                                      canCite
+                                        ? () => {
+                                            void openCiteCell(pin, raw);
+                                          }
+                                        : undefined
+                                    }
+                                    onKeyDown={
+                                      canCite
+                                        ? (e) => {
+                                            if (e.key === "Enter" || e.key === " ") {
+                                              e.preventDefault();
+                                              void openCiteCell(pin, raw);
+                                            }
+                                          }
+                                        : undefined
+                                    }
                                   >
                                     {empty ? (
                                       <span className="review-no-cite-label">no cite</span>
@@ -1292,6 +1448,63 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
           </>
         )}
       </div>
+
+      <Sheet
+        open={citeOpen}
+        onOpenChange={(next) => {
+          setCiteOpen(next);
+          if (!next) {
+            setCitePreview(null);
+            setCiteLoading(false);
+            setCiteDual(false);
+          }
+        }}
+      >
+        <SheetContent side="right" className="cite-sheet" aria-describedby={undefined}>
+          <SheetHeader>
+            <SheetTitle>
+              {citeDual ? "Compare" : citePreview?.place || citePreview?.title || "Citation"}
+            </SheetTitle>
+            <SheetDescription>
+              {citeDual ? "Quotes and places from Matter and Library" : "Quote and place"}
+            </SheetDescription>
+          </SheetHeader>
+          {citeLoading ? <p className="muted">Loading quote…</p> : null}
+          {!citeLoading && citeDual && citePreview ? (
+            <div className="stack cite-sheet-dual">
+              <section className="cite-sheet-side" aria-label="Matter">
+                <h3 className="cite-sheet-side-title">Matter</h3>
+                <p className="cite-sheet-place muted">
+                  <span className="cite-sheet-k">Place</span> {citePreview.matter?.place || "—"}
+                </p>
+                <p className="cite-sheet-k">Quote</p>
+                <pre className="cite-sheet-body">{citePreview.matter?.quote || "No quote text available."}</pre>
+              </section>
+              <section className="cite-sheet-side" aria-label="Library">
+                <h3 className="cite-sheet-side-title">Library</h3>
+                <p className="cite-sheet-place muted">
+                  <span className="cite-sheet-k">Place</span> {citePreview.library?.place || "—"}
+                </p>
+                <p className="cite-sheet-k">Quote</p>
+                <pre className="cite-sheet-body">{citePreview.library?.quote || "No quote text available."}</pre>
+              </section>
+            </div>
+          ) : null}
+          {!citeLoading && !citeDual && citePreview ? (
+            <>
+              <p className="cite-sheet-place muted">
+                <span className="cite-sheet-k">Place</span> {citePreview.place || "—"}
+              </p>
+              <p className="cite-sheet-k">Quote</p>
+              {citePreview.quote ? (
+                <pre className="cite-sheet-body">{citePreview.quote}</pre>
+              ) : (
+                <p className="muted">No quote text available.</p>
+              )}
+            </>
+          ) : null}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
