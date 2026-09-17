@@ -457,7 +457,7 @@ def create_app() -> FastAPI:
                 )
             cards = "".join(cards) or '<p class="muted">No review tables yet.</p>'
             panel = f"""
-            <p class="muted">Tabular review. Column schema is stored with the table. Run is a stub that does not call a public model host.</p>
+            <p class="muted">Review tables. Column schema is stored with the table. Run is a stub that does not call a public model host.</p>
             <form method="post" action="/matters/{_esc(matter_id)}/review-tables">
               <label class="field">Name<input name="name" value="Playbook" required /></label>
               <label class="field">Schema JSON<textarea name="schema">[{{"key":"party","label":"Party","type":"text"}},{{"key":"date","label":"Date","type":"text"}}]</textarea></label>
@@ -638,7 +638,7 @@ def create_app() -> FastAPI:
         cards = "".join(
             f'<article class="card"><h2>{_esc(w.get("name"))}</h2><p class="faint">steps={len(w.get("steps") or [])}</p></article>'
             for w in rows
-        ) or '<p class="muted">No workflows. Ordered skill procedures, including tabular review.</p>'
+        ) or '<p class="muted">No workflows. Ordered skill procedures.</p>'
         body = f"""
         <p class="kicker">Procedures</p>
         <h1>Workflows</h1>
