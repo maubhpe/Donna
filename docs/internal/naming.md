@@ -18,7 +18,8 @@ Rules live in [`TEAM.md`](TEAM.md) §Standards → Naming.
 | **Matter Files** | vault, matter vault | Bucket/lane keys stay Admin/System-only |
 | **Matter Outputs** | outputs path / object-store jargon in User copy | Write lane; Library never overwritten |
 | **Library** | second vault | Firm shelf |
-| **quote location** | pin, span (User UI/copy) | Cite anchors stay System-internal / Admin Debug |
+| **quote location** / **place** | pin, span; File/Library/Thread IDs (User UI, Debug Off) | Prefer `filename · Page N` / Section / Slide / Library; cite anchors + IDs stay System-internal / Debug On |
+| **file type · size** | raw MIME (`application/vnd…`), bare byte counts | e.g. `DOCX · 240 KB` on Matters / Libraries / Matter Docs |
 | **added to this Matter** | RAG, chunks (User copy) | Indexing internals not User-facing |
 | **System Tools** | calling them Skills; mixing packs under `skills/` | Disk: `packages/tools/donna_tools/packs/`; ≠ Skills ≠ LA Debug |
 | **Skills** | calling them Tools; System Tool packs under Skills path | Firm packs: `skills/` (firm-*); loader `packages/skills` |
@@ -30,7 +31,7 @@ Rules live in [`TEAM.md`](TEAM.md) §Standards → Naming.
 - **Partner** / **Associate** ladders as roles
 - Using **System Admin** / **sysadmin** to mean in-app Admin
 - Using **Admin** to mean host/deploy System Admin
-- User-facing **vault**, **pin**, **span**, **RAG**, **chunk**, System Tool **ids**, **bucket** keys, **cURL** (Admin docs / Admin Debug may keep plumbing)
+- User-facing **vault**, **pin**, **span**, **RAG**, **chunk**, System Tool **ids**, **bucket** keys, **cURL**, raw **MIME**, File/Library/Thread **IDs** with Debug Off (Admin docs / Admin Debug / Debug On may keep plumbing)
 
 ## Label surfaces
 
