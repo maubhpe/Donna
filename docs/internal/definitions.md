@@ -15,6 +15,11 @@ Audience rules stay in [`TEAM.md`](TEAM.md) §Standards → Audience. Add or cha
 | **Memory** | Standing notes (user / matter / firm) that inject into the next run. Local only. | User |
 | **System Tools** | Administration catalog of closed tools (On/Off, influence). Disk packs: `packages/tools/donna_tools/packs/`. Not Skills; not LA Debug chrome. | Admin |
 | **Skills** | Firm or User skill catalog (Enable/Disable, inherit, import). Firm packs: repo-root `skills/` (firm-*); loader `packages/skills`. Separate from System Tools. | User / Admin |
+| **Review Tables** | Same questions across a set of Matter Files; each cell aims for a verified quote + place. | User |
+| **source row** | Review Tables row answering columns about one Matter File. | User |
+| **Library compare** | Optional second row for a Matter File: check against ≤1 Library document (agree / challenge / negate). Matter File stays the subject. | User |
+| **column action** | What fills a Review Tables column — bound **Skill** or plain instruction (User). System Tools stay behind the scenes. | User |
+| **Compare** | Firm Skill used for Library-compare rows (agree / challenge / negate with quotes + places). | User |
 | **file type · size** | Short human file label on lists (e.g. `DOCX · 240 KB`). Not raw MIME. | User |
 | **place** | Where a quote sits in the source (e.g. `nda.pdf · Page 2`). With **Debug Off**, no File/Library/Thread IDs. Extends **quote location**. | User |
 | **LA Debug** | Legal Assistant composer **Debug: On/Off** chrome (extra run detail). Not a composer chip; not Administration → Debug. | User (chrome) |

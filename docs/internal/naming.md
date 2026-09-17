@@ -20,6 +20,9 @@ Rules live in [`TEAM.md`](TEAM.md) §Standards → Naming.
 | **Library** | second vault | Firm shelf |
 | **quote location** / **place** | pin, span; File/Library/Thread IDs (User UI, Debug Off) | Prefer `filename · Page N` / Section / Slide / Library; cite anchors + IDs stay System-internal / Debug On |
 | **file type · size** | raw MIME (`application/vnd…`), bare byte counts | e.g. `DOCX · 240 KB` on Matters / Libraries / Matter Docs |
+| **Review Tables** / **source row** / **Library compare** | primary+correlate enrich-only; Tabular Review rail | Matter Files as the set; ≤1 Library check per file; rail stays gone |
+| **column action** | Tool / skill; `Tool · {slug}` on User binds | Skills or plain instruction only on User RT |
+| **Compare** (Skill) | equal-weight dual-doc enrich; System Tool name on bind | Matter-primary Library check via Compare Skill |
 | **added to this Matter** | RAG, chunks (User copy) | Indexing internals not User-facing |
 | **System Tools** | calling them Skills; mixing packs under `skills/` | Disk: `packages/tools/donna_tools/packs/`; ≠ Skills ≠ LA Debug |
 | **Skills** | calling them Tools; System Tool packs under Skills path | Firm packs: `skills/` (firm-*); loader `packages/skills` |
