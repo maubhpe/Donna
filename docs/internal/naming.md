@@ -11,14 +11,28 @@ Rules live in [`TEAM.md`](TEAM.md) §Standards → Naming.
 | **Admin** | In-app role | User + Administration only. |
 | **System Admin** | Host/deploy label | Install/update/Docker/PCAI. **Not** an in-app role. |
 
+## Locked product terms (prefer)
+
+| Prefer | Instead of (User-facing) | Notes |
+|--------|--------------------------|-------|
+| **Matter Files** | vault, matter vault | Bucket/lane keys stay Admin/System-only |
+| **Matter Outputs** | outputs path / object-store jargon in User copy | Write lane; Library never overwritten |
+| **Library** | second vault | Firm shelf |
+| **quote location** | pin, span (User UI/copy) | Cite anchors stay System-internal / Admin Debug |
+| **added to this Matter** | RAG, chunks (User copy) | Indexing internals not User-facing |
+| **System Tools** | calling them Skills | ≠ Skills ≠ LA Debug |
+| **Skills** | calling them Tools | Firm/User catalog |
+| **LA Debug** / **Admin Debug** | one “Debug” for both | Composer chrome vs Administration → Debug |
+
 ## Forbidden aliases (do not use as roles or labels)
 
-- **Operator** (scrapped as a role/label)
+- **Operator** (scrapped as a role/label) — say **Admin** or **System Admin**
 - **Partner** / **Associate** ladders as roles
 - Using **System Admin** / **sysadmin** to mean in-app Admin
 - Using **Admin** to mean host/deploy System Admin
+- User-facing **vault**, **pin**, **span**, **RAG**, **chunk**, System Tool **ids**, **bucket** keys, **cURL** (Admin docs / Admin Debug may keep plumbing)
 
 ## Label surfaces
 
-- **User-facing:** human words only. No System Tool ids, vault/bucket ids, pins, spans in User UI or replies.
-- **Admin-facing:** Administration plumbing labels OK; never dump into User chat or User-facing replies.
+- **User-facing:** human words only. Prefer locked terms above.
+- **Admin-facing:** Administration plumbing labels OK; never dump into User chat or User-facing README.

@@ -64,7 +64,7 @@ Every template resource is labeled `hpe-ezua/type=vendor-service` (overridable v
 
 ## SSO
 
-PCAI SSO is operator-configured. Donna has an OIDC hook (`auth.oidc_*`). Leave `auth.oidc_enabled` false until those values are filled.
+PCAI SSO is configured by the System Admin. Donna has an OIDC hook (`auth.oidc_*`). Leave `auth.oidc_enabled` false until those values are filled.
 
 ## Notes
 

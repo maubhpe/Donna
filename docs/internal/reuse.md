@@ -7,3 +7,5 @@ Rules: [`TEAM.md`](TEAM.md) §Standards → Reuse.
 | Name | Purpose | Location |
 |------|---------|----------|
 | *(none yet)* | | |
+
+_TIDY-2 note: registry still empty — no second-use pattern landed this cut; check before inventing._
