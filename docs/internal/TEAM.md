@@ -5,9 +5,9 @@ CoS reads this before delegating. Specialists obey it; they do not rewrite it.
 
 ## Planes
 
-- **Workbench:** GrokBot team computer. Clone of `maubhpe/Donna`, internet, Docker.
+- **Workbench:** Shared GrokBot team box only. Absolute repo path: `/workspace/repos/Donna` (clone of `maubhpe/Donna`, internet, Docker). All Donna code and docs commits happen here, with no Shell `machineId`.
 - **GitHub:** `maubhpe/Donna`. CoS is the only writer.
-- **Beast / any personal machine:** not a team plane. Do not name, request, or assume extra hosts. If a required machine is not attached, stop and ask the user.
+- **Personal / registered user machines:** not a team plane. Do not `ListMachines`, do not Shell with `machineId`, and do not hop to personal hosts for Donna repo work. If `/workspace/repos/Donna` is missing, stop and ask CoS / the user — do not search other machines.
 
 ## Data that must not leave
 
@@ -29,7 +29,7 @@ Public web is allowed for published sources. Do not upload local files to the pu
 - CoS is the only GitHub writer (`origin/main` and any other remote ref).
 - Developer and Documenter commit on the workbench. They do not `git push`.
 - Reviewer reviews the workbench tree **before** CoS pushes. No GitHub-PR review loop.
-- Beast (and any runtime checkout) is pull-only. No commits there.
+- Runtime / personal checkouts (if any) are pull-only. No Donna commits there; they are not the workbench.
 - User local work: branch `mauro/<short-name>` off current `main`, commit locally, do not push. Hand the branch to the workbench as a bundle/patch or by asking CoS to take the files. Then Reviewer → CoS push `main`.
 - After push: user and runtime checkouts `git pull` on `main`.
 
