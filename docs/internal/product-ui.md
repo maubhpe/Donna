@@ -1,4 +1,4 @@
-# Product UI notes (operators)
+# Product UI notes (Admin / internal)
 
 Human-facing overview stays in the root [README](../../README.md). Developer HTTP detail is in [api-surfaces.md](../api-surfaces.md).
 
