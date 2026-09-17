@@ -18,6 +18,7 @@ import { api } from "./api";
 import { queryKeys } from "./query";
 import * as Icon from "./icons";
 import type { MatterRow } from "./recents";
+import { formatPlaceLabel } from "./file-meta";
 
 type ReviewColumn = {
   key: string;
@@ -36,6 +37,7 @@ type ReviewCellRow = {
   locator?: string;
   file_id?: string | null;
   row_index?: number;
+  row_kind?: "source" | "compare" | string;
 };
 
 type ReviewTableRow = {
@@ -68,12 +70,6 @@ type LibraryFileRow = {
   collection_name?: string;
 };
 
-type CorrelatePick = {
-  id: string; // matter file id OR lib:<library_item_id>
-  label: string;
-  group: "matter" | "library";
-};
-
 /** Same keys as Legal Assistant — empty = Library off (fail-closed). */
 const LIBRARY_COLLECTION_KEYS = "donna.libraryCollectionKeys";
 const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
@@ -97,10 +93,6 @@ function readLaLibraryKeys(): string[] {
   return [];
 }
 
-function libCorrelateId(itemId: string): string {
-  return `lib:${itemId}`;
-}
-
 type SkillRow = {
   id: string;
   slug: string;
@@ -116,21 +108,10 @@ type SkillRow = {
 type ActionOption = {
   id: string;
   label: string;
-  group: "tool" | "skill";
+  group: "skill";
 };
 
-/** Restricted / egress tools never appear in Review column actions. */
-const RESTRICTED_ACTION_SLUGS = new Set([
-  "web_search",
-  "fetch_url",
-  "bash_sandbox",
-  "http",
-  "http_fetch",
-  "generic_http",
-  "graph",
-  "mcp",
-]);
-
+/** System Tools never appear on User column binds (runner may still invoke closed tools). */
 function isSystemToolSkill(s: SkillRow): boolean {
   return Boolean(s.builtin) || s.kind === "system" || s.scope === "system";
 }
@@ -150,28 +131,24 @@ function sameIdList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
-/** Enabled closed tools + enabled firm/user skills (same sources as F1 / System Tools). */
+const NO_CITE_VALUES = new Set(["", "—", "-", "not found", "no cite", "(no cite)"]);
+
+function isNoCiteValue(value: string | undefined | null): boolean {
+  const v = (value || "").trim().toLowerCase();
+  return NO_CITE_VALUES.has(v) || v.startsWith("not found");
+}
+
+/** Enabled firm/user Skills + plain instruction only — no System Tool names on User binds. */
 function buildActionOptions(skills: SkillRow[] | unknown): ActionOption[] {
   const list = asSkillRows(skills);
-  const enabled = list.filter(
-    (s) => s.enabled === true && !RESTRICTED_ACTION_SLUGS.has((s.slug || "").trim()),
-  );
-  const tools = enabled
-    .filter((s) => isSystemToolSkill(s))
-    .map((s) => ({
-      id: s.id,
-      label: s.name || s.slug,
-      group: "tool" as const,
-    }));
-  const instruction = enabled
-    .filter((s) => !isSystemToolSkill(s))
+  const instruction = list
+    .filter((s) => s.enabled === true && !isSystemToolSkill(s))
     .map((s) => ({
       id: s.id,
       label: s.name || s.slug,
       group: "skill" as const,
     }));
-  const byLabel = (a: ActionOption, b: ActionOption) => a.label.localeCompare(b.label);
-  return [...tools.sort(byLabel), ...instruction.sort(byLabel)];
+  return instruction.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 const DEFAULT_REVIEW_COLUMNS: ReviewColumn[] = [
@@ -310,25 +287,42 @@ function slugKey(label: string, used: Set<string>): string {
 function pivotReviewRows(
   cells: ReviewCellRow[] | undefined,
   columns: ReviewColumn[],
-): { rowIndex: number; locator: string; fileId: string; values: Record<string, string> }[] {
+): {
+  rowIndex: number;
+  locator: string;
+  fileId: string;
+  rowKind: string;
+  values: Record<string, string>;
+}[] {
   const map = new Map<
     number,
-    { rowIndex: number; locator: string; fileId: string; values: Record<string, string> }
+    {
+      rowIndex: number;
+      locator: string;
+      fileId: string;
+      rowKind: string;
+      values: Record<string, string>;
+    }
   >();
   for (const c of cells || []) {
     const idx = Number(c.row_index ?? 0);
     let row = map.get(idx);
     if (!row) {
+      const kind =
+        (c.row_kind || "").trim() ||
+        ((c.locator || "").trim().toLowerCase().startsWith("compare") ? "compare" : "source");
       row = {
         rowIndex: idx,
         locator: c.locator || "",
         fileId: c.file_id || "",
+        rowKind: kind,
         values: {},
       };
       map.set(idx, row);
     }
     if (c.locator && !row.locator) row.locator = c.locator;
     if (c.file_id && !row.fileId) row.fileId = c.file_id;
+    if (c.row_kind && !row.rowKind) row.rowKind = c.row_kind;
     const fk = (c.field_key || "").trim();
     if (fk) row.values[fk] = c.field_value || "";
   }
@@ -388,9 +382,8 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState("");
 
-  const [primaryFileId, setPrimaryFileId] = useState("");
-  const [correlateFileIds, setCorrelateFileIds] = useState<string[]>([]);
-  const [correlateMode, setCorrelateMode] = useState<"correlate" | "intersect">("correlate");
+  const [matterFileIds, setMatterFileIds] = useState<string[]>([]);
+  const [libraryCompareByFile, setLibraryCompareByFile] = useState<Record<string, string>>({});
 
   const [editCols, setEditCols] = useState<ReviewColumn[]>([]);
   const [colsDirty, setColsDirty] = useState(false);
@@ -550,32 +543,38 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
 
   useEffect(() => {
     if (!matterId) {
-      setPrimaryFileId((prev) => (prev === "" ? prev : ""));
-      setCorrelateFileIds((prev) => (prev.length === 0 ? prev : []));
+      setMatterFileIds((prev) => (prev.length === 0 ? prev : []));
+      setLibraryCompareByFile((prev) => (Object.keys(prev).length === 0 ? prev : {}));
       return;
     }
     if (!filesQuery.data) return;
     const ids = filesQuery.data.map((f) => f.id);
-    const libIds = new Set(libraryFiles.map((f) => libCorrelateId(f.id)));
-    setPrimaryFileId((prev) => {
-      const next = prev && ids.includes(prev) ? prev : ids[0] || "";
-      return next === prev ? prev : next;
+    const idSet = new Set(ids);
+    setMatterFileIds((prev) => {
+      const next = prev.filter((id) => idSet.has(id));
+      // Default: all Matter Files selected when nothing yet chosen for this matter.
+      const resolved = next.length ? next : ids.slice();
+      return sameIdList(prev, resolved) ? prev : resolved;
     });
-    setCorrelateFileIds((prev) => {
-      const next = prev.filter(
-        (id) => ids.includes(id) || libIds.has(id) || id.startsWith("lib:"),
-      );
-      return sameIdList(prev, next) ? prev : next;
+    setLibraryCompareByFile((prev) => {
+      const libIds = new Set(libraryFiles.map((f) => f.id));
+      let changed = false;
+      const next: Record<string, string> = {};
+      for (const [mf, lib] of Object.entries(prev)) {
+        if (!idSet.has(mf)) {
+          changed = true;
+          continue;
+        }
+        if (lib && !libIds.has(lib)) {
+          changed = true;
+          continue;
+        }
+        next[mf] = lib;
+      }
+      if (!changed && Object.keys(next).length === Object.keys(prev).length) return prev;
+      return next;
     });
   }, [matterId, filesQuery.data, libraryFiles]);
-
-  useEffect(() => {
-    if (!primaryFileId) return;
-    setCorrelateFileIds((prev) => {
-      if (!prev.includes(primaryFileId)) return prev;
-      return prev.filter((id) => id !== primaryFileId);
-    });
-  }, [primaryFileId]);
 
   const detailQuery = useQuery({
     queryKey: queryKeys.reviewTables.detail(selected),
@@ -634,35 +633,15 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
 
   const cols = editCols.length ? editCols : tableColumns(detail);
   const gridRows = pivotReviewRows(detail?.rows, tableColumns(detail));
-  const actionOptions = useMemo(() => buildActionOptions(skills), [skills]);
-  const toolOptions = useMemo(
-    () => actionOptions.filter((o) => o.group === "tool"),
-    [actionOptions],
-  );
-  const skillOptions = useMemo(
-    () => actionOptions.filter((o) => o.group === "skill"),
-    [actionOptions],
-  );
+  const skillOptions = useMemo(() => buildActionOptions(skills), [skills]);
 
-  const correlatePicks: CorrelatePick[] = useMemo(() => {
-    const matterPicks: CorrelatePick[] = matterFiles
-      .filter((f) => f.id && f.id !== primaryFileId)
-      .map((f) => ({
-        id: f.id,
-        label: `Matter · ${f.filename || f.id}`,
-        group: "matter" as const,
-      }));
-    const libPicks: CorrelatePick[] = libraryFiles.map((f) => {
+  const libraryPickOptions = useMemo(() => {
+    return libraryFiles.map((f) => {
       const name = (f.filename || f.title || f.id).trim() || f.id;
       const coll = (f.collection_name || f.collection_key || "Library").trim();
-      return {
-        id: libCorrelateId(f.id),
-        label: `Library · ${coll} · ${name}`,
-        group: "library" as const,
-      };
+      return { id: f.id, label: `${coll} · ${name}` };
     });
-    return [...matterPicks, ...libPicks];
-  }, [matterFiles, libraryFiles, primaryFileId]);
+  }, [libraryFiles]);
 
   function setColAt(index: number, patch: Partial<ReviewColumn>) {
     setEditCols((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
@@ -688,11 +667,30 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     setColsNote("");
   }
 
-  function toggleCorrelate(fileId: string, checked: boolean) {
-    if (fileId === primaryFileId) return;
-    setCorrelateFileIds((prev) => {
+  function toggleMatterFile(fileId: string, checked: boolean) {
+    setMatterFileIds((prev) => {
       if (checked) return prev.includes(fileId) ? prev : [...prev, fileId];
       return prev.filter((id) => id !== fileId);
+    });
+    if (!checked) {
+      setLibraryCompareByFile((prev) => {
+        if (!(fileId in prev)) return prev;
+        const next = { ...prev };
+        delete next[fileId];
+        return next;
+      });
+    }
+  }
+
+  function setLibraryCompare(matterFileId: string, libraryItemId: string) {
+    setLibraryCompareByFile((prev) => {
+      const next = { ...prev };
+      if (!libraryItemId || libraryItemId === "__none__") {
+        delete next[matterFileId];
+      } else {
+        next[matterFileId] = libraryItemId;
+      }
+      return next;
     });
   }
 
@@ -771,30 +769,39 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
       setRunError("Save column changes before running");
       return;
     }
-    if (!primaryFileId) {
-      setRunError("Choose a primary file to analyse");
+    if (matterFileIds.length === 0) {
+      setRunError("Choose at least one Matter File");
       return;
     }
     setRunPending(true);
     setRunError("");
     setRunNote("");
     try {
+      const compare: Record<string, string> = {};
+      for (const fid of matterFileIds) {
+        const lib = (libraryCompareByFile[fid] || "").trim();
+        if (lib) compare[fid] = lib;
+      }
       const body = {
-        primary_file_id: primaryFileId,
-        correlate_file_ids: correlateFileIds.filter((id) => id !== primaryFileId),
-        correlate_mode: correlateMode,
+        matter_file_ids: matterFileIds,
+        library_compare_by_file: compare,
       };
-      const r = await api<{ rows?: unknown[]; mode?: string }>(`/review-tables/${selected}/run`, {
+      const r = await api<{
+        rows?: unknown[];
+        mode?: string;
+        source_row_count?: number;
+        compare_row_count?: number;
+      }>(`/review-tables/${selected}/run`, {
         method: "POST",
         body: JSON.stringify(body),
       });
       const n = Array.isArray(r.rows) ? r.rows.length : 0;
-      const corr = body.correlate_file_ids.length;
-      const modeLabel = correlateMode === "intersect" ? "intersect" : "correlate";
+      const sources = r.source_row_count ?? matterFileIds.length;
+      const compares = r.compare_row_count ?? Object.keys(compare).length;
       setRunNote(
-        `Review finished · primary file · ${corr} ${modeLabel} file${corr === 1 ? "" : "s"} · ${n} cell${
-          n === 1 ? "" : "s"
-        } (local extract; citations beat vibe)`,
+        `Review finished · ${sources} Matter File${sources === 1 ? "" : "s"}` +
+          (compares ? ` · ${compares} Library compare${compares === 1 ? "" : "s"}` : "") +
+          ` · ${n} cell${n === 1 ? "" : "s"} (local extract; citations beat vibe)`,
       );
       await invalidateReviewLists();
     } catch (err) {
@@ -810,6 +817,11 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     setExportError("");
     try {
       await downloadReviewExport(selected, detail.name || "review");
+      setRunNote((prev) =>
+        prev && prev.includes("Matter Outputs")
+          ? prev
+          : `${prev ? `${prev} · ` : ""}Workbook also saved to Matter Outputs`,
+      );
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "export failed");
     } finally {
@@ -942,8 +954,8 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
             </Button>
             <p className="matter-card-title">New review table</p>
             <p className="muted">
-              Starts with columns for key facts and risks. After create, pick a primary file,
-              optional correlate files, and tools or skills per column.
+              Starts with columns for key facts and risks. After create, pick Matter Files, optional
+              Library compares, and Skills (or plain instructions) per column.
             </p>
             <label className="field">
               Name
@@ -962,8 +974,8 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
           </form>
         ) : !selected ? (
           <p className="muted">
-            Select a review to set the primary file, correlate files, edit columns, and run — or
-            create a new one.
+            Select a review to choose Matter Files, optional Library compares, edit columns, and
+            run — or create a new one.
           </p>
         ) : detailLoading ? (
           <p className="muted" data-rt-state="detail-loading">
@@ -1005,7 +1017,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                   </Button>
                   <Button
                     type="button"
-                    disabled={runPending || !primaryFileId || matterFiles.length === 0}
+                    disabled={runPending || matterFileIds.length === 0 || matterFiles.length === 0}
                     onClick={() => void onRun()}
                   >
                     {runPending ? "Running…" : "Run review"}
@@ -1021,8 +1033,9 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                   <div className="empty-state" data-rt-state="rows-empty">
                     <p className="empty-title">No rows yet</p>
                     <p className="muted">
-                      Choose a primary file, optionally add correlate files, save columns, then Run
-                      review. Extraction is local and citation-backed — not a free-form vibe answer.
+                      Choose Matter Files, optionally pick one Library document per file to Compare,
+                      save columns, then Run. Extraction is local and citation-backed — not a
+                      free-form vibe answer. Export anytime writes to Matter Outputs.
                     </p>
                   </div>
                 ) : (
@@ -1039,18 +1052,48 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                         </tr>
                       </thead>
                       <tbody>
-                        {gridRows.map((row) => (
-                          <tr key={row.rowIndex}>
-                            <td className="review-grid-source">
-                              {row.locator?.trim() || `Row ${row.rowIndex + 1}`}
-                            </td>
-                            {tableColumns(detail).map((col, i) => (
-                              <td key={columnReactKey(col, i)}>
-                                {(col.key && row.values[col.key]) || "—"}
+                        {gridRows.map((row) => {
+                          const isCompare = row.rowKind === "compare";
+                          const sourceLabel =
+                            row.locator?.trim() ||
+                            formatPlaceLabel(undefined, undefined) ||
+                            `Row ${row.rowIndex + 1}`;
+                          return (
+                            <tr
+                              key={row.rowIndex}
+                              className={isCompare ? "review-grid-compare" : "review-grid-source-row"}
+                              data-row-kind={isCompare ? "compare" : "source"}
+                            >
+                              <td className="review-grid-source" title={sourceLabel}>
+                                {isCompare ? (
+                                  <>
+                                    <Badge variant="outline">Compare</Badge>{" "}
+                                    {sourceLabel.replace(/^Compare ·\s*/i, "")}
+                                  </>
+                                ) : (
+                                  sourceLabel
+                                )}
                               </td>
-                            ))}
-                          </tr>
-                        ))}
+                              {tableColumns(detail).map((col, i) => {
+                                const raw = (col.key && row.values[col.key]) || "";
+                                const empty = isNoCiteValue(raw);
+                                return (
+                                  <td
+                                    key={columnReactKey(col, i)}
+                                    className={empty ? "review-no-cite" : undefined}
+                                    data-cite={empty ? "none" : "ok"}
+                                  >
+                                    {empty ? (
+                                      <span className="review-no-cite-label">no cite</span>
+                                    ) : (
+                                      raw
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1058,101 +1101,83 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
               </div>
             </div>
 
-            <h2 className="workflows-section-title">Files</h2>
+            <h2 className="workflows-section-title">Matter Files</h2>
             {filesLoading ? (
               <p className="muted">Loading files…</p>
             ) : matterFiles.length === 0 ? (
               <div className="empty-state">
-                <p className="empty-title">No matter files yet</p>
+                <p className="empty-title">No Matter Files yet</p>
                 <p className="muted">
-                  Upload documents in the matter vault, then pick a primary file here to run the review.
+                  Upload documents to this Matter, then select them here to run the review.
                 </p>
               </div>
             ) : (
               <div className="stack review-file-picker">
-                <label className="field">
-                  Primary file
-                  <Select
-                    value={safeSelectValue(primaryFileId, matterFiles.map((f) => f.id))}
-                    onValueChange={(value) => setPrimaryFileId(value)}
-                  >
-                    <SelectTrigger aria-label="Primary file for review">
-                      <SelectValue placeholder="Choose the file to analyse" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {matterFiles.map((f) =>
-                        f.id ? (
-                          <SelectItem key={f.id} value={f.id}>
-                            {f.filename || f.id}
-                          </SelectItem>
-                        ) : null,
-                      )}
-                    </SelectContent>
-                  </Select>
-                </label>
                 <p className="muted review-file-hint">
-                  Columns run against this file. Optional files enrich answers (correlate) or
-                  require overlap (intersect) — they do not add extra grid rows.
+                  Each selected Matter File becomes one source row. Optionally pick ≤1 Library
+                  document per file for a Compare row (agree / challenge / negate with quotes on
+                  both sides). Library is a check only — not equal-weight enrich.
                 </p>
-                <label className="field">
-                  Extra-file mode
-                  <Select
-                    value={correlateMode}
-                    onValueChange={(value) =>
-                      setCorrelateMode(value === "intersect" ? "intersect" : "correlate")
-                    }
-                  >
-                    <SelectTrigger aria-label="Correlate or intersect mode">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="correlate">
-                        Correlate — enrich when primary is silent
-                      </SelectItem>
-                      <SelectItem value="intersect">
-                        Intersect — require answer in primary and an extra file
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </label>
-                <div className="stack review-correlate-block">
-                  <p className="review-correlate-label">
-                    {correlateMode === "intersect" ? "Intersect files" : "Correlate files"}{" "}
-                    <span className="matter-card-meta">(optional)</span>
-                  </p>
+                <ul className="plain-list review-file-list">
+                  {matterFiles.map((f) => {
+                    if (!f.id) return null;
+                    const checked = matterFileIds.includes(f.id);
+                    const libVal = libraryCompareByFile[f.id] || "__none__";
+                    const libAllowed = new Set([
+                      "__none__",
+                      ...libraryPickOptions.map((o) => o.id).filter(Boolean),
+                    ]);
+                    return (
+                      <li key={f.id} className="stack review-matter-file-card">
+                        <label className="row review-check">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => toggleMatterFile(f.id, e.target.checked)}
+                            aria-label={`Include Matter File ${f.filename || f.id}`}
+                          />
+                          <span>{f.filename || f.id}</span>
+                        </label>
+                        {checked ? (
+                          <label className="field review-library-compare">
+                            Library compare{" "}
+                            <span className="matter-card-meta">(optional, ≤1)</span>
+                            <Select
+                              value={safeSelectValue(libVal, libAllowed) || "__none__"}
+                              onValueChange={(value) => setLibraryCompare(f.id, value)}
+                              disabled={libraryPickOptions.length === 0}
+                            >
+                              <SelectTrigger aria-label={`Library compare for ${f.filename || f.id}`}>
+                                <SelectValue
+                                  placeholder={
+                                    laLibraryKeys.length === 0
+                                      ? "Enable a Library on Legal Assistant"
+                                      : "None"
+                                  }
+                                />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__none__">None</SelectItem>
+                                {libraryPickOptions.map((opt) =>
+                                  opt.id ? (
+                                    <SelectItem key={opt.id} value={opt.id}>
+                                      {opt.label}
+                                    </SelectItem>
+                                  ) : null,
+                                )}
+                              </SelectContent>
+                            </Select>
+                          </label>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {laLibraryKeys.length === 0 ? (
                   <p className="muted review-file-hint">
-                    Matter files in this vault, plus files from Libraries enabled on the Legal
-                    Assistant (same selection). Empty LA Library = no shelf files here.
+                    Enable a Library on the Legal Assistant to offer Library compares here.
                   </p>
-                  {correlatePicks.length === 0 ? (
-                    <p className="muted">
-                      {laLibraryKeys.length === 0
-                        ? "No other matter files yet. Enable a Library on the Legal Assistant to correlate shelf files."
-                        : libraryFilesQuery.isPending
-                          ? "Loading Library files…"
-                          : "No other matter or LA-enabled Library files to correlate yet."}
-                    </p>
-                  ) : (
-                    <ul className="plain-list review-file-list">
-                      {correlatePicks.map((f) => {
-                        const checked = correlateFileIds.includes(f.id);
-                        return (
-                          <li key={f.id}>
-                            <label className="row review-check">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => toggleCorrelate(f.id, e.target.checked)}
-                                aria-label={`Correlate ${f.label}`}
-                              />
-                              <span>{f.label}</span>
-                            </label>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
+                ) : null}
               </div>
             )}
 
@@ -1206,46 +1231,37 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                               value={col.prompt || ""}
                               onChange={(e) => setColAt(index, { prompt: e.target.value })}
                               rows={2}
-                              placeholder="What should local extract answer for the primary file?"
+                              placeholder="What should local extract answer for each Matter File?"
                               aria-label={`Column ${index + 1} instruction`}
                             />
                           </label>
                           <label className="field">
-                            Tool / skill
+                            Skill
                             <Select
                               value={(() => {
                                 const sid = (col.skill_id || "").trim();
                                 if (!sid) return "__none__";
-                                const known = new Set(
-                                  [...toolOptions, ...skillOptions].map((o) => o.id).filter(Boolean),
-                                );
+                                const known = new Set(skillOptions.map((o) => o.id).filter(Boolean));
                                 return known.has(sid) ? sid : "__none__";
                               })()}
                               onValueChange={(value) =>
                                 setColAt(index, { skill_id: value === "__none__" ? "" : value })
                               }
                             >
-                              <SelectTrigger aria-label={`Column ${index + 1} tool or skill`}>
-                                <SelectValue placeholder="None — ad-hoc only" />
+                              <SelectTrigger aria-label={`Column ${index + 1} skill`}>
+                                <SelectValue placeholder="None — instruction only" />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="__none__">None — ad-hoc only</SelectItem>
-                                {toolOptions.length === 0 && skillOptions.length === 0 ? (
+                                <SelectItem value="__none__">None — instruction only</SelectItem>
+                                {skillOptions.length === 0 ? (
                                   <SelectItem value="__empty__" disabled>
-                                    No enabled tools or skills
+                                    No enabled Skills
                                   </SelectItem>
                                 ) : null}
-                                {toolOptions.map((opt) =>
-                                  opt.id ? (
-                                    <SelectItem key={opt.id} value={opt.id}>
-                                      Tool · {opt.label}
-                                    </SelectItem>
-                                  ) : null,
-                                )}
                                 {skillOptions.map((opt) =>
                                   opt.id ? (
                                     <SelectItem key={opt.id} value={opt.id}>
-                                      Skill · {opt.label}
+                                      {opt.label}
                                     </SelectItem>
                                   ) : null,
                                 )}

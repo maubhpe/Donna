@@ -1167,9 +1167,33 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
 .review-grid-source {
   color: var(--muted);
   white-space: nowrap;
-  max-width: 12rem;
+  max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.review-grid-compare td {
+  background: color-mix(in srgb, var(--elevated) 55%, transparent);
+}
+.review-no-cite {
+  color: var(--muted);
+  font-style: italic;
+}
+.review-no-cite-label {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+.review-matter-file-card {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+}
+.review-matter-file-card:last-child { border-bottom: 0; }
+.review-library-compare {
+  margin-left: 1.6rem;
+  max-width: 28rem;
 }
 
 .review-check {

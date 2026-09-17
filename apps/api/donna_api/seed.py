@@ -75,6 +75,7 @@ DEFAULT_SKILLS = [
 ]
 # Donna-authored AU firm catalog stubs (Administration → Skills). Original text only.
 DEFAULT_FIRM_SKILLS = [
+    ("firm-compare", "Compare", True, True, "Matter-primary Compare: agree / challenge / negate vs Library (quotes + places)."),
     ("firm-tax-basics", "Firm tax basics (AU)", False, True, "Donna firm stub: AU tax framing from vault."),
     ("firm-legal-compliance-check", "Firm legal compliance check (AU)", False, True, "Donna firm stub: AU compliance checklist."),
     ("firm-fair-work-basics", "Firm Fair Work basics (AU)", False, True, "Donna firm stub: Fair Work themes from vault."),

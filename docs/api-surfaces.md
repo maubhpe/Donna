@@ -46,8 +46,8 @@ Human install and product overview live in the root [README](../README.md). This
 - List: `GET /v1/matters/{id}/review-tables`
 - Detail: `GET /v1/review-tables/{id}`
 - Create: `POST /v1/matters/{id}/review-tables` (default Extract/Risk schema)
-- Run: `POST /v1/review-tables/{id}/run` — `{ primary_file_id, correlate_file_ids?, correlate_mode?: correlate|intersect }` (local extract; one primary row)
-- Export: `GET /v1/review-tables/{id}/export`
+- Run: `POST /v1/review-tables/{id}/run` — `{ matter_file_ids, library_compare_by_file? }` (Matter-primary: 1 source row per Matter File + ≤1 Library-compare row; local extract; Compare → agree/challenge/negate with dual quotes/places). Legacy `primary_file_id` / `file_ids` still accepted as Matter File selection (correlate enrich retired).
+- Export: `GET /v1/review-tables/{id}/export` — download `.xlsx` anytime and persist to Matter Outputs (`X-Donna-Output-Id`); no cite-complete gate.
 - Existing `/v1` only; no extraction rewrite in REFOCUS copy cuts.
 
 ## Command Center (app_admin)

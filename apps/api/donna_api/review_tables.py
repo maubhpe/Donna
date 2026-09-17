@@ -1,16 +1,23 @@
-"""Review Tables — cited extract into an exportable grid."""
+"""Review Tables — Matter-primary cited extract + optional Library compare."""
 
 from __future__ import annotations
 
 import io
 import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from donna_api.extract import NOT_FOUND, extract_field, pin_from_extract
-from donna_api.models import Chunk, File, LibraryItem, Matter, ReviewRow, ReviewTable
+from donna_api.extract import NOT_FOUND, extract_field, normalize_ws, pin_from_extract
+from donna_api.models import Chunk, File, LibraryItem, Matter, Output, ReviewRow, ReviewTable
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+COMPARE_ROW_PREFIX = "Compare ·"
+SOURCE_KIND = "source"
+COMPARE_KIND = "compare"
 
 
 class ReviewSchemaError(ValueError):
@@ -50,6 +57,13 @@ def parse_schema(raw: Any) -> list[dict[str, str]]:
     return cols
 
 
+def _infer_row_kind(locator: str | None) -> str:
+    loc = (locator or "").strip()
+    if loc.startswith(COMPARE_ROW_PREFIX) or loc.lower().startswith("compare ·"):
+        return COMPARE_KIND
+    return SOURCE_KIND
+
+
 def table_out(table: ReviewTable, rows: list[ReviewRow] | None = None) -> dict:
     schema = []
     try:
@@ -73,6 +87,7 @@ def table_out(table: ReviewTable, rows: list[ReviewRow] | None = None) -> dict:
                 "locator": r.locator,
                 "file_id": r.file_id,
                 "row_index": r.row_index,
+                "row_kind": _infer_row_kind(r.locator),
                 "pin": {
                     "file_id": r.file_id,
                     "locator": r.locator or "",
@@ -121,8 +136,30 @@ def _column_question(db: Session, col: dict[str, str]) -> str:
     return (col.get("label") or col.get("key") or "extract").strip()
 
 
-def _library_correlate_stub(item: LibraryItem, *, collection_name: str = "") -> Any:
-    """Matter-shaped stand-in so extract/pin can cite a Library shelf item."""
+def human_place_label(filename: str | None, locator: str | None) -> str:
+    """User-facing place: ``file · Page N`` (no raw System locators alone)."""
+    name = (filename or "").strip() or "Matter file"
+    raw = (locator or "").strip()
+    if not raw:
+        return name
+    page = re.match(r"^p\.?(\d+)$", raw, re.I)
+    if page:
+        return f"{name} · Page {page.group(1)}"
+    slide = re.match(r"^slide\.?(\d+)$", raw, re.I)
+    if slide:
+        return f"{name} · Slide {slide.group(1)}"
+    section = re.match(r"^c\.?(\d+)$", raw, re.I)
+    if section:
+        return f"{name} · Section {section.group(1)}"
+    if raw.lower().startswith("library"):
+        return raw if "·" in raw else f"Library · {name}"
+    # Already human (contains ·) — keep; else filename · locator
+    if "·" in raw or " vs " in raw.lower():
+        return raw
+    return f"{name} · {raw}" if raw != name else name
+
+
+def _library_stub(item: LibraryItem, *, collection_name: str = "") -> Any:
     label = (item.filename or "").strip() or (item.title or "").strip() or "library-item"
     if collection_name:
         label = f"{collection_name} · {label}"
@@ -135,153 +172,198 @@ def _library_correlate_stub(item: LibraryItem, *, collection_name: str = "") -> 
     )
 
 
-def _resolve_library_correlates(
-    db: Session,
-    table: ReviewTable,
-    corr_ids: list[str],
-) -> list[Any]:
-    """Resolve lib:<id> / bare LibraryItem ids that belong to the matter org."""
+def _resolve_library_item(db: Session, table: ReviewTable, raw_id: str) -> Any | None:
+    fid = (raw_id or "").strip()
+    if fid.startswith("lib:"):
+        fid = fid[4:].strip()
+    if not fid:
+        return None
     matter = db.get(Matter, table.matter_id)
     org_id = (matter.org_id if matter is not None else "") or ""
     if not org_id:
-        return []
-    out: list[Any] = []
-    seen: set[str] = set()
-    for raw in corr_ids:
-        fid = raw.strip()
-        if fid.startswith("lib:"):
-            fid = fid[4:].strip()
-        if not fid or fid in seen:
-            continue
-        # Prefer explicit lib: prefix; also accept bare ids that match a LibraryItem
-        # only when the raw token started with lib: OR no matter File claimed it.
-        item = db.get(LibraryItem, fid)
-        if item is None or item.org_id != org_id:
-            continue
-        seen.add(fid)
-        coll_name = ""
-        if item.collection_id:
-            from donna_api.models import LibraryCollection
+        return None
+    item = db.get(LibraryItem, fid)
+    if item is None or item.org_id != org_id:
+        return None
+    coll_name = ""
+    if item.collection_id:
+        from donna_api.models import LibraryCollection
 
-            coll = db.get(LibraryCollection, item.collection_id)
-            if coll is not None:
-                coll_name = (coll.name or coll.key or "").strip()
-        out.append(_library_correlate_stub(item, collection_name=coll_name))
-    return out
+        coll = db.get(LibraryCollection, item.collection_id)
+        if coll is not None:
+            coll_name = (coll.name or coll.key or "").strip()
+    return _library_stub(item, collection_name=coll_name)
 
 
-def _resolve_primary_and_correlate(
+def _resolve_matter_files(
     db: Session,
     table: ReviewTable,
     *,
-    primary_file_id: str | None = None,
-    correlate_file_ids: list[str] | None = None,
+    matter_file_ids: list[str] | None = None,
     file_ids: list[str] | None = None,
-) -> tuple[File | None, list[Any]]:
-    """F2: one primary matter file + optional correlate (matter File and/or Library).
+    primary_file_id: str | None = None,
+) -> list[File]:
+    """Matter Files to analyse — one source row each (Matter-primary).
 
-    Legacy bridges:
-    - file_ids=[a,b,…] → primary=a, correlate=b…
-    - file_ids=None (all matter files) → first by filename is primary, rest correlate
-    - file_ids=[] → no primary
-
-    Library correlate ids may be ``lib:<library_item_id>`` (preferred) or a bare
-    LibraryItem id when it does not collide with a matter file id.
+    Preferred: matter_file_ids (ordered selection).
+    Legacy bridges: primary_file_id alone; file_ids list; None → all matter files.
     """
     q = db.query(File).filter(File.matter_id == table.matter_id, File.deleted_at.is_(None))
-    primary_id = (primary_file_id or "").strip() or None
-    corr_ids = [
-        fid.strip()
-        for fid in (correlate_file_ids or [])
-        if isinstance(fid, str) and fid.strip() and fid.strip() != primary_id
-    ]
+    wanted: list[str] | None
+    if matter_file_ids is not None:
+        wanted = [fid.strip() for fid in matter_file_ids if isinstance(fid, str) and fid.strip()]
+    elif (primary_file_id or "").strip():
+        # Legacy single-primary → one Matter File (ignore old correlate enrich).
+        wanted = [primary_file_id.strip()]
+    elif file_ids is None:
+        return q.order_by(File.filename).all()
+    else:
+        wanted = [fid.strip() for fid in file_ids if isinstance(fid, str) and fid.strip()]
 
-    if primary_id is None:
-        if file_ids is None:
-            ordered = q.order_by(File.filename).all()
-            if not ordered:
-                return None, []
-            return ordered[0], list(ordered[1:])
-        wanted = [fid for fid in file_ids if isinstance(fid, str) and fid.strip()]
-        if not wanted:
-            return None, []
-        by_id = {f.id: f for f in q.filter(File.id.in_(wanted)).all()}
-        ordered = [by_id[fid] for fid in wanted if fid in by_id]
-        if not ordered:
-            return None, []
-        return ordered[0], list(ordered[1:])
-
-    primary = q.filter(File.id == primary_id).first()
-    if primary is None:
-        return None, []
-    if not corr_ids:
-        return primary, []
-
-    matter_ids = [fid for fid in corr_ids if not fid.startswith("lib:")]
-    lib_raw = [fid for fid in corr_ids if fid.startswith("lib:")]
-    by_id = {f.id: f for f in q.filter(File.id.in_(matter_ids)).all()} if matter_ids else {}
-    correlate: list[Any] = []
-    leftover_for_lib: list[str] = list(lib_raw)
-    for fid in matter_ids:
-        if fid in by_id:
-            correlate.append(by_id[fid])
-        else:
-            # Not a matter file — try as library item id (compat)
-            leftover_for_lib.append(fid)
-    correlate.extend(_resolve_library_correlates(db, table, leftover_for_lib))
-    return primary, correlate
+    if not wanted:
+        return []
+    by_id = {f.id: f for f in q.filter(File.id.in_(wanted)).all()}
+    return [by_id[fid] for fid in wanted if fid in by_id]
 
 
-def _extract_primary_or_correlate(
-    db: Session,
-    col: dict[str, str],
+def _answers_match(a: str, b: str) -> bool:
+    na = normalize_ws(a).lower()
+    nb = normalize_ws(b).lower()
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    if na in nb or nb in na:
+        return True
+    return False
+
+
+def compare_matter_library(
+    matter_hit: dict,
+    library_hit: dict,
     *,
-    primary: File,
-    primary_text: str,
-    primary_meta: tuple[str, str | None, int],
-    correlate: list[tuple[Any, str, tuple[str, str | None, int]]],
-    mode: str = "correlate",
-) -> tuple[dict, File, tuple[str, str | None, int], str]:
-    """Answer from primary; optional files INTERSECT or CORRELATE (enrich).
+    matter_place: str,
+    library_place: str,
+) -> dict[str, Any]:
+    """Dedicated Compare Skill result: agree / challenge / negate + dual quotes/places.
 
-    correlate (default): prefer a verified primary hit; else enrich from correlate files.
-    intersect: require a verified hit in the primary AND in at least one correlate file
-    (when correlate files are selected). Value cites the primary span.
+    Closed behind the scenes — User sees the verdict string, not a Tool name.
     """
-    question = _column_question(db, col)
-    hit = extract_field(primary_text, question)
-    mode_norm = (mode or "correlate").strip().lower()
-    if mode_norm not in {"correlate", "intersect"}:
-        mode_norm = "correlate"
+    m_ok = bool(matter_hit.get("verified"))
+    l_ok = bool(library_hit.get("verified"))
+    m_ans = str(matter_hit.get("answer") or "").strip()
+    l_ans = str(library_hit.get("answer") or "").strip()
+    m_quote = str(matter_hit.get("quote") or m_ans or "").strip()
+    l_quote = str(library_hit.get("quote") or l_ans or "").strip()
 
-    if mode_norm == "intersect" and correlate:
-        if not hit.get("verified"):
-            return {
-                "answer": NOT_FOUND,
-                "quote": "",
-                "start": None,
-                "end": None,
-                "verified": False,
-            }, primary, primary_meta, "primary"
-        for rec, text, meta in correlate:
-            corr_hit = extract_field(text, question)
-            if corr_hit.get("verified"):
-                return hit, primary, primary_meta, "intersect"
+    if not m_ok and not l_ok:
         return {
+            "verdict": None,
             "answer": NOT_FOUND,
+            "verified": False,
             "quote": "",
+            "matter_quote": "",
+            "library_quote": "",
+        }
+
+    if m_ok and l_ok and _answers_match(m_ans, l_ans):
+        verdict = "agree"
+    elif m_ok and l_ok:
+        # Both sides speak differently — Library challenges the Matter reading.
+        # Strong lexical oppose → negate; otherwise challenge.
+        m_low = normalize_ws(m_ans).lower()
+        l_low = normalize_ws(l_ans).lower()
+        negate_cues = ("not ", "no ", "never ", "none ", "without ", "except ")
+        if any(c in l_low for c in negate_cues) and not any(c in m_low for c in negate_cues):
+            verdict = "negate"
+        elif any(c in m_low for c in negate_cues) and not any(c in l_low for c in negate_cues):
+            verdict = "negate"
+        else:
+            verdict = "challenge"
+    elif m_ok and not l_ok:
+        # Library cannot confirm Matter claim.
+        verdict = "challenge"
+        l_quote = ""
+    else:
+        # Library speaks; Matter silent — challenge Matter completeness.
+        verdict = "challenge"
+        m_quote = ""
+
+    parts = [verdict]
+    if m_quote:
+        parts.append(f"Matter: «{m_quote}» ({matter_place})")
+    else:
+        parts.append(f"Matter: (no cite) ({matter_place})")
+    if l_quote:
+        parts.append(f"Library: «{l_quote}» ({library_place})")
+    else:
+        parts.append(f"Library: (no cite) ({library_place})")
+    return {
+        "verdict": verdict,
+        "answer": " — ".join(parts),
+        "verified": bool(m_quote or l_quote),
+        "quote": m_quote or l_quote,
+        "matter_quote": m_quote,
+        "library_quote": l_quote,
+    }
+
+
+def _append_cell(
+    db: Session,
+    *,
+    table_id: str,
+    file_id: str | None,
+    row_index: int,
+    field_key: str,
+    field_value: str,
+    locator: str,
+    out: list[dict],
+    row_kind: str,
+    pin: dict | None = None,
+    cite_file_id: str | None = None,
+    library_item_id: str | None = None,
+    verdict: str | None = None,
+) -> None:
+    row = ReviewRow(
+        table_id=table_id,
+        file_id=file_id,
+        row_index=row_index,
+        field_key=field_key,
+        field_value=field_value,
+        locator=locator[:200] if locator else "",
+    )
+    db.add(row)
+    db.flush()
+    payload: dict[str, Any] = {
+        "id": row.id,
+        "field_key": row.field_key,
+        "field_value": row.field_value,
+        "locator": row.locator,
+        "file_id": file_id,
+        "row_index": row_index,
+        "row_kind": row_kind,
+        "pin": pin
+        or {
+            "file_id": file_id,
+            "locator": locator or "",
+            "chunk_id": None,
+            "ordinal": 0,
             "start": None,
             "end": None,
-            "verified": False,
-        }, primary, primary_meta, "primary"
-
-    if hit.get("verified"):
-        return hit, primary, primary_meta, "primary"
-    for rec, text, meta in correlate:
-        corr_hit = extract_field(text, question)
-        if corr_hit.get("verified"):
-            return corr_hit, rec, meta, "correlate"
-    return hit, primary, primary_meta, "primary"
+            "snippet": field_value or "",
+            "quote": field_value or "",
+            "href": f"/v1/files/{file_id}/span" if file_id else "",
+        },
+    }
+    if cite_file_id:
+        payload["cite_file_id"] = cite_file_id
+    if library_item_id:
+        payload["library_item_id"] = library_item_id
+        payload["pin"]["library_item_id"] = library_item_id
+        payload["pin"]["href"] = f"/v1/libraries/items/{library_item_id}"
+    if verdict:
+        payload["verdict"] = verdict
+    out.append(payload)
 
 
 def run_review_table(
@@ -290,102 +372,127 @@ def run_review_table(
     config: dict | None = None,
     file_ids: list[str] | None = None,
     *,
+    matter_file_ids: list[str] | None = None,
+    library_compare_by_file: dict[str, str] | None = None,
     primary_file_id: str | None = None,
     correlate_file_ids: list[str] | None = None,
     correlate_mode: str = "correlate",
 ) -> list[dict]:
-    """Fill cells for ONE primary file; optional files INTERSECT or CORRELATE.
+    """Fill cells Matter-primary: 1 source row per Matter File (+ ≤1 Library-compare).
 
-    Never calls a model host. Citations stay verify_span-backed (quote file may be
-    a correlate when the primary has no verified span).
+    Source columns bind Skills (Tools stay behind the scenes). Compare rows use the
+    dedicated Compare Skill (agree / challenge / negate + dual-side quotes/places).
 
-    Legacy: file_ids / all-files still accepted but collapse to primary+correlate
-    (first file primary, remainder correlate) — not one grid row per file.
+    Legacy primary_file_id / file_ids still accepted as Matter File selection.
+    Old correlate enrich / intersect merge is intentionally not applied.
     """
-    del config
-    mode = (correlate_mode or "correlate").strip().lower()
-    if mode not in {"correlate", "intersect"}:
-        mode = "correlate"
+    del config, correlate_file_ids, correlate_mode
     schema = parse_schema(table.schema_json)
-    primary, correlate_files = _resolve_primary_and_correlate(
+    matter_files = _resolve_matter_files(
         db,
         table,
-        primary_file_id=primary_file_id,
-        correlate_file_ids=correlate_file_ids,
+        matter_file_ids=matter_file_ids,
         file_ids=file_ids,
+        primary_file_id=primary_file_id,
     )
+    compare_map = {
+        str(k).strip(): str(v).strip()
+        for k, v in (library_compare_by_file or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+
     db.query(ReviewRow).filter(ReviewRow.table_id == table.id).delete()
     out: list[dict] = []
-    if primary is None:
-        return out
+    row_index = 0
 
-    primary_text, primary_loc, primary_chunk, primary_ord = _file_text(db, primary.id)
-    primary_meta = (primary_loc, primary_chunk, primary_ord)
-    correlate: list[tuple[Any, str, tuple[str, str | None, int]]] = []
-    for rec in correlate_files:
-        if getattr(rec, "_donna_kind", None) == "library":
-            text = str(getattr(rec, "_library_text", "") or "")
-            loc = f"Library · {rec.filename}"
-            correlate.append((rec, text, (loc, None, 0)))
-        else:
-            text, loc, chunk_id, ordinal = _file_text(db, rec.id)
-            correlate.append((rec, text, (loc, chunk_id, ordinal)))
+    for matter_file in matter_files:
+        text, loc, chunk_id, ordinal = _file_text(db, matter_file.id)
+        place = human_place_label(matter_file.filename, loc)
+        source_locator = place
 
-    for col in schema:
-        hit, cite_rec, cite_meta, source_kind = _extract_primary_or_correlate(
-            db,
-            col,
-            primary=primary,
-            primary_text=primary_text,
-            primary_meta=primary_meta,
-            correlate=correlate,
-            mode=mode,
-        )
-        value = hit["answer"] if hit.get("verified") else NOT_FOUND
-        if "(stub)" in (value or "").lower():
-            value = NOT_FOUND
-        cite_loc, cite_chunk, cite_ord = cite_meta
-        if source_kind == "correlate" and hit.get("verified"):
-            locator = f"{primary.filename or primary_loc} · via {cite_rec.filename or cite_loc}"
-        elif source_kind == "intersect" and hit.get("verified"):
-            locator = f"{primary.filename or primary_loc} · intersect"
-        else:
-            locator = primary.filename or primary_loc
-        row = ReviewRow(
-            table_id=table.id,
-            file_id=primary.id,
-            row_index=0,
-            field_key=col["key"],
-            field_value=value,
-            locator=locator,
-        )
-        db.add(row)
-        db.flush()
-        cite_is_library = getattr(cite_rec, "_donna_kind", None) == "library"
-        pin = pin_from_extract(
-            file_id=None if cite_is_library else cite_rec.id,
-            locator=locator,
-            extracted=hit,
-            filename=cite_rec.filename or "",
-            chunk_id=None if cite_is_library else cite_chunk,
-            ordinal=0 if cite_is_library else (cite_ord or 0),
-        )
-        if cite_is_library:
-            pin["library_item_id"] = cite_rec.id
-            pin["href"] = f"/v1/libraries/items/{cite_rec.id}"
-        out.append(
-            {
-                "id": row.id,
-                "field_key": row.field_key,
-                "field_value": row.field_value,
-                "locator": row.locator,
-                "file_id": primary.id,
-                "cite_file_id": cite_rec.id,
-                "source_kind": source_kind,
-                "row_index": 0,
-                "pin": pin,
+        for col in schema:
+            question = _column_question(db, col)
+            hit = extract_field(text, question)
+            value = hit["answer"] if hit.get("verified") else NOT_FOUND
+            if "(stub)" in (value or "").lower():
+                value = NOT_FOUND
+            cell_place = place if hit.get("verified") else place
+            pin = pin_from_extract(
+                file_id=matter_file.id,
+                locator=cell_place,
+                extracted=hit,
+                filename=matter_file.filename or "",
+                chunk_id=chunk_id,
+                ordinal=ordinal or 0,
+            )
+            _append_cell(
+                db,
+                table_id=table.id,
+                file_id=matter_file.id,
+                row_index=row_index,
+                field_key=col["key"],
+                field_value=value,
+                locator=source_locator,
+                out=out,
+                row_kind=SOURCE_KIND,
+                pin=pin,
+                cite_file_id=matter_file.id if hit.get("verified") else None,
+            )
+        row_index += 1
+
+        lib_raw = compare_map.get(matter_file.id, "")
+        if not lib_raw:
+            continue
+        lib_rec = _resolve_library_item(db, table, lib_raw)
+        if lib_rec is None:
+            continue
+        lib_text = str(getattr(lib_rec, "_library_text", "") or "")
+        lib_place = human_place_label(lib_rec.filename, "Library")
+        compare_locator = f"{COMPARE_ROW_PREFIX}{matter_file.filename or 'Matter file'} vs {lib_rec.filename}"
+        if len(compare_locator) > 200:
+            compare_locator = compare_locator[:197] + "…"
+
+        for col in schema:
+            question = _column_question(db, col)
+            m_hit = extract_field(text, question)
+            l_hit = extract_field(lib_text, question)
+            compared = compare_matter_library(
+                m_hit,
+                l_hit,
+                matter_place=place,
+                library_place=lib_place,
+            )
+            value = compared["answer"]
+            pin = {
+                "file_id": matter_file.id,
+                "locator": compare_locator,
+                "chunk_id": None,
+                "ordinal": 0,
+                "start": None,
+                "end": None,
+                "snippet": value or "",
+                "quote": compared.get("matter_quote") or compared.get("library_quote") or "",
+                "href": f"/v1/files/{matter_file.id}/span",
+                "library_item_id": lib_rec.id,
+                "verdict": compared.get("verdict"),
             }
-        )
+            _append_cell(
+                db,
+                table_id=table.id,
+                file_id=matter_file.id,
+                row_index=row_index,
+                field_key=col["key"],
+                field_value=value,
+                locator=compare_locator,
+                out=out,
+                row_kind=COMPARE_KIND,
+                pin=pin,
+                cite_file_id=matter_file.id if m_hit.get("verified") else None,
+                library_item_id=lib_rec.id,
+                verdict=compared.get("verdict"),
+            )
+        row_index += 1
+
     return out
 
 
@@ -397,12 +504,10 @@ def rows_as_dicts(rows: list[ReviewRow]) -> list[dict]:
             "field_value": r.field_value,
             "locator": r.locator or "",
             "file_id": r.file_id or "",
+            "row_kind": _infer_row_kind(r.locator),
         }
         for r in rows
     ]
-
-
-XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def export_table_xlsx(table: ReviewTable, rows: list[ReviewRow]) -> bytes:
@@ -415,7 +520,12 @@ def export_table_xlsx(table: ReviewTable, rows: list[ReviewRow]) -> bytes:
     for r in rows:
         bucket = grouped.setdefault(
             int(r.row_index or 0),
-            {"locator": r.locator or "", "file_id": r.file_id or "", "fields": {}},
+            {
+                "locator": r.locator or "",
+                "file_id": r.file_id or "",
+                "row_kind": _infer_row_kind(r.locator),
+                "fields": {},
+            },
         )
         if r.locator:
             bucket["locator"] = r.locator
@@ -425,12 +535,84 @@ def export_table_xlsx(table: ReviewTable, rows: list[ReviewRow]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = (table.name or "Review")[:31] or "Review"
-    ws.append(["Source", "file_id", *labels])
+    ws.append(["Source", "Kind", "file_id", *labels])
     for idx in sorted(grouped):
         bucket = grouped[idx]
         ws.append(
-            [bucket["locator"], bucket["file_id"], *[bucket["fields"].get(k, NOT_FOUND) for k in keys]]
+            [
+                bucket["locator"],
+                bucket.get("row_kind") or SOURCE_KIND,
+                bucket["file_id"],
+                *[bucket["fields"].get(k, NOT_FOUND) for k in keys],
+            ]
         )
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def persist_xlsx_to_matter_outputs(
+    db: Session,
+    *,
+    matter_id: str,
+    filename: str,
+    data: bytes,
+    actor_id: str = "",
+    config: dict | None = None,
+) -> Output:
+    """Write review workbook into Matter Outputs (no cite-complete gate)."""
+    safe_name = "".join(c if c.isalnum() or c in "._- " else "_" for c in (filename or "review")).strip()
+    if not safe_name.lower().endswith(".xlsx"):
+        safe_name = f"{safe_name or 'review'}.xlsx"
+    rec = Output(
+        matter_id=matter_id,
+        filename=safe_name,
+        mime=XLSX_MIME,
+        text_body="",
+        byte_size=len(data),
+        created_by=actor_id or "",
+    )
+    db.add(rec)
+    db.flush()
+
+    object_key = ""
+    conf = config or {}
+    try:
+        from donna_api.models import ObjectStoreConfig
+        from donna_api.s3store import ObjectStoreError, put_bytes, target_from_row
+        from donna_shared.egress import EgressDenied
+
+        matter = db.get(Matter, matter_id)
+        org_id = (matter.org_id if matter is not None else "") or ""
+        store = None
+        if org_id:
+            store = (
+                db.query(ObjectStoreConfig)
+                .filter(ObjectStoreConfig.org_id == org_id, ObjectStoreConfig.is_active.is_(True))
+                .first()
+            )
+        target = target_from_row(store, conf)
+        key = f"{matter_id}/outputs/{rec.id}/{safe_name}"
+        object_key = put_bytes(target, conf, key, data, XLSX_MIME)
+    except Exception:
+        object_key = ""
+
+    if not object_key:
+        root = Path(str((conf.get("paths") or {}).get("data") or "./data"))
+        if not root.is_absolute():
+            root = Path.cwd() / root
+        dest = root / "outputs" / matter_id / rec.id / safe_name
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            object_key = "local:" + str(dest)
+        except OSError:
+            object_key = ""
+
+    if object_key:
+        rec.object_key = object_key
+    rec.byte_size = len(data)
+    rec.mime = XLSX_MIME
+    rec.filename = safe_name
+    db.flush()
+    return rec

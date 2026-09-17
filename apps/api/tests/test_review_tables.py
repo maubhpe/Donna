@@ -1,4 +1,4 @@
-"""Phase 2 review tables: deterministic extract, no stub, no Ollama."""
+"""Review Tables: Matter-primary source rows + optional Library compare; export → Outputs."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO / "packages" / "shared-py"))
 sys.path.insert(0, str(REPO / "packages" / "harness"))
 
 from donna_api.extract import NOT_FOUND, extract_field, verify_span  # noqa: E402
-from donna_api.models import Base, Chunk, File, Matter, Org, ReviewTable, User  # noqa: E402
+from donna_api.models import Base, Chunk, File, Matter, Org, Output, ReviewTable, User  # noqa: E402
 from donna_api.review_tables import parse_schema  # noqa: E402
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "liability_cap.txt").read_text(encoding="utf-8")
@@ -136,62 +136,21 @@ def test_run_review_table_plants_and_recovers(db: Session) -> None:
     assert NOT_FOUND not in joined.lower() or "$1,000,000" in joined
 
 
-def test_active_review_router_uses_extract_runner() -> None:
+def test_active_review_router_uses_matter_primary_runner() -> None:
     src = (Path(__file__).resolve().parents[1] / "donna_api" / "routers" / "review.py").read_text(
         encoding="utf-8"
     )
     assert "run_review_stub" not in src
     assert "run_review_table" in src
-    assert "file_ids" in src
-    assert "primary_file_id" in src
-    assert "correlate_file_ids" in src
-    assert "correlate_mode" in src
-    assert "row_file_ids" not in src
+    assert "matter_file_ids" in src
+    assert "library_compare_by_file" in src
+    assert "persist_xlsx_to_matter_outputs" in src
     assert "run_tabular_fill" not in src
-    assert "export-output" not in src
     assert "@router.patch" in src
 
 
-def test_run_review_table_respects_file_ids(db: Session) -> None:
-    from donna_api.models import Chunk, File, ReviewRow
-    from donna_api.review_tables import run_review_table
-
-    other = File(
-        id="file-2",
-        org_id="org-1",
-        matter_id="matter-1",
-        filename="other.txt",
-        mime="text/plain",
-        byte_size=3,
-        content_hash="hash-2",
-        object_key="obj-2",
-        created_by="user-1",
-    )
-    chunk = Chunk(
-        id="chunk-2",
-        matter_id="matter-1",
-        file_id=other.id,
-        ordinal=0,
-        locator="c.1",
-        text="No liability language here.",
-        char_start=0,
-        char_end=28,
-    )
-    db.add_all([other, chunk])
-    db.commit()
-    table = db.get(ReviewTable, "table-1")
-    assert table is not None
-    rows = run_review_table(db, table, config={"inference": {"base_url": ""}}, file_ids=["file-1"])
-    file_ids = {r.get("file_id") for r in rows if isinstance(r, dict)}
-    assert file_ids == {"file-1"}
-    assert {r.get("row_index") for r in rows} == {0}
-    stored = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
-    assert {r.file_id for r in stored} == {"file-1"}
-    assert {r.row_index for r in stored} == {0}
-
-
-def test_run_review_table_primary_one_row_not_per_file(db: Session) -> None:
-    """F2: primary + correlate yields ONE row, not one row per file."""
+def test_run_review_table_one_source_row_per_matter_file(db: Session) -> None:
+    """Matter-primary: each selected Matter File → one source row (not enrich merge)."""
     from donna_api.models import Chunk, File, ReviewRow
     from donna_api.review_tables import run_review_table
 
@@ -212,9 +171,132 @@ def test_run_review_table_primary_one_row_not_per_file(db: Session) -> None:
         file_id=other.id,
         ordinal=0,
         locator="c.1",
-        text="Schedule only — no liability cap here.",
+        text="Schedule of parties and signature blocks only.",
         char_start=0,
-        char_end=38,
+        char_end=46,
+    )
+    db.add_all([other, chunk])
+    db.commit()
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    rows = run_review_table(
+        db,
+        table,
+        config={"inference": {"base_url": ""}},
+        matter_file_ids=["file-1", "file-2"],
+    )
+    assert len(rows) == 2  # one column × two source files
+    assert {r["file_id"] for r in rows} == {"file-1", "file-2"}
+    assert {r["row_index"] for r in rows} == {0, 1}
+    assert all(r["row_kind"] == "source" for r in rows)
+    # file-1 has the planted answer; file-2 should be no-cite
+    by_file = {r["file_id"]: r for r in rows}
+    assert "$1,000,000" in (by_file["file-1"]["field_value"] or "") or PLANTED in (
+        by_file["file-1"]["field_value"] or ""
+    )
+    assert by_file["file-2"]["field_value"] == NOT_FOUND
+    assert "nda.txt" in (by_file["file-1"]["locator"] or "").lower() or "Section" in (
+        by_file["file-1"]["locator"] or ""
+    )
+    stored = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
+    assert len(stored) == 2
+
+
+def test_run_review_table_library_compare_row(db: Session) -> None:
+    """Optional ≤1 Library compare → agree/challenge/negate with dual-side quotes."""
+    from donna_api.models import LibraryCollection, LibraryItem
+    from donna_api.review_tables import run_review_table
+
+    coll = LibraryCollection(id="coll-1", org_id="org-1", key="forms", name="Forms")
+    item = LibraryItem(
+        id="lib-item-1",
+        org_id="org-1",
+        collection_id=coll.id,
+        title="Cap schedule",
+        filename="cap.txt",
+        body_text=FIXTURE,
+        summary=FIXTURE[:80],
+    )
+    db.add_all([coll, item])
+    db.commit()
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    rows = run_review_table(
+        db,
+        table,
+        config={"inference": {"base_url": ""}},
+        matter_file_ids=["file-1"],
+        library_compare_by_file={"file-1": "lib-item-1"},
+    )
+    assert len(rows) == 2
+    source = next(r for r in rows if r["row_kind"] == "source")
+    compare = next(r for r in rows if r["row_kind"] == "compare")
+    assert source["file_id"] == "file-1"
+    assert compare["file_id"] == "file-1"
+    assert compare["library_item_id"] == "lib-item-1"
+    assert compare["verdict"] == "agree"
+    assert "agree" in (compare["field_value"] or "").lower()
+    assert "Matter:" in (compare["field_value"] or "")
+    assert "Library:" in (compare["field_value"] or "")
+    assert compare["locator"].startswith("Compare ·")
+
+
+def test_run_review_table_compare_challenge_when_library_differs(db: Session) -> None:
+    from donna_api.models import LibraryCollection, LibraryItem
+    from donna_api.review_tables import run_review_table
+
+    coll = LibraryCollection(id="coll-2", org_id="org-1", key="play", name="Playbooks")
+    item = LibraryItem(
+        id="lib-item-2",
+        org_id="org-1",
+        collection_id=coll.id,
+        title="Other cap",
+        filename="other-cap.txt",
+        body_text="The liability cap is $50,000 per claim under the schedule.",
+        summary="alt cap",
+    )
+    db.add_all([coll, item])
+    db.commit()
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    rows = run_review_table(
+        db,
+        table,
+        config={"inference": {"base_url": ""}},
+        matter_file_ids=["file-1"],
+        library_compare_by_file={"file-1": "lib:lib-item-2"},
+    )
+    compare = next(r for r in rows if r["row_kind"] == "compare")
+    assert compare["verdict"] in {"challenge", "negate"}
+    assert "Matter:" in (compare["field_value"] or "")
+    assert "Library:" in (compare["field_value"] or "")
+
+
+def test_run_review_table_legacy_primary_is_one_matter_file(db: Session) -> None:
+    """Legacy primary_file_id selects that Matter File only (no correlate enrich)."""
+    from donna_api.models import Chunk, File
+    from donna_api.review_tables import run_review_table
+
+    other = File(
+        id="file-x",
+        org_id="org-1",
+        matter_id="matter-1",
+        filename="other.txt",
+        mime="text/plain",
+        byte_size=3,
+        content_hash="hash-x",
+        object_key="obj-x",
+        created_by="user-1",
+    )
+    chunk = Chunk(
+        id="chunk-x",
+        matter_id="matter-1",
+        file_id=other.id,
+        ordinal=0,
+        locator="c.1",
+        text=FIXTURE,
+        char_start=0,
+        char_end=len(FIXTURE),
     )
     db.add_all([other, chunk])
     db.commit()
@@ -225,186 +307,15 @@ def test_run_review_table_primary_one_row_not_per_file(db: Session) -> None:
         table,
         config={"inference": {"base_url": ""}},
         primary_file_id="file-1",
-        correlate_file_ids=["file-2"],
-    )
-    assert len(rows) == 1  # one column × one primary row
-    assert rows[0]["file_id"] == "file-1"
-    assert rows[0]["row_index"] == 0
-    assert rows[0]["source_kind"] == "primary"
-    assert "$1,000,000" in (rows[0]["field_value"] or "") or PLANTED in (rows[0]["field_value"] or "")
-    stored = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
-    assert len(stored) == 1
-    assert stored[0].file_id == "file-1"
-
-
-def test_run_review_table_correlate_enriches_missing_primary(db: Session) -> None:
-    """When primary lacks the answer, a correlate file can enrich the cell (cited)."""
-    from donna_api.models import Chunk, File
-    from donna_api.review_tables import run_review_table
-
-    primary = File(
-        id="file-p",
-        org_id="org-1",
-        matter_id="matter-1",
-        filename="main.txt",
-        mime="text/plain",
-        byte_size=20,
-        content_hash="hash-p",
-        object_key="obj-p",
-        created_by="user-1",
-    )
-    primary_chunk = Chunk(
-        id="chunk-p",
-        matter_id="matter-1",
-        file_id=primary.id,
-        ordinal=0,
-        locator="c.1",
-        text="Parties agree to negotiate in good faith on operational matters only.",
-        char_start=0,
-        char_end=68,
-    )
-    schedule = File(
-        id="file-s",
-        org_id="org-1",
-        matter_id="matter-1",
-        filename="schedule-a.txt",
-        mime="text/plain",
-        byte_size=len(FIXTURE.encode("utf-8")),
-        content_hash="hash-s",
-        object_key="obj-s",
-        created_by="user-1",
-    )
-    schedule_chunk = Chunk(
-        id="chunk-s",
-        matter_id="matter-1",
-        file_id=schedule.id,
-        ordinal=0,
-        locator="c.1",
-        text=FIXTURE,
-        char_start=0,
-        char_end=len(FIXTURE),
-    )
-    db.add_all([primary, primary_chunk, schedule, schedule_chunk])
-    db.commit()
-    table = db.get(ReviewTable, "table-1")
-    assert table is not None
-    rows = run_review_table(
-        db,
-        table,
-        config={"inference": {"base_url": ""}},
-        primary_file_id="file-p",
-        correlate_file_ids=["file-s"],
+        correlate_file_ids=["file-x"],  # ignored — enrich retired
     )
     assert len(rows) == 1
-    assert rows[0]["file_id"] == "file-p"
-    assert rows[0]["source_kind"] == "correlate"
-    assert rows[0]["cite_file_id"] == "file-s"
-    assert "$1,000,000" in (rows[0]["field_value"] or "") or PLANTED in (rows[0]["field_value"] or "")
-    assert "via" in (rows[0]["locator"] or "").lower() or "schedule" in (rows[0]["locator"] or "").lower()
-    pin = rows[0].get("pin") or {}
-    assert pin.get("file_id") == "file-s"
+    assert rows[0]["file_id"] == "file-1"
+    assert rows[0]["row_kind"] == "source"
 
 
-def test_run_review_table_intersect_requires_overlap(db: Session) -> None:
-    """Intersect keeps primary answer only when a correlate file also hits."""
-    from donna_api.models import Chunk, File
-    from donna_api.review_tables import run_review_table
-
-    primary = File(
-        id="file-ip",
-        org_id="org-1",
-        matter_id="matter-1",
-        filename="primary.txt",
-        mime="text/plain",
-        byte_size=len(FIXTURE.encode("utf-8")),
-        content_hash="hash-ip",
-        object_key="obj-ip",
-        created_by="user-1",
-    )
-    primary_chunk = Chunk(
-        id="chunk-ip",
-        matter_id="matter-1",
-        file_id=primary.id,
-        ordinal=0,
-        locator="c.1",
-        text=FIXTURE,
-        char_start=0,
-        char_end=len(FIXTURE),
-    )
-    silent = File(
-        id="file-is",
-        org_id="org-1",
-        matter_id="matter-1",
-        filename="silent.txt",
-        mime="text/plain",
-        byte_size=20,
-        content_hash="hash-is",
-        object_key="obj-is",
-        created_by="user-1",
-    )
-    silent_chunk = Chunk(
-        id="chunk-is",
-        matter_id="matter-1",
-        file_id=silent.id,
-        ordinal=0,
-        locator="c.1",
-        text="Party names and signature blocks only.",
-        char_start=0,
-        char_end=38,
-    )
-    both = File(
-        id="file-ib",
-        org_id="org-1",
-        matter_id="matter-1",
-        filename="also-cap.txt",
-        mime="text/plain",
-        byte_size=len(FIXTURE.encode("utf-8")),
-        content_hash="hash-ib",
-        object_key="obj-ib",
-        created_by="user-1",
-    )
-    both_chunk = Chunk(
-        id="chunk-ib",
-        matter_id="matter-1",
-        file_id=both.id,
-        ordinal=0,
-        locator="c.1",
-        text=FIXTURE,
-        char_start=0,
-        char_end=len(FIXTURE),
-    )
-    db.add_all([primary, primary_chunk, silent, silent_chunk, both, both_chunk])
-    db.commit()
-    table = db.get(ReviewTable, "table-1")
-    assert table is not None
-
-    miss = run_review_table(
-        db,
-        table,
-        config={"inference": {"base_url": ""}},
-        primary_file_id="file-ip",
-        correlate_file_ids=["file-is"],
-        correlate_mode="intersect",
-    )
-    assert len(miss) == 1
-    assert miss[0]["field_value"] == NOT_FOUND
-
-    hit = run_review_table(
-        db,
-        table,
-        config={"inference": {"base_url": ""}},
-        primary_file_id="file-ip",
-        correlate_file_ids=["file-ib"],
-        correlate_mode="intersect",
-    )
-    assert len(hit) == 1
-    assert hit[0]["file_id"] == "file-ip"
-    assert hit[0]["source_kind"] == "intersect"
-    assert "$1,000,000" in (hit[0]["field_value"] or "") or PLANTED in (hit[0]["field_value"] or "")
-
-
-def test_review_tables_ui_lists_enabled_tools_and_skills_dynamically() -> None:
-    """F2 DoD: column dropdown is dynamic Tools+Skills, not a hardcoded four."""
+def test_review_tables_ui_skills_only_matter_primary() -> None:
+    """User binds are Skills / instruction only — no System Tool · labels; Matter-primary."""
     ui = (
         Path(__file__).resolve().parents[2]
         / "web-next"
@@ -412,13 +323,16 @@ def test_review_tables_ui_lists_enabled_tools_and_skills_dynamically() -> None:
         / "review-tables.tsx"
     ).read_text(encoding="utf-8")
     assert "buildActionOptions" in ui
-    assert "Tool ·" in ui and "Skill ·" in ui
-    assert "primary_file_id" in ui
-    assert "correlate_file_ids" in ui
-    assert "lib:" in ui or "Library ·" in ui
-    assert "correlate_mode" in ui
+    assert "Tool ·" not in ui
+    assert "Skill ·" not in ui
+    assert "matter_file_ids" in ui
+    assert "library_compare_by_file" in ui
+    assert "isNoCiteValue" in ui or "review-no-cite" in ui
+    assert "formatPlaceLabel" in ui
+    assert "matter vault" not in ui.lower()
+    assert "primary_file_id" not in ui
+    assert "correlate_file_ids" not in ui
     assert '["cite_sources"' not in ui
-    assert "Cite sources / Read matter" not in ui
 
 
 def test_parse_schema_keeps_skill_id() -> None:
@@ -442,57 +356,50 @@ def test_export_xlsx_has_planted_value(db: Session) -> None:
     assert b"(stub)" not in data
 
 
-def test_run_review_table_library_correlate_enriches(db: Session) -> None:
-    """LA-enabled Library shelf item can enrich when primary is silent (lib: id)."""
-    from donna_api.models import Chunk, File, LibraryCollection, LibraryItem
-    from donna_api.review_tables import run_review_table
+def test_export_persists_to_matter_outputs(db: Session) -> None:
+    from donna_api.models import ReviewRow
+    from donna_api.review_tables import (
+        export_table_xlsx,
+        persist_xlsx_to_matter_outputs,
+        run_review_table,
+    )
 
-    primary = File(
-        id="file-lp",
-        org_id="org-1",
-        matter_id="matter-1",
-        filename="silent.txt",
-        mime="text/plain",
-        byte_size=20,
-        content_hash="hash-lp",
-        object_key="obj-lp",
-        created_by="user-1",
-    )
-    primary_chunk = Chunk(
-        id="chunk-lp",
-        matter_id="matter-1",
-        file_id=primary.id,
-        ordinal=0,
-        locator="c.1",
-        text="Parties agree to negotiate in good faith on operational matters only.",
-        char_start=0,
-        char_end=68,
-    )
-    coll = LibraryCollection(id="coll-1", org_id="org-1", key="forms", name="Forms")
-    item = LibraryItem(
-        id="lib-item-1",
-        org_id="org-1",
-        collection_id=coll.id,
-        title="Cap schedule",
-        filename="cap.txt",
-        body_text=FIXTURE,
-        summary=FIXTURE[:80],
-    )
-    db.add_all([primary, primary_chunk, coll, item])
-    db.commit()
     table = db.get(ReviewTable, "table-1")
     assert table is not None
-    rows = run_review_table(
+    run_review_table(db, table, config={"inference": {"base_url": ""}, "paths": {"data": "/tmp/donna-rt-test"}})
+    db.flush()
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
+    data = export_table_xlsx(table, rows)
+    out = persist_xlsx_to_matter_outputs(
         db,
-        table,
-        config={"inference": {"base_url": ""}},
-        primary_file_id="file-lp",
-        correlate_file_ids=["lib:lib-item-1"],
+        matter_id=table.matter_id,
+        filename="NDA review.xlsx",
+        data=data,
+        actor_id="user-1",
+        config={"paths": {"data": "/tmp/donna-rt-test"}},
     )
-    assert len(rows) == 1
-    assert rows[0]["file_id"] == "file-lp"
-    assert rows[0]["source_kind"] == "correlate"
-    assert rows[0]["cite_file_id"] == "lib-item-1"
-    assert "$1,000,000" in (rows[0]["field_value"] or "") or PLANTED in (rows[0]["field_value"] or "")
-    pin = rows[0].get("pin") or {}
-    assert pin.get("library_item_id") == "lib-item-1"
+    db.commit()
+    stored = db.get(Output, out.id)
+    assert stored is not None
+    assert stored.matter_id == "matter-1"
+    assert stored.filename.endswith(".xlsx")
+    assert stored.mime.startswith("application/vnd.openxmlformats")
+    assert stored.byte_size == len(data)
+    assert (stored.object_key or "").startswith("local:") or stored.byte_size > 0
+
+
+def test_compare_skill_pack_on_disk() -> None:
+    skill = REPO / "skills" / "firm-compare" / "SKILL.md"
+    assert skill.is_file()
+    body = skill.read_text(encoding="utf-8")
+    assert "agree" in body.lower()
+    assert "challenge" in body.lower()
+    assert "negate" in body.lower()
+    assert "scope: firm" in body
+
+
+def test_human_place_label_page_section() -> None:
+    from donna_api.review_tables import human_place_label
+
+    assert human_place_label("nda.txt", "c.1") == "nda.txt · Section 1"
+    assert human_place_label("brief.pdf", "p.12") == "brief.pdf · Page 12"

@@ -16,6 +16,7 @@ from donna_api.review_tables import (
     XLSX_MIME,
     export_table_xlsx,
     parse_schema,
+    persist_xlsx_to_matter_outputs,
     run_review_table,
     table_out,
 )
@@ -37,13 +38,16 @@ class ReviewPatch(BaseModel):
 
 
 class RunIn(BaseModel):
-    """F2: primary_file_id (+ optional correlate) is the preferred run shape.
+    """Matter-primary: selected Matter Files → 1 source row each (+ optional Library compare).
 
-    correlate_mode: correlate (enrich from extra files) | intersect (require overlap).
-    Legacy: all_files / file_ids still accepted and collapse to primary=first,
-    correlate=rest (one analysis row — not one row per file).
+    library_compare_by_file maps matter_file_id → library_item_id (≤1 Library doc each).
+    Legacy primary_file_id / file_ids / all_files still accepted as Matter File selection;
+    correlate enrich/intersect is no longer applied.
     """
 
+    matter_file_ids: list[str] = Field(default_factory=list)
+    library_compare_by_file: dict[str, str] = Field(default_factory=dict)
+    # Legacy bridges
     primary_file_id: str | None = None
     correlate_file_ids: list[str] = Field(default_factory=list)
     correlate_mode: str = "correlate"
@@ -134,57 +138,85 @@ def run_table(
     if not actor.has("reviewer"):
         raise HTTPException(status_code=403, detail="reviewers and above can run tables")
     payload = body or RunIn()
-    primary = (payload.primary_file_id or "").strip() or None
-    correlate = [
+
+    matter_ids = [
         fid.strip()
-        for fid in (payload.correlate_file_ids or [])
+        for fid in (payload.matter_file_ids or [])
         if isinstance(fid, str) and fid.strip()
     ]
-    mode = (payload.correlate_mode or "correlate").strip().lower()
-    if mode not in {"correlate", "intersect"}:
-        mode = "correlate"
+    compare_map = {
+        str(k).strip(): str(v).strip()
+        for k, v in (payload.library_compare_by_file or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+    # Only keep compares for selected Matter Files (when selection is explicit).
+    if matter_ids:
+        wanted = set(matter_ids)
+        compare_map = {k: v for k, v in compare_map.items() if k in wanted}
 
-    file_ids: list[str] | None
-    if primary:
-        file_ids = None
+    primary = (payload.primary_file_id or "").strip() or None
+    legacy_file_ids: list[str] | None
+    if matter_ids:
+        legacy_file_ids = None
+    elif primary:
+        legacy_file_ids = None
     elif payload.all_files or payload.file_ids is None:
-        # Legacy all-files → runner picks first as primary + rest as correlate.
-        file_ids = None
+        legacy_file_ids = None
     else:
-        file_ids = list(payload.file_ids)
-        if not file_ids:
+        legacy_file_ids = list(payload.file_ids)
+        if not legacy_file_ids:
             raise HTTPException(
                 status_code=400,
-                detail="select a primary file (or at least one file)",
+                detail="select at least one Matter File",
             )
+
     try:
         rows = run_review_table(
             db,
             t,
             config=config,
-            file_ids=file_ids,
-            primary_file_id=primary,
-            correlate_file_ids=correlate if primary else None,
-            correlate_mode=mode,
+            file_ids=legacy_file_ids,
+            matter_file_ids=matter_ids or None,
+            library_compare_by_file=compare_map,
+            primary_file_id=primary if not matter_ids else None,
         )
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if primary and not rows:
-        raise HTTPException(status_code=400, detail="primary file not found in this matter")
+
+    if (matter_ids or primary) and not rows:
+        raise HTTPException(status_code=400, detail="Matter File not found in this matter")
+
     audit(db, actor.id, actor.org_id, "review.run", "review_table", t.id)
     db.commit()
+    source_files = sorted(
+        {r.get("file_id") for r in rows if isinstance(r, dict) and r.get("row_kind") == "source" and r.get("file_id")}
+    )
+    compare_count = sum(1 for r in rows if isinstance(r, dict) and r.get("row_kind") == "compare")
+    # Unique compare rows ≈ cells / columns; report file-level count from map.
     return {
         "table": table_out(t),
         "rows": rows,
         "mode": "extract",
-        "primary_file_id": primary or (rows[0].get("file_id") if rows else None),
-        "correlate_file_ids": correlate if primary else [],
-        "correlate_mode": mode,
+        "matter_file_ids": matter_ids or source_files,
+        "library_compare_by_file": compare_map,
+        "source_row_count": len({r.get("row_index") for r in rows if isinstance(r, dict) and r.get("row_kind") == "source"}),
+        "compare_row_count": len({r.get("row_index") for r in rows if isinstance(r, dict) and r.get("row_kind") == "compare"}),
+        # Legacy echo (empty correlate — enrich model retired)
+        "primary_file_id": primary or (source_files[0] if len(source_files) == 1 else None),
+        "correlate_file_ids": [],
+        "correlate_mode": "correlate",
+        "compare_cells": compare_count,
     }
 
 
 @router.get("/review-tables/{table_id}/export")
-def export_table(table_id: str, db: Session = Depends(get_db), actor: Actor = Depends(get_actor)) -> Response:
+def export_table(
+    table_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+    config: dict = Depends(settings_dep),
+) -> Response:
+    """Export anytime → download + persist workbook to Matter Outputs (no cite gate)."""
     t = db.get(ReviewTable, table_id)
     if t is None:
         raise HTTPException(status_code=404, detail="review table not found")
@@ -195,11 +227,30 @@ def export_table(table_id: str, db: Session = Depends(get_db), actor: Actor = De
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     name = "".join(c if c.isalnum() or c in "._- " else "_" for c in (t.name or "review")).strip() or "review"
+    filename = f"{name}.xlsx"
+    try:
+        out = persist_xlsx_to_matter_outputs(
+            db,
+            matter_id=t.matter_id,
+            filename=filename,
+            data=data,
+            actor_id=actor.id,
+            config=config,
+        )
+        audit(db, actor.id, actor.org_id, "review.export", "output", out.id)
+        db.commit()
+        output_id = out.id
+    except Exception:
+        db.rollback()
+        output_id = ""
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Content-Type-Options": "nosniff",
+    }
+    if output_id:
+        headers["X-Donna-Output-Id"] = output_id
     return Response(
         content=data,
         media_type=XLSX_MIME,
-        headers={
-            "Content-Disposition": f'attachment; filename="{name}.xlsx"',
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )
