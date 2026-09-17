@@ -1,46 +1,42 @@
-> **Historical execution spec.** Phases below describe an earlier upgrade track (including opt-in workforce / Team). **Shipped posture:** Legal Assistant always Single (no Team chip); Send is approval; multi-step jobs use **Workflows** canvas; see [product-ui.md](product-ui.md) and [update-status.md](update-status.md). Keep Apache-2.0 / MIT — never AGPL. Use this file only as background for harness/playbook contracts; do not revive Team as the lawyer path.
+> **Partly historical execution spec.** **Operating rules (live)** below are current team/process law (with Clean/Prune and Hard stops). **Phases 1–8** further down are an upgrade-track **archive** — not live brakes. **Shipped posture:** Legal Assistant always Single (no Team chip); Send is approval; multi-step jobs use **Workflows** canvas; see [product-ui.md](product-ui.md) and [update-status.md](update-status.md). Keep Apache-2.0 / MIT — never AGPL. Do not revive Team as the User path.
 
 ---
 
 # Upgrade instructions (for coding agents)
 
-Read this file **end to end** before editing code. Then execute **one phase per branch/PR**. Do not start phase N+1 until phase N definition of done passes. If a check fails, stop and report the failing check plus the files you touched.
+**Live law** starts at **Operating rules (live)** in this file, plus [`TEAM.md`](TEAM.md) Standards and living catalogs (`definitions.md` / `naming.md` / `reuse.md` / `descriptions.md`). Tip posture: [`docs/internal/update-status.md`](update-status.md).
 
-**Current tip posture** is summarized in [`docs/internal/update-status.md`](update-status.md). The long workforce-era checklist is archived at [`docs/archive/update-status-2026-09-04.md`](../archive/update-status-2026-09-04.md). This file remains an execution-spec archive (contracts / stop-ifs), not live Team-chip instructions.
-
-This document turns Donna from a Harvey-shaped control plane (nav labels + FastAPI glue) into a matter-native legal work engine. It is an execution spec, not product marketing.
+Phases 1–8 below remain contracts/stop-ifs from an earlier upgrade track — treat them as archive background, not a gate list for current cuts.
 
 Audience: Grok Bot, Grok Build, Claude Code, Cursor, or this repo's connected Grok.
 
 ---
 
-## 0. Operating rules
+## Operating rules (live)
 
-1. One phase per PR. Branch name `up-N-short-slug` (example: `up-1-langgraph-harness`).
-2. Prefer small diffs that compile. Do not drive-by reformat, rename, or "improve" unrelated files.
-3. Keep Python backend + TypeScript Next.js UI. Do **not** rewrite the stack in Go, Rust, Java, Electron, or a second backend language.
-4. Keep Apache-2.0. Attribute any MIT/Apache code you adapt. **Never paste AGPL** (especially `Open-Legal-Products/mike`).
-5. Fail-closed stays fail-closed. No silent cloud fallback. No public OpenAI default.
-6. Do not enable `bash`, browser-use, Graph, generic HTTP, or MCP in phases 1-6.
-7. Do not train or fine-tune a legal model. Route task classes across existing local endpoints.
-8. Do not add nav cards or admin screens until phases 1-6 work.
-9. Do not Kubernetes-first. Compose on the workstation stays the default. PCAI remap is later.
-10. After each phase: update **[`docs/internal/update-status.md`](update-status.md)** (done / leftover / Test Pending) and add/adjust tests under `apps/api/tests/`. Do not treat the Progress table in this file as live status.
+1. Build the locked Description; obey TEAM Standards and living catalogs (definitions / naming / reuse / descriptions).
+2. Prefer small diffs that compile; touch only what the cut needs.
+3. Keep the Python API + TypeScript Next.js stack.
+4. Keep Apache-2.0; attribute MIT/Apache you adapt.
+5. Fail-closed and local-first stay the default.
+6. Legal Assistant stays Single; Send is approval; multi-step work uses Workflows.
+7. After a behavior land: update docs/internal/update-status.md and add/adjust API tests when behavior changes.
+8. Compose on the workstation is the default install path; PCAI remap is later.
+9. Route work across existing local model endpoints — do not train or fine-tune a legal model in this repo.
 
-### Progress
+## Clean / Prune
 
-**Do not use this table as live status.** Verify what is pending in [`docs/internal/update-status.md`](update-status.md).
+1. Update living docs in place; do not pile superseding instruction files.
+2. When replacing a feature or rule, remove superseded docs/code (or snippets) from main in the same cut when safe.
+3. Large features may add files; do not leave orphans that teach the old path.
+4. Archive headers mark history; live law is TEAM + these Op Rules + update-status.
 
-| Phase | Status source |
-|------|----------------|
-| 1 LangGraph harness + tool loop | [update-status.md](update-status.md) |
-| 2 Review Tables unstub | [update-status.md](update-status.md) |
-| 3 Challenger + parallel + stream | [update-status.md](update-status.md) |
-| 4 Matter UI kit + freeze `apps/web` | [update-status.md](update-status.md) |
-| 5 Playbooks + OOXML redline | [update-status.md](update-status.md) |
-| 6 Memory + Libraries RAG + Word graphs | [update-status.md](update-status.md) |
-| 7 Admin-gated connectors | [update-status.md](update-status.md) |
-| 8 Eval harness | [update-status.md](update-status.md) |
+## Hard stops
+
+1. AGPL (no paste/vendor into Donna server code)
+2. Silent cloud fallback / public OpenAI default
+3. Unsolicited egress, email, deploy, or push
+4. User-facing System plumbing — follow naming/definitions catalogs (no ban-list of slang here)
 
 ---
 

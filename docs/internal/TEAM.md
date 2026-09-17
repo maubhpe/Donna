@@ -117,6 +117,8 @@ For each cut, name the parts the Description introduces or reuses — plain Engl
 
 **Living catalogs** (not Audience — Audience stays in TEAM only): [`definitions.md`](definitions.md), [`naming.md`](naming.md), [`reuse.md`](reuse.md), [`descriptions.md`](descriptions.md).
 
+**Live Op Rules + Clean/Prune + Hard stops:** [`docs/internal/upgrade-instructions.md`](upgrade-instructions.md) (Operating rules (live) section). Do not invent a second process file for them.
+
 ## Doc ownership
 
 | Audience | Files | Who commits on workbench |
