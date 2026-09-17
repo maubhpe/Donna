@@ -74,6 +74,24 @@ In-app roles are **two only**. Do not invent others.
 - **System-internal:** packages, tool runtime, journals, cites/pins/spans, egress — product code and Admin Debug only.
 - **Hard rule:** if a User would not need it for legal work, it is not User-facing.
 
+## Standards → Description
+
+Before every cut is briefed, CoS locks a **Description** with the user. The team builds that Description — nothing else. If the build drifts, fix the build or re-lock Description with the user; do not silently reinterpret.
+
+### Shape (required)
+
+- **Audience:** `User:` or `Admin:` (one primary audience).
+- **Description:** one short paragraph — what that audience can do after the cut, in plain English, matching the user’s ask. No system internals (no System Tools names, IDs, pins, spans, curl, journals).
+- **Done-when:** 1–3 plain-English checks Reviewer can PASS/FAIL against.
+- **Out of scope:** one line — what this cut does not do.
+
+### Example
+
+- Audience: `User:`
+- Description: From Legal Assistant, the User can start a new chat on the current Matter; the current chat is saved to Assistant History and the composer clears for a fresh thread.
+- Done-when: (1) New chat control is visible in LA; (2) prior thread appears in Assistant History; (3) Matter chip stays selected.
+- Out of scope: History title/meta polish; Admin Debug.
+
 ## Doc ownership
 
 | Audience | Files | Who commits on workbench |
