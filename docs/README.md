@@ -16,6 +16,8 @@ Short index for product install and operations. All paths assume localhost, a pr
 | [internal/naming.md](internal/naming.md) | Locked names + forbidden aliases |
 | [internal/reuse.md](internal/reuse.md) | Reuse registry |
 | [internal/descriptions.md](internal/descriptions.md) | Append-only locked-Description cut log |
+| [../packages/tools/README.md](../packages/tools/README.md) | System Tool packs layout (Admin) |
+| [../packages/skills/README.md](../packages/skills/README.md) | Firm Skills loader (Admin) |
 | [install-docker.md](install-docker.md) | Install with Docker Compose |
 | [install-ubuntu.md](install-ubuntu.md) | Native install on Ubuntu/Debian |
 | [install-pcai.md](install-pcai.md) | Import on HPE PCAI |

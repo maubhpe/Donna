@@ -6,6 +6,6 @@ Rules: [`TEAM.md`](TEAM.md) §Standards → Reuse.
 
 | Name | Purpose | Location |
 |------|---------|----------|
-| *(none yet)* | | |
+| System Tools vs Skills packages | System Tool disk packs vs firm Skills loader | `packages/tools/donna_tools/packs/` + repo-root `skills/` via `packages/skills` |
 
 _TIDY-2 note: registry still empty — no second-use pattern landed this cut; check before inventing._

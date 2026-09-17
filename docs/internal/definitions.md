@@ -13,7 +13,7 @@ Audience rules stay in [`TEAM.md`](TEAM.md) §Standards → Audience. Add or cha
 | **Matter Outputs** | Write lane for produced or filled files on a Matter. Library bytes are never overwritten. | User |
 | **Library** | Firm shelf of shared sources/templates — not a second Matter file store. | User |
 | **Memory** | Standing notes (user / matter / firm) that inject into the next run. Local only. | User |
-| **System Tools** | Administration catalog of closed tools (On/Off, influence). Not Skills; not LA Debug chrome. | Admin |
-| **Skills** | Firm or User skill catalog (Enable/Disable, inherit, import). Separate from System Tools. | User / Admin |
+| **System Tools** | Administration catalog of closed tools (On/Off, influence). Disk packs: `packages/tools/donna_tools/packs/`. Not Skills; not LA Debug chrome. | Admin |
+| **Skills** | Firm or User skill catalog (Enable/Disable, inherit, import). Firm packs: repo-root `skills/` (firm-*); loader `packages/skills`. Separate from System Tools. | User / Admin |
 | **LA Debug** | Legal Assistant composer **Debug: On/Off** chrome (extra run detail). Not a composer chip; not Administration → Debug. | User (chrome) |
 | **Admin Debug** | Administration → Debug (runs, request/tools sandbox, local invoke helpers). Admin-only plumbing OK here. | Admin |

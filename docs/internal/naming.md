@@ -20,8 +20,8 @@ Rules live in [`TEAM.md`](TEAM.md) §Standards → Naming.
 | **Library** | second vault | Firm shelf |
 | **quote location** | pin, span (User UI/copy) | Cite anchors stay System-internal / Admin Debug |
 | **added to this Matter** | RAG, chunks (User copy) | Indexing internals not User-facing |
-| **System Tools** | calling them Skills | ≠ Skills ≠ LA Debug |
-| **Skills** | calling them Tools | Firm/User catalog |
+| **System Tools** | calling them Skills; mixing packs under `skills/` | Disk: `packages/tools/donna_tools/packs/`; ≠ Skills ≠ LA Debug |
+| **Skills** | calling them Tools; System Tool packs under Skills path | Firm packs: `skills/` (firm-*); loader `packages/skills` |
 | **LA Debug** / **Admin Debug** | one “Debug” for both | Composer chrome vs Administration → Debug |
 
 ## Forbidden aliases (do not use as roles or labels)
