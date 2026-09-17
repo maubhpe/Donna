@@ -54,17 +54,39 @@ Path: `docs/internal/skills/` once it exists; otherwise `.donna-team/skills/`.
 - After the same process works twice, CoS (or the specialist who ran it) writes a half-page skill.
 - Do not paste skills into bot Descriptions.
 
+## Standards → Audience
+
+In-app roles are **two only**. Do not invent others.
+
+| Role | Meaning |
+|---|---|
+| **User** | Day-to-day Donna account. Product copy may say lawyer(s) or “Users are lawyers”; the TEAM.md role name is **User**. |
+| **Admin** | A User who also has Administration panel access. The **only** delta vs User is Administration. |
+
+**Scrap:** Operator as a role or label; Partner / Associate ladders as roles.
+
+**System Admin** (sysadmin) means the host/deploy person (install, update, Docker, PCAI) when we must name that person. It is **not** the in-app Admin role and must never be conflated with it.
+
+### Surfaces by audience
+
+- **User-facing** (lawyer surfaces): Assistant, Matters, Libraries, Workflows, Review Tables, Settings. Human language only. No System Tools names, vault/bucket IDs, pins, spans, curl, run journals, or Admin Debug.
+- **Admin-facing:** Administration (Providers, Models, Skills, System Tools, Object Storage, Debug). Plumbing OK here; never dump into User chat or User-facing replies.
+- **System-internal:** packages, tool runtime, journals, cites/pins/spans, egress — product code and Admin Debug only.
+- **Hard rule:** if a User would not need it for legal work, it is not User-facing.
+
 ## Doc ownership
 
 | Audience | Files | Who commits on workbench |
 |---|---|---|
-| Lawyer / operator | `README.md`, `docs/install-*.md`, `docs/internal/product-ui.md`, changelog | Documenter |
+| User-facing | `README.md`, `docs/internal/product-ui.md` (User surfaces), changelog | Documenter |
+| Admin-facing (docs) | Admin sections in `docs/internal/product-ui.md`, `docs/internal/update-status.md` | Documenter |
+| System Admin (host/deploy) | `docs/install-*.md` | Documenter |
 | Developer / architect | `docs/architecture.md`, `docs/api-surfaces.md`, `docs/configuration.md` | Developer, in the same ticket that changes the wiring |
 | UX spec | `docs/specs/` | Researcher MODE B only when asked |
 | Team process | this file, `.donna-team/` | CoS |
 
 Documenter does not edit architecture/API/config docs.
-Developer does not edit lawyer README/install/product-ui unless the ticket is a one-line fact fix and Documenter is not on the slice.
+Developer does not edit User-facing README / product-ui, or System Admin install docs, unless the ticket is a one-line fact fix and Documenter is not on the slice.
 
 ## Licenses (building Donna)
 
@@ -89,8 +111,8 @@ Review on the workbench diff. Output the rubric only. Do not implement.
 
 Specialists post in-channel, short:
 
-- Developer: files touched; what a lawyer can now do; how to run the slice on the workbench; open risks
-- Documenter: files touched; what a lawyer/operator can now do; open doc gaps
+- Developer: files touched; what a User can now do; how to run the slice on the workbench; open risks
+- Documenter: files touched; what a User (or Admin / System Admin, if that audience) can now do; open doc gaps
 - Reviewer: rubric only
 - Researcher: five-candidate cap unless PM asks for more
 - PM → CoS: Now / Blocked / Next / Need from user (yes/no)
