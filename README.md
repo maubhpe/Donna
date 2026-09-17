@@ -74,7 +74,7 @@ After install, open **http://127.0.0.1:3000** (or your configured `app.bind` / `
 | **Settings** | Under **User**: **Theme** and **Font Size** side by side (~40% each) for everyone. Admins also get **Chat Agent** and **Worker Agent** chips (Name + Instructions + Save; defaults **Legal Assistant** / **Specialist Worker**). **Worker** / **Embedder** model enable stays under **Administration → Models**. Legal Assistant chat model is the lawyer’s robot picker on LA (Admin-enabled Assistant models), not these chips. |
 | **Skills** | **System Tools** under **Administration** is a Tools-first catalog: one **Tool** card per closed tool (On/Off, editable influence, **Revert to Default**; aliases listed as secondary names — not duplicate cards). Core invoke/schema stays in code. **Firm Skills** under **Administration → Skills**: catalog only — expandable with **Enable/Disable**, **View** / **Modify** / **Revert to Default**; seeded Donna-authored AU stubs (tax, GST, privacy, fair work, legal compliance) — original text, not third-party paste. Enabled firm skills inject into Legal Assistant runs; disabled stay out. **Administration → Debug** (peer of Skills): recent local runs/errors, run request/tools/components, local cURL for Prompts/Playbook/Workflow/Fill/Preview, hardcoded params Save / Revert in this browser. **User Skills** under **User → Skills**: **Create New Skill**, **Inherit from firm**, then **Import New Skill** (.md; SPDX MIT / Apache-2.0 / BSD required). Local-only. There is no Agents admin door. |
 
-More product notes for operators: [docs/product-ui.md](docs/product-ui.md). Developer HTTP surface reference : [docs/api-surfaces.md](docs/api-surfaces.md).
+Developer HTTP surface reference: [docs/api-surfaces.md](docs/api-surfaces.md).
 
 ## More docs
 
@@ -82,7 +82,6 @@ More product notes for operators: [docs/product-ui.md](docs/product-ui.md). Deve
 - [Ubuntu / Debian install](docs/install-ubuntu.md)
 - [Configuration](docs/configuration.md)
 - [Architecture](docs/architecture.md)
-- [Product UI notes](docs/product-ui.md)
 - [API surfaces (developers)](docs/api-surfaces.md)
 - [Word add-in](docs/word-addin.md)
 - [HPE PCAI](docs/install-pcai.md)

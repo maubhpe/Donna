@@ -1,6 +1,6 @@
 # Workflows scaffold (spec note)
 
-Product note for Workflows. Human README / product-ui carry the lawyer-facing summary.
+Product note for Workflows. Human README / `docs/internal/product-ui.md` carry the lawyer-facing summary.
 
 ## Purpose
 

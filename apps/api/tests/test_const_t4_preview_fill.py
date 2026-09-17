@@ -88,7 +88,7 @@ def test_fill_pdf_form_lands_matter_outputs_only(db: Session, tmp_path: Path) ->
 
 def test_t4_docs_chip_and_bytes_locks() -> None:
     root = Path(__file__).resolve().parents[3]
-    product = (root / "docs" / "product-ui.md").read_text()
+    product = (root / "docs" / "internal" / "product-ui.md").read_text()
     assert "**Fill**" in product and "**Preview**" in product
     assert "Debug is toolbar chrome" in product
     api = (root / "docs" / "api-surfaces.md").read_text()

@@ -58,7 +58,7 @@ Path: `docs/internal/skills/` once it exists; otherwise `.donna-team/skills/`.
 
 | Audience | Files | Who commits on workbench |
 |---|---|---|
-| Lawyer / operator | `README.md`, `docs/install-*.md`, `docs/product-ui.md`, changelog | Documenter |
+| Lawyer / operator | `README.md`, `docs/install-*.md`, `docs/internal/product-ui.md`, changelog | Documenter |
 | Developer / architect | `docs/architecture.md`, `docs/api-surfaces.md`, `docs/configuration.md` | Developer, in the same ticket that changes the wiring |
 | UX spec | `docs/specs/` | Researcher MODE B only when asked |
 | Team process | this file, `.donna-team/` | CoS |

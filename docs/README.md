@@ -2,15 +2,15 @@
 
 Short index for product install and operations. All paths assume localhost, a private network, and/or Docker.
 
-**Lawyer / operator product surfaces:** root [README](../README.md) and [product-ui.md](product-ui.md) (currency for chips, Library multi-select, Workflows canvas, Office produce).
+**Lawyer / operator product surfaces:** root [README](../README.md). Internal operator UI notes: [internal/product-ui.md](internal/product-ui.md) (not linked from root README).
 
-**Tip stub:** [update-status.md](update-status.md) — short shipped posture. Historical workforce checklist: [archive/update-status-2026-09-04.md](archive/update-status-2026-09-04.md).
+**Tip stub:** [internal/update-status.md](internal/update-status.md) — short shipped posture. Historical workforce checklist: [archive/update-status-2026-09-04.md](archive/update-status-2026-09-04.md).
 
 | Doc | Topic |
 |-----|--------|
-| [product-ui.md](product-ui.md) | Operator UI notes (human product surfaces) |
-| [update-status.md](update-status.md) | Short current-tip stub |
-| [upgrade-instructions.md](upgrade-instructions.md) | Historical upgrade execution spec (bannered) |
+| [internal/product-ui.md](internal/product-ui.md) | Operator UI notes (internal; not on root README) |
+| [internal/update-status.md](internal/update-status.md) | Short current-tip stub |
+| [internal/upgrade-instructions.md](internal/upgrade-instructions.md) | Historical upgrade execution spec (bannered) |
 | [install-docker.md](install-docker.md) | Install with Docker Compose |
 | [install-ubuntu.md](install-ubuntu.md) | Native install on Ubuntu/Debian |
 | [install-pcai.md](install-pcai.md) | Import on HPE PCAI |

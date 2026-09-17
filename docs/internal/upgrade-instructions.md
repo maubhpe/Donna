@@ -6,7 +6,7 @@
 
 Read this file **end to end** before editing code. Then execute **one phase per branch/PR**. Do not start phase N+1 until phase N definition of done passes. If a check fails, stop and report the failing check plus the files you touched.
 
-**Current tip posture** is summarized in [`docs/update-status.md`](update-status.md). The long workforce-era checklist is archived at [`docs/archive/update-status-2026-09-04.md`](archive/update-status-2026-09-04.md). This file remains an execution-spec archive (contracts / stop-ifs), not live Team-chip instructions.
+**Current tip posture** is summarized in [`docs/internal/update-status.md`](update-status.md). The long workforce-era checklist is archived at [`docs/archive/update-status-2026-09-04.md`](../archive/update-status-2026-09-04.md). This file remains an execution-spec archive (contracts / stop-ifs), not live Team-chip instructions.
 
 This document turns Donna from a Harvey-shaped control plane (nav labels + FastAPI glue) into a matter-native legal work engine. It is an execution spec, not product marketing.
 
@@ -25,11 +25,11 @@ Audience: Grok Bot, Grok Build, Claude Code, Cursor, or this repo's connected Gr
 7. Do not train or fine-tune a legal model. Route task classes across existing local endpoints.
 8. Do not add nav cards or admin screens until phases 1-6 work.
 9. Do not Kubernetes-first. Compose on the workstation stays the default. PCAI remap is later.
-10. After each phase: update **[`docs/update-status.md`](update-status.md)** (done / leftover / Test Pending) and add/adjust tests under `apps/api/tests/`. Do not treat the Progress table in this file as live status.
+10. After each phase: update **[`docs/internal/update-status.md`](update-status.md)** (done / leftover / Test Pending) and add/adjust tests under `apps/api/tests/`. Do not treat the Progress table in this file as live status.
 
 ### Progress
 
-**Do not use this table as live status.** Verify what is pending in [`docs/update-status.md`](update-status.md).
+**Do not use this table as live status.** Verify what is pending in [`docs/internal/update-status.md`](update-status.md).
 
 | Phase | Status source |
 |------|----------------|
@@ -67,7 +67,7 @@ Do not: paste AGPL (`Open-Legal-Products/mike`), fork Open WebUI, vendor Eigent 
 
 ## 3. Smoking guns
 
-Read `docs/architecture.md`, `docs/api-surfaces.md`, then **`docs/update-status.md`** so you do not rewrite work already on `main`. Historical smoking guns (`plan.py` keywords, review stubs, `nda.yaml` three labels) describe the pre-upgrade shape; confirm against update-status before touching them.
+Read `docs/architecture.md`, `docs/api-surfaces.md`, then **`docs/internal/update-status.md`** so you do not rewrite work already on `main`. Historical smoking guns (`plan.py` keywords, review stubs, `nda.yaml` three labels) describe the pre-upgrade shape; confirm against update-status before touching them.
 
 ---
 
@@ -91,7 +91,7 @@ MIT/Apache may be depended on or adapted with attribution (LangGraph, Eigent pat
 
 ## 6. Phases
 
-Phase contracts are unchanged. Execute the next unfinished phase listed in [`docs/update-status.md`](update-status.md).
+Phase contracts are unchanged. Execute the next unfinished phase listed in [`docs/internal/update-status.md`](update-status.md).
 
 - Phase 1 — LangGraph harness + tool-loop Assistant. Production planner is `run_tool_loop`. Forbidden tools stay denied. Matter writes proceed on Send (no plan-approve / Approve & run interrupt).
 - Phase 2 — Review Tables actually run. `run_review_table` + `verify_span` + XLSX. No `(stub)` cells.
@@ -127,10 +127,10 @@ Models → MLIS. Vectors → PCAI Qdrant. Objects → X10000. Compose → Helm (
 
 ```text
 You are upgrading Donna (repo maubhpe/Donna-Grok).
-1. Read docs/upgrade-instructions.md (this spec).
-2. Read docs/update-status.md — that file is the source of truth for what is pending.
+1. Read docs/internal/upgrade-instructions.md (this spec).
+2. Read docs/internal/update-status.md — that file is the source of truth for what is pending.
 3. Execute the next unfinished phase only. Branch up-N-short-slug.
 4. Do not copy AGPL. Do not enable bash/MCP. Fail-closed local-first.
 5. Beast/Ollama live checks = Test Pending / Not Performed unless a coding piece needs the exact gpt-oss:20b reply.
-6. After landing work, update docs/update-status.md first.
+6. After landing work, update docs/internal/update-status.md first.
 ```

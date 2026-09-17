@@ -1,6 +1,6 @@
 # Archived — upgrade status (2026-09-04)
 
-> **Superseded.** This file tracked the 2026-09 workforce / Team-chip upgrade track. Shipped product removed the LA Team/Workforce toggle (always Single; pipelines live in Workflows). Kept for history only. See root [README](../../README.md) and [product-ui.md](../product-ui.md) for current lawyer surfaces.
+> **Superseded.** This file tracked the 2026-09 workforce / Team-chip upgrade track. Shipped product removed the LA Team/Workforce toggle (always Single; pipelines live in Workflows). Kept for history only. See root [README](../../README.md) and [product-ui.md](../internal/product-ui.md) for current lawyer surfaces.
 
 ---
 
@@ -8,7 +8,7 @@
 
 This file is the **source of truth** for what is done, what is pending, and what is Test Pending / Not Performed.
 
-`docs/upgrade-instructions.md` is the execution spec (phases, contracts, stop rules).
+`docs/internal/upgrade-instructions.md` is the execution spec (phases, contracts, stop rules).
 Agents must read **this file after the spec** and treat the tables here as current progress. Do not treat the Progress table inside `upgrade-instructions.md` as live status unless it matches this file.
 
 Last updated: 2026-09-04 (PR #4 / branch `up-3-workforce`).
@@ -18,7 +18,7 @@ Live Beast/Ollama (`gpt-oss:20b`) checks: **Test Pending / Not Performed** unles
 
 ## How to use this file
 
-1. Read `docs/upgrade-instructions.md` for the contract of the current phase.
+1. Read `docs/internal/upgrade-instructions.md` for the contract of the current phase.
 2. Read this file to see what already landed and what is still open.
 3. Execute **one phase per branch/PR**. Do not start phase N+1 until this file marks phase N code-complete (live Ollama may stay Test Pending).
 4. After landing work, update **this file first**, then the pointer sentence in `upgrade-instructions.md`.
