@@ -451,12 +451,38 @@ def run_tool_loop(
         if not isinstance(decision, LlmDecision):
             decision = LlmDecision(content=str(decision or ""))
         calls = _normalize_calls(decision.tool_calls)
-        if decision.content:
-            box.text = decision.content
-            box.messages.append({"role": "assistant", "content": decision.content})
         if not calls:
+            # Final prose turn (no tools): record assistant content and complete.
+            if decision.content:
+                box.text = decision.content
+                box.messages.append({"role": "assistant", "content": decision.content})
             box.status = "completed"
             return box
+
+        # Always append OpenAI-shaped assistant tool_calls before any role:tool
+        # (including denies/holds). Empty-content + tool_calls turns need this or
+        # turn-2 history is invalid and the final answer stays empty.
+        import json
+
+        if decision.content:
+            box.text = decision.content
+        box.messages.append(
+            {
+                "role": "assistant",
+                "content": decision.content if decision.content else None,
+                "tool_calls": [
+                    {
+                        "id": call["id"],
+                        "type": "function",
+                        "function": {
+                            "name": call["name"],
+                            "arguments": json.dumps(call["arguments"] or {}),
+                        },
+                    }
+                    for call in calls
+                ],
+            }
+        )
 
         held: list[dict] = []
         for call in calls:
@@ -472,7 +498,14 @@ def run_tool_loop(
                         "skill": SKILL_FOR_TOOL.get(canonical_tool(name)) or name,
                     }
                 )
-                box.messages.append({"role": "tool", "name": name, "content": str(exc)})
+                box.messages.append(
+                    {
+                        "role": "tool",
+                        "name": name,
+                        "tool_call_id": call.get("id") or "",
+                        "content": str(exc),
+                    }
+                )
                 continue
             call = {**call, "name": canon}
             if require_approve_writes and canon in {"write_output", "edit_output", "produce_office", "fill_pdf_form"}:

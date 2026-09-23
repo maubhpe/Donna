@@ -11,7 +11,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api, csrfToken } from "./api";
-import { CitationChips } from "./citations";
 import { AssistantMarkdown } from "./markdown";
 import { queryKeys } from "./query";
 import * as Icon from "./icons";
@@ -725,17 +724,24 @@ export function LegalAssistant({
             setRunWorkforce(false);
           }
           if (ev.type === "citations" && Array.isArray(ev.citations)) {
+            // LA visible reply is prose-only: never paint citation/stub chips as the answer.
+            // Attach pins only onto an existing assistant bubble that already has prose;
+            // do not create a chips-only / empty stub bubble.
             const pins = (ev.citations as CitationPin[]).filter((c) => c && (c.file_id || c.snippet || c.quote));
-            setMessages((m) => {
-              const next = [...m];
-              const last = next[next.length - 1];
-              if (last && (last.id === "stream" || last.role === "assistant")) {
-                next[next.length - 1] = { ...last, citations: pins };
-              } else {
-                next.push({ id: "stream", role: "assistant", content: assistant, citations: pins });
-              }
-              return next;
-            });
+            const prose = (assistant || "").trim();
+            if (!pins.length || !prose) {
+              // ignore citations-only / empty-text events for chat display
+            } else {
+              setMessages((m) => {
+                const next = [...m];
+                const last = next[next.length - 1];
+                if (last && (last.id === "stream" || last.role === "assistant") && (last.content || "").trim()) {
+                  next[next.length - 1] = { ...last, citations: pins };
+                }
+                // else: no chips-only push
+                return next;
+              });
+            }
           }
           if (ev.type === "artifact" && ev.artifact) {
             const chip = normalizeArtifact(ev.artifact);
@@ -1447,7 +1453,7 @@ export function LegalAssistant({
           <div key={m.id} className={m.role === "user" ? "chat-bubble user" : "chat-msg"}>
             {m.role === "user" ? <p>{m.content}</p> : <AssistantMarkdown content={m.content} />}
             {m.role === "user" ? null : <DownloadChips artifacts={m.artifacts} />}
-            {m.role === "user" ? null : <CitationChips content={m.content} citations={m.citations} debugOn={debugOn} />}
+            {/* LA chat: prose-only visible reply — no citation/stub chips in the bubble */}
           </div>
         ))}
         {planSteps.length && (isRunning(planStatus) || debugOn) ? (

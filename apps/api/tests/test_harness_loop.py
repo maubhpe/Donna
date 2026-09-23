@@ -243,3 +243,88 @@ def test_disabled_skill_omitted_from_schemas() -> None:
     assert "read_matter_files" not in names
     assert "write_deliverable" not in names
     assert "write_output" not in names
+
+
+def test_tools_then_answer_appends_assistant_tool_calls() -> None:
+    """Gemma-style turn1: tool_calls + empty content; turn2: prose answer.
+
+    History must include an OpenAI-shaped assistant tool_calls message before
+    any role:tool for that step, or turn-2 context is invalid and text stays empty.
+    """
+    import json
+
+    step = {"n": 0}
+    call_id = "call_vault_1"
+
+    def invoke_llm(messages, schemas):
+        step["n"] += 1
+        if step["n"] == 1:
+            return LlmDecision(
+                content="",
+                tool_calls=[
+                    {
+                        "id": call_id,
+                        "name": "vault_search",
+                        "arguments": {"query": "liability cap"},
+                    }
+                ],
+            )
+        # Turn 2 sees valid history ending in role:tool
+        roles = [m.get("role") for m in messages]
+        assert "tool" in roles
+        # Assistant tool_calls must precede the first tool message for this step
+        first_tool_idx = next(i for i, m in enumerate(messages) if m.get("role") == "tool")
+        prior = messages[:first_tool_idx]
+        assert any(
+            m.get("role") == "assistant" and m.get("tool_calls") for m in prior
+        ), "assistant tool_calls message missing before role:tool"
+        return LlmDecision(content="The liability cap is $100,000 based on the vault.")
+
+    def invoke_tool(name, **kwargs):
+        assert name == "vault_search"
+        return {
+            "hits": [
+                {
+                    "file_id": "file-1",
+                    "filename": "nda.pdf",
+                    "locator": "p.3",
+                    "quote": "Liability is capped at $100,000",
+                }
+            ]
+        }
+
+    out = run_tool_loop(
+        invoke_llm=invoke_llm,
+        invoke_tool=invoke_tool,
+        state=LoopState(messages=[{"role": "user", "content": "what is the liability cap?"}]),
+        enabled_slugs=ALL_SKILLS,
+        max_steps=4,
+    )
+    assert out.status == "completed"
+    assert "100,000" in out.text
+    assert "liability cap is $100,000" in out.text
+
+    # (a) assistant with tool_calls before any role:tool
+    first_tool_idx = next(i for i, m in enumerate(out.messages) if m.get("role") == "tool")
+    assistant_tc = None
+    for m in out.messages[:first_tool_idx]:
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            assistant_tc = m
+    assert assistant_tc is not None
+    # content may be None/empty for turn1
+    assert assistant_tc.get("content") in (None, "")
+
+    # OpenAI shape
+    tc = assistant_tc["tool_calls"][0]
+    assert tc["id"] == call_id
+    assert tc["type"] == "function"
+    assert tc["function"]["name"] == "vault_search"
+    args = tc["function"]["arguments"]
+    assert isinstance(args, str)
+    assert json.loads(args).get("query") == "liability cap"
+
+    # (b) tool message has matching tool_call_id
+    tool_msg = out.messages[first_tool_idx]
+    assert tool_msg["role"] == "tool"
+    assert tool_msg.get("tool_call_id") == call_id
+

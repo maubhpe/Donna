@@ -1054,7 +1054,20 @@ def chat_stream(
                     "status": (plan_view_payload.get("run") or {}).get("status") or "",
                 }
             )
-        if stored_hits:
+        # Skip user-visible citation payloads when LA counsel finished with empty prose
+        # (keeps LoopState citations for non-chat consumers; avoids stub-only chat bubbles).
+        counsel_text_for_cite = (
+            str((stored_counsel or {}).get("text") or "").strip()
+            if stored_use_counsel and stored_counsel is not None
+            else None
+        )
+        counsel_empty_prose = (
+            stored_use_counsel
+            and stored_counsel is not None
+            and not counsel_text_for_cite
+            and not (stored_counsel or {}).get("pending_writes")
+        )
+        if stored_hits and not counsel_empty_prose:
             yield _sse({"type": "citations", "citations": stored_hits})
         for ev in stored_events:
             yield _sse(ev)
