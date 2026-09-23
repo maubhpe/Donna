@@ -11,7 +11,7 @@ After a matter question, Legal Assistant may search and verify behind the scenes
 | Path | Note |
 |------|------|
 | `packages/harness/donna_harness/loop.py` | Append OpenAI-shaped assistant `tool_calls` before `role:tool` so empty-content tool turns leave valid turn-2 context; final prose turn records assistant content. |
-| `apps/api/donna_api/routers/chat.py` | Chat path aligns with tools-then-answer history so turn-2 prose can complete. |
+| `apps/api/donna_api/routers/chat.py` | Skip citations SSE when counsel finished with empty prose (avoids stub-only chat bubbles; LoopState citations stay for non-chat consumers). |
 | `apps/api/tests/test_harness_loop.py` | Coverage for tools-then-answer history / empty-content tool turns. |
 | `apps/web-next/lib/legal-assistant.tsx` | LA visible reply is prose-only: do not paint citation/stub chips as the answer; ignore citations-only / empty-text events for chat display; no chips in the bubble. |
 
