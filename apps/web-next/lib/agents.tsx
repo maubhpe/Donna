@@ -84,7 +84,7 @@ function patchBody(row: AgentRow, draft: Draft, kind: string, workerType: string
   };
 }
 
-/** Chat Agent + Worker Agent chips (Name + Instructions + Save). Hosted under User Settings. */
+/** Chat Agent Settings card (Name + Instructions + Save). Worker Agent card hidden in Settings chrome; Worker runtime still loaded. */
 export function AgentsPane() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -199,7 +199,7 @@ export function AgentsPane() {
   return (
     <div className="provider-split">
       {card("Chat Agent", cosDraft, setCosDraft, "cos", Boolean(cos))}
-      {card("Worker Agent", workerDraft, setWorkerDraft, "worker", Boolean(worker))}
+      {/* Worker Agent Settings card hidden (chrome cut); runtime still loaded via reload(). */}
       <div className="provider-col" style={{ gridColumn: "1 / -1" }}>
         <Err text={error} />
         {note ? <p className="muted">{note}</p> : null}

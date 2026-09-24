@@ -193,7 +193,7 @@ const VAULT_HINT_KEY = "donna.matterVaultHelperSeen";
 const FIRST_PLAYBOOK_KEY = "donna.firstPlaybookDone";
 /** Legacy Team toggle key — cleared and ignored; LA always runs Single. */
 const WORKFORCE_KEY = "donna.workforceMode";
-/** Selected library collection keys (JSON string[]); empty = Library: None (fail-closed). */
+/** Selected library collection keys (JSON string[]); empty = Use Library: None (fail-closed). */
 const LIBRARY_COLLECTION_KEYS = "donna.libraryCollectionKeys";
 /** Legacy single-key F4 storage — migrated into LIBRARY_COLLECTION_KEYS. */
 const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
@@ -269,9 +269,9 @@ function mapReturnedModel(returned: string, options: AssistantModel[], fallback:
 
 function libraryControlLabel(keys: string[], collections: LibraryCollection[]): string {
   const total = collections.length;
-  if (!keys.length) return "Library: None";
-  if (total > 0 && keys.length >= total) return "Library: All";
-  return `Library: (${keys.length})`;
+  if (!keys.length) return "Use Library: None";
+  if (total > 0 && keys.length >= total) return "Use Library: All";
+  return `Use Library: (${keys.length})`;
 }
 
 /** Closed-tool quick actions — local skills only (no web_search / fetch_url). */
@@ -344,8 +344,9 @@ export function LegalAssistant({
   const [playbooks, setPlaybooks] = useState<PlaybookRow[]>([]);
   const [playbookKey, setPlaybookKey] = useState("");
   const [promptsSelectKey, setPromptsSelectKey] = useState(0);
+  const [playbookSelectKey, setPlaybookSelectKey] = useState(0);
   const [showFirstPlaybook, setShowFirstPlaybook] = useState(false);
-  /** U1: selected Library collection keys; empty = Library: None (opt-out). */
+  /** U1: selected Library collection keys; empty = Use Library: None (opt-out). */
   const [libraryKeys, setLibraryKeys] = useState<string[]>([]);
   const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
   const libraryMenuRef = useRef<HTMLDivElement>(null);
@@ -1053,13 +1054,40 @@ export function LegalAssistant({
     }
   }
 
+  function playbookInsertText(p: PlaybookRow): string {
+    const key = (p.key || "").trim().toLowerCase();
+    const name = (p.name || "").trim();
+    const nameLower = name.toLowerCase();
+    if (key === "dpa" || nameLower === "dpa") return "Run a DPA playbook against this matter";
+    if (key === "msa" || nameLower === "msa") return "Run a MSA playbook against this matter";
+    if (key === "nda" || nameLower === "nda") return "Run a NDA playbook against this matter";
+    const label = name || p.key || "playbook";
+    return `Run a ${label} playbook against this matter`;
+  }
+
+  /** Chrome cut: Playbook chip inserts into draft like Prompts (does not auto-start). */
   function onPickPlaybook(key: string) {
+    setPlaybookSelectKey((k) => k + 1);
     if (!key || key === PLAYBOOK_NONE) {
       setPlaybookKey("");
       return;
     }
-    setPlaybookKey(key);
-    void startPlaybook(key);
+    const p = playbooks.find((x) => x.key === key);
+    if (!p) {
+      setPlaybookKey("");
+      return;
+    }
+    setPlaybookKey("");
+    const text = playbookInsertText(p);
+    setDraft(text);
+    requestAnimationFrame(() => {
+      const el = draftRef.current;
+      if (!el) return;
+      el.focus();
+      const len = text.length;
+      el.setSelectionRange(len, len);
+      resizeDraft();
+    });
   }
 
   async function handleComposerIntent(raw: string): Promise<boolean> {
@@ -1352,65 +1380,6 @@ export function LegalAssistant({
             </SelectContent>
           </Select>
         </div>
-        <div className="la-library-menu" ref={libraryMenuRef}>
-          <button
-            type="button"
-            className="donna-select-chip la-library-trigger"
-            aria-label="Library"
-            aria-haspopup="listbox"
-            aria-expanded={libraryMenuOpen}
-            disabled={!ready}
-            title={
-              libraryKeys.length
-                ? `Library on — ${libraryKeys
-                    .map((k) => libraryCollections.find((c) => c.key === k)?.name || k)
-                    .join(", ")}`
-                : "Library off — Matter files + chat only"
-            }
-            onClick={() => setLibraryMenuOpen((o) => !o)}
-          >
-            <span>{libraryLabel}</span>
-            <Icon.Chevron className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
-          </button>
-          {libraryMenuOpen ? (
-            <div className="la-library-panel" role="listbox" aria-label="Library collections">
-              <label className="la-library-option">
-                <input
-                  type="checkbox"
-                  checked={libraryKeys.length === 0}
-                  onChange={() => clearLibrarySelection()}
-                />
-                <span>None</span>
-              </label>
-              <label className="la-library-option">
-                <input
-                  type="checkbox"
-                  checked={allLibrariesSelected}
-                  disabled={!libraryCollections.length}
-                  onChange={(e) => {
-                    if (e.target.checked) selectAllLibraries();
-                    else clearLibrarySelection();
-                  }}
-                />
-                <span>All</span>
-              </label>
-              <div className="la-library-divider" />
-              {libraryCollections.map((c) => {
-                const checked = libraryKeys.includes(c.key);
-                return (
-                  <label key={c.key} className="la-library-option">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleLibraryKey(c.key)}
-                    />
-                    <span>{c.name}</span>
-                  </label>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
         <span className="chat-matter-bar-spacer" aria-hidden />
         <Button
           variant="secondary"
@@ -1647,10 +1616,6 @@ export function LegalAssistant({
             disabled={!canCompose || !matterId}
             onValueChange={(value) => {
               setPromptsSelectKey((k) => k + 1);
-              if (value === "promote") {
-                void openPromoteForm();
-                return;
-              }
               const action = liveQuickActions().find((a) => a.id === value);
               if (!action) return;
               applyQuickAction(action, empty && action.id !== "search_vault");
@@ -1660,7 +1625,7 @@ export function LegalAssistant({
               <SelectValue placeholder="Prompts" />
             </SelectTrigger>
             <SelectContent>
-              {(["cite_sources", "search_vault", "write_deliverable", "read_matter_files"] as const).map((id) => {
+              {(["read_matter_files", "write_deliverable"] as const).map((id) => {
                 const action = liveQuickActions().find((a) => a.id === id)!;
                 return (
                   <SelectItem key={action.id} value={action.id}>
@@ -1668,66 +1633,91 @@ export function LegalAssistant({
                   </SelectItem>
                 );
               })}
-              <SelectItem value="promote">Promote</SelectItem>
             </SelectContent>
           </Select>
           <Select
-            value={playbookKey || PLAYBOOK_NONE}
+            key={playbookSelectKey}
             disabled={!canCompose || !matterId || pending}
             onValueChange={(value) => onPickPlaybook(value)}
           >
             <SelectTrigger className="donna-select-chip" aria-label="Playbook">
-              <SelectValue placeholder="Playbook: None" />
+              <SelectValue placeholder="Playbook" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={PLAYBOOK_NONE}>Playbook: None</SelectItem>
               {playbooks.map((p) => (
                 <SelectItem key={p.key} value={p.key}>
-                  Playbook: {p.name}
+                  {p.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Select
-            value={workflowId || WORKFLOW_NONE}
-            disabled={!canCompose || !matterId || pending}
-            onValueChange={(value) => {
-              if (!value || value === WORKFLOW_NONE) {
-                setWorkflowId("");
-                return;
+          <div className="la-library-menu" ref={libraryMenuRef}>
+            <button
+              type="button"
+              className="donna-select-chip la-library-trigger"
+              aria-label="Use Library"
+              aria-haspopup="listbox"
+              aria-expanded={libraryMenuOpen}
+              disabled={!canCompose || !matterId || pending}
+              title={
+                libraryKeys.length
+                  ? `Use Library on — ${libraryKeys
+                      .map((k) => libraryCollections.find((c) => c.key === k)?.name || k)
+                      .join(", ")}`
+                  : "Use Library: None — Matter files + chat only"
               }
-              void onPickWorkflow(value);
-            }}
-          >
-            <SelectTrigger className="donna-select-chip" aria-label="Workflow">
-              <SelectValue placeholder="Workflow: None" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={WORKFLOW_NONE}>Workflow: None</SelectItem>
-              {workflows.map((w) => (
-                <SelectItem key={w.id} value={w.id}>
-                  Workflow: {w.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              onClick={() => setLibraryMenuOpen((o) => !o)}
+            >
+              <span>{libraryLabel}</span>
+              <Icon.Chevron className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
+            </button>
+            {libraryMenuOpen ? (
+              <div className="la-library-panel" role="listbox" aria-label="Library collections">
+                <label className="la-library-option">
+                  <input
+                    type="checkbox"
+                    checked={libraryKeys.length === 0}
+                    onChange={() => clearLibrarySelection()}
+                  />
+                  <span>None</span>
+                </label>
+                <label className="la-library-option">
+                  <input
+                    type="checkbox"
+                    checked={allLibrariesSelected}
+                    disabled={!libraryCollections.length}
+                    onChange={(e) => {
+                      if (e.target.checked) selectAllLibraries();
+                      else clearLibrarySelection();
+                    }}
+                  />
+                  <span>All</span>
+                </label>
+                <div className="la-library-divider" />
+                {libraryCollections.map((c) => {
+                  const checked = libraryKeys.includes(c.key);
+                  return (
+                    <label key={c.key} className="la-library-option">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleLibraryKey(c.key)}
+                      />
+                      <span>{c.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
           <button
             type="button"
             className="donna-select-chip"
-            aria-label="Fill"
+            aria-label="Fill PDF Form"
             disabled={!canCompose || !matterId || pending}
             onClick={() => setFillOpen(true)}
           >
-            Fill
-          </button>
-          <button
-            type="button"
-            className="donna-select-chip"
-            aria-label="Preview"
-            disabled={!canCompose || !matterId || pending}
-            onClick={() => setPreviewOpen(true)}
-          >
-            Preview
+            Fill PDF Form
           </button>
         </div>
 

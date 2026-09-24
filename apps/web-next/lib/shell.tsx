@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api, type DonnaUser } from "./api";
@@ -76,6 +76,7 @@ export function AppShell({ me }: Props) {
   });
   const [userOpen, setUserOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [matterTitle, setMatterTitle] = useState("");
   const [paneTitle, setPaneTitle] = useState("");
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -101,6 +102,23 @@ export function AppShell({ me }: Props) {
     setAdminOpen(false);
     setUserOpen(false);
   }, [railCollapsed]);
+
+  // Close rail user menu on outside mousedown/pointerdown (name click still toggles).
+  useEffect(() => {
+    if (!userOpen) return;
+    function onOutside(ev: MouseEvent | PointerEvent) {
+      const el = userMenuRef.current;
+      if (el && ev.target instanceof Node && !el.contains(ev.target)) {
+        setUserOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("pointerdown", onOutside);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("pointerdown", onOutside);
+    };
+  }, [userOpen]);
 
   useEffect(() => {
     applyPrefs(loadPrefs());
@@ -398,44 +416,49 @@ export function AppShell({ me }: Props) {
               </div>
             </div>
           ) : null}
-          <button
-            className="rail-user"
-            type="button"
-            onClick={() => {
-              setAdminOpen(false);
-              if (railCollapsed) {
-                setRailCollapsed(false);
-                try {
-                  window.localStorage.setItem(RAIL_COLLAPSE_KEY, "0");
-                } catch {
-                  /* ignore */
+          <div className="rail-user-menu" ref={userMenuRef}>
+            <button
+              className="rail-user"
+              type="button"
+              aria-expanded={userOpen}
+              aria-haspopup="menu"
+              onClick={() => {
+                setAdminOpen(false);
+                if (railCollapsed) {
+                  setRailCollapsed(false);
+                  try {
+                    window.localStorage.setItem(RAIL_COLLAPSE_KEY, "0");
+                  } catch {
+                    /* ignore */
+                  }
+                  setUserOpen(true);
+                  return;
                 }
-                setUserOpen(true);
-                return;
-              }
-              setUserOpen((v) => !v);
-            }}
-          >
-            <UserRound aria-hidden className="rail-lucide" />
-            <span className="rail-label">{displayName || me.email}</span>
-          </button>
-          <div
-            className={userOpen ? "rail-menu is-open" : "rail-menu"}
-            data-open={userOpen ? "true" : "false"}
-            aria-hidden={!userOpen}
-          >
-            <button type="button" tabIndex={userOpen ? 0 : -1} onClick={() => go("profile")}>
-              Profile
+                setUserOpen((v) => !v);
+              }}
+            >
+              <UserRound aria-hidden className="rail-lucide" />
+              <span className="rail-label">{displayName || me.email}</span>
             </button>
-            <button type="button" tabIndex={userOpen ? 0 : -1} onClick={() => go("settings")}>
-              Settings
-            </button>
-            <button type="button" tabIndex={userOpen ? 0 : -1} onClick={() => go("skills")}>
-              Skills
-            </button>
-            <button type="button" tabIndex={userOpen ? 0 : -1} onClick={signOut}>
-              Log out
-            </button>
+            <div
+              className={userOpen ? "rail-menu is-open" : "rail-menu"}
+              data-open={userOpen ? "true" : "false"}
+              aria-hidden={!userOpen}
+              role="menu"
+            >
+              <button type="button" tabIndex={userOpen ? 0 : -1} onClick={() => { setUserOpen(false); go("profile"); }}>
+                Profile
+              </button>
+              <button type="button" tabIndex={userOpen ? 0 : -1} onClick={() => { setUserOpen(false); go("settings"); }}>
+                Settings
+              </button>
+              <button type="button" tabIndex={userOpen ? 0 : -1} onClick={() => { setUserOpen(false); go("skills"); }}>
+                Skills
+              </button>
+              <button type="button" tabIndex={userOpen ? 0 : -1} onClick={() => { setUserOpen(false); signOut(); }}>
+                Log out
+              </button>
+            </div>
           </div>
         </div>
       </aside>

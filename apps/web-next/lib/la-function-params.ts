@@ -36,13 +36,13 @@ export const DEFAULT_PROMPT_ACTIONS: PromptAction[] = [
   },
   {
     id: "read_matter_files",
-    label: "Matter files",
+    label: "Read/Show Matter Files",
     prompt:
       "List and read the documents in Matter Files for this matter, then summarize what is available for work. Use only Matter Files; do not search the web or fetch outside pages.",
   },
   {
     id: "write_deliverable",
-    label: "Draft",
+    label: "Draft New Document",
     prompt:
       "Draft a matter deliverable. For notes, write markdown into Matter Outputs; for Word, Excel, PowerPoint, CSV, or filling a Library form template with client info, produce the Office file into Matter Outputs. Stay on this matter; do not search the web, fetch outside pages, or use external connectors.",
   },

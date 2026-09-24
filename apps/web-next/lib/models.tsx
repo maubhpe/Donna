@@ -28,9 +28,9 @@ type Snapshot = {
 };
 
 const ROLES: { id: Role; title: string }[] = [
-  { id: "assistant", title: "Assistant" },
-  { id: "worker", title: "Worker" },
-  { id: "embedder", title: "Embedder" },
+  { id: "assistant", title: "Chat Agent" },
+  { id: "worker", title: "Queue Worker Agent" },
+  { id: "embedder", title: "Embedder Agent" },
 ];
 
 const TITLE_EMPTY = "Add a Model Provider to access Models";
