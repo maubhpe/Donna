@@ -1056,17 +1056,23 @@ export function LegalAssistant({
 
   function playbookInsertText(p: PlaybookRow): string {
     const key = (p.key || "").trim().toLowerCase();
-    const name = (p.name || "").trim();
-    const nameLower = name.toLowerCase();
-    if (key === "dpa" || nameLower === "dpa") return "Run a DPA playbook against this matter";
-    if (key === "msa" || nameLower === "msa") return "Run a MSA playbook against this matter";
-    if (key === "nda" || nameLower === "nda") return "Run a NDA playbook against this matter";
-    const label = name || p.key || "playbook";
-    return `Run a ${label} playbook against this matter`;
+    const nameLower = (p.name || "").trim().toLowerCase();
+    // Exact User-facing prompts (DPA = Data Processing Agreement).
+    if (key === "dpa" || nameLower === "dpa" || nameLower.startsWith("dpa ")) {
+      return "Run the Data Processing Agreement Playbook for this matter";
+    }
+    if (key === "msa" || nameLower === "msa" || nameLower.startsWith("msa ")) {
+      return "Run the Master Services Agreement Playbook for this matter";
+    }
+    if (key === "nda" || nameLower === "nda" || nameLower.startsWith("nda ")) {
+      return "Run the Non-Disclosure Agreement Playbook for this matter";
+    }
+    const label = (p.name || "").trim() || p.key || "playbook";
+    return `Run the ${label} Playbook for this matter`;
   }
 
-  /** Chrome cut: Playbook chip inserts into draft like Prompts (does not auto-start). */
-  function onPickPlaybook(key: string) {
+  /** Prepare playbook on the open matter (planned journal run) + insert prompt. No auto-Send / no execute. */
+  async function onPickPlaybook(key: string) {
     setPlaybookSelectKey((k) => k + 1);
     if (!key || key === PLAYBOOK_NONE) {
       setPlaybookKey("");
@@ -1077,7 +1083,6 @@ export function LegalAssistant({
       setPlaybookKey("");
       return;
     }
-    setPlaybookKey("");
     const text = playbookInsertText(p);
     setDraft(text);
     requestAnimationFrame(() => {
@@ -1088,6 +1093,8 @@ export function LegalAssistant({
       el.setSelectionRange(len, len);
       resizeDraft();
     });
+    // Prepare = propose planned run via /playbooks/{key}/run (does not execute; User Approves).
+    await startPlaybook(key);
   }
 
   async function handleComposerIntent(raw: string): Promise<boolean> {
@@ -1638,7 +1645,7 @@ export function LegalAssistant({
           <Select
             key={playbookSelectKey}
             disabled={!canCompose || !matterId || pending}
-            onValueChange={(value) => onPickPlaybook(value)}
+            onValueChange={(value) => void onPickPlaybook(value)}
           >
             <SelectTrigger className="h-9 w-auto max-w-[14rem]" aria-label="Playbook">
               <SelectValue placeholder="Playbook" />
