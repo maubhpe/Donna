@@ -149,7 +149,7 @@ FAIL:
 
 - Administration items in primary lawyer nav
 - Command Center is filters/tables instead of graphs-first
-- Visible composer chips other than: **Prompts, Playbook, Workflow, Fill, Preview**
+- Visible composer chips other than: **Prompts, Playbook, Use Library, Fill PDF Form**
 
 WARN: license warn-class used without a user yes on record.
 
