@@ -1621,7 +1621,7 @@ export function LegalAssistant({
               applyQuickAction(action, empty && action.id !== "search_vault");
             }}
           >
-            <SelectTrigger className="donna-select-chip" aria-label="Prompts">
+            <SelectTrigger className="h-9 w-auto max-w-[14rem]" aria-label="Prompts">
               <SelectValue placeholder="Prompts" />
             </SelectTrigger>
             <SelectContent>
@@ -1640,7 +1640,7 @@ export function LegalAssistant({
             disabled={!canCompose || !matterId || pending}
             onValueChange={(value) => onPickPlaybook(value)}
           >
-            <SelectTrigger className="donna-select-chip" aria-label="Playbook">
+            <SelectTrigger className="h-9 w-auto max-w-[14rem]" aria-label="Playbook">
               <SelectValue placeholder="Playbook" />
             </SelectTrigger>
             <SelectContent>
@@ -1654,7 +1654,7 @@ export function LegalAssistant({
           <div className="la-library-menu" ref={libraryMenuRef}>
             <button
               type="button"
-              className="donna-select-chip la-library-trigger"
+              className="la-library-trigger flex h-9 w-auto max-w-[14rem] items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-sm text-[var(--fg)] shadow-sm"
               aria-label="Use Library"
               aria-haspopup="listbox"
               aria-expanded={libraryMenuOpen}
@@ -1710,15 +1710,16 @@ export function LegalAssistant({
               </div>
             ) : null}
           </div>
-          <button
+          <Button
+            variant="secondary"
+            size="sm"
             type="button"
-            className="donna-select-chip"
             aria-label="Fill PDF Form"
             disabled={!canCompose || !matterId || pending}
             onClick={() => setFillOpen(true)}
           >
             Fill PDF Form
-          </button>
+          </Button>
         </div>
 
         <div
