@@ -1624,7 +1624,7 @@ export function LegalAssistant({
             <SelectTrigger className="h-9 w-auto max-w-[14rem]" aria-label="Prompts">
               <SelectValue placeholder="Prompts" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent side="top" align="start">
               {(["read_matter_files", "write_deliverable"] as const).map((id) => {
                 const action = liveQuickActions().find((a) => a.id === id)!;
                 return (
@@ -1643,7 +1643,7 @@ export function LegalAssistant({
             <SelectTrigger className="h-9 w-auto max-w-[14rem]" aria-label="Playbook">
               <SelectValue placeholder="Playbook" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent side="top" align="start">
               {playbooks.map((p) => (
                 <SelectItem key={p.key} value={p.key}>
                   {p.name}
