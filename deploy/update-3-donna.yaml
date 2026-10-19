@@ -78,11 +78,10 @@ x-app-env: &app-env
   EGRESS__ALLOW_PUBLIC_ENDPOINTS: ${EGRESS__ALLOW_PUBLIC_ENDPOINTS:-false}
   EGRESS__NETWORK_MODE: ${EGRESS__NETWORK_MODE:-private}
   EGRESS__ALLOWLIST: ${EGRESS__ALLOWLIST:-127.0.0.1,::1,localhost,host.docker.internal,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,postgres,redis,minio,qdrant,api,web,worker}
-  PCAI__ENABLED: ${PCAI__ENABLED:-false}
 
 services:
   web:
-    image: donna-web:${PCAI__IMAGE_TAG:-0.5.1}
+    image: donna-web:${APP__IMAGE_TAG:-0.5.2}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
@@ -103,7 +102,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: donna-api:${PCAI__IMAGE_TAG:-0.5.1}
+    image: donna-api:${APP__IMAGE_TAG:-0.5.2}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
@@ -130,7 +129,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: donna-worker:${PCAI__IMAGE_TAG:-0.5.1}
+    image: donna-worker:${APP__IMAGE_TAG:-0.5.2}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.worker

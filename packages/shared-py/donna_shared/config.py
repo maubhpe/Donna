@@ -76,40 +76,12 @@ def _find_config_path() -> Path:
 
 
 
-def apply_pcai_overlays(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Map native PCAI MLIS / Knowledge Bases / object storage onto inference, vector, s3.
-
-    Only fills empty fields. Does not enable public endpoints. S3 here is
-    S3-compatible object storage (platform or MinIO), not AWS.
-    """
-    pcai = cfg.get("pcai") or {}
-    if not pcai.get("enabled"):
-        return cfg
-    mlis = pcai.get("mlis") or {}
-    inf = dict(cfg.get("inference") or {})
-    if str(mlis.get("base_url") or "").strip() and not str(inf.get("base_url") or "").strip():
-        inf["base_url"] = str(mlis.get("base_url") or "").strip()
-        if mlis.get("model") and not inf.get("chat_model"):
-            inf["chat_model"] = str(mlis.get("model") or "")
-        cfg["inference"] = inf
-    kb = pcai.get("knowledge_base") or {}
-    vec = dict(cfg.get("vector") or {})
-    if str(kb.get("endpoint") or "").strip() and not str(vec.get("endpoint") or "").strip():
-        vec["endpoint"] = str(kb.get("endpoint") or "").strip()
-        if kb.get("collection"):
-            vec["collection"] = str(kb.get("collection") or vec.get("collection") or "")
-        cfg["vector"] = vec
-    obj = pcai.get("object_storage") or {}
-    s3 = dict(cfg.get("s3") or {})
-    if str(obj.get("endpoint") or "").strip() and not str(s3.get("endpoint") or "").strip():
-        s3["endpoint"] = str(obj.get("endpoint") or "").strip()
-        if obj.get("bucket"):
-            s3["bucket"] = str(obj.get("bucket") or s3.get("bucket") or "")
-        cfg["s3"] = s3
-    return cfg
-
-
 def load_config() -> dict[str, Any]:
+    """Load and validate donna.yaml.
+
+    Unknown top-level groups are ignored, so older configs that still carry a
+    retired ``pcai:`` block keep loading; nothing reads it.
+    """
     path = _find_config_path()
     try:
         raw = path.read_text(encoding="utf-8")
@@ -120,7 +92,6 @@ def load_config() -> dict[str, Any]:
         raise ConfigError("Config root must be a mapping")
     cfg = _apply_env(deepcopy(data), "")
     _validate(cfg)
-    apply_pcai_overlays(cfg)
     return cfg
 
 
@@ -135,7 +106,6 @@ def _validate(cfg: dict[str, Any]) -> None:
         "inference",
         "auth",
         "egress",
-        "pcai",
     )
     missing = [key for key in required if key not in cfg]
     if missing:
@@ -210,8 +180,8 @@ def listen_host(cfg: dict[str, Any] | None = None) -> str:
     Order: DONNA_CONTAINER_BIND, APP__BIND / DONNA_APP__BIND, config app.bind,
     then 127.0.0.1. Never default to 0.0.0.0 on the host.
 
-    Compose/Helm set DONNA_CONTAINER_BIND=0.0.0.0 *inside* the container so
-    Docker/K8s port mapping works. Host publish stays app.bind / APP__BIND.
+    Compose sets DONNA_CONTAINER_BIND=0.0.0.0 *inside* the container so
+    Docker port mapping works. Host publish stays app.bind / APP__BIND.
     """
     env_bind = (
         os.environ.get("DONNA_CONTAINER_BIND")

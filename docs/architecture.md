@@ -54,11 +54,11 @@ flowchart TB
 | `api` | `donna-api:VERSION` | `deploy/Dockerfile.api` (`python:3.12-slim-bookworm`) | FastAPI control plane (`apps/api`): auth, matters, Library, retrieval, citations, policy, egress gate, Legal Assistant runs, in-process model routing. `/health` and `/ready`. Published on host loopback `:8080`. |
 | `worker` | `donna-worker:VERSION` | `deploy/Dockerfile.worker` (`python:3.12-slim-bookworm`) | Background jobs (`apps/worker`): ingest, embed, queued runs. ARQ on Redis. |
 
-`VERSION` is Donna's single version number, kept in [`docs/internal/VERSION`](internal/VERSION) (changelog: [`docs/internal/CHANGELOG.md`](internal/CHANGELOG.md)). Image tags come from `pcai.image_tag` in `donna.yaml` (rendered to `PCAI__IMAGE_TAG`), falling back to the same version as the Compose default.
+`VERSION` is Donna's single version number, kept in [`docs/internal/VERSION`](internal/VERSION) (changelog: [`docs/internal/CHANGELOG.md`](internal/CHANGELOG.md)). Image tags default to that version (the stamped Compose default). An Admin can override the tag with `app.image_tag` in `donna.yaml` (rendered to `APP__IMAGE_TAG`); empty means the Donna version.
 
 ### Version source
 
-Every version-bearing spot is stamped from `docs/internal/VERSION`: Compose defaults (`compose.yml`, `compose.pull.yml`, `update-3-donna.yaml`), Helm `Chart.yaml` / `values.yaml` / `values-pcai.yaml`, `config/donna.yaml.example`, `apps/web-next/package.json` (+ lockfile), the Office and Word add-in manifests (Word uses a four-part `MAJOR.MINOR.PATCH.0`), and `donna_shared/version.py`, which the api and web FastAPI apps import. `python3 deploy/version_sync.py --write` stamps them; `--check` (run by `install-docker.sh`, `update-docker.sh`, and `apps/api/tests/test_version_sync.py`) fails on any drift. An existing `donna.yaml` keeps its own `pcai.image_tag`; the installer prints a note when it differs.
+Every version-bearing spot is stamped from `docs/internal/VERSION`: Compose defaults (`compose.yml`, `compose.pull.yml`, `update-3-donna.yaml`), `apps/web-next/package.json` (+ lockfile), the Office and Word add-in manifests (Word uses a four-part `MAJOR.MINOR.PATCH.0`), and `donna_shared/version.py`, which the api and web FastAPI apps import. `python3 deploy/version_sync.py --write` stamps them; `--check` (run by `install-docker.sh`, `update-docker.sh`, and `apps/api/tests/test_version_sync.py`) fails on any drift (9 spots). `config/donna.yaml.example` ships `app.image_tag: ""`, so it carries no version. A non-empty `app.image_tag` in an existing `donna.yaml` wins; the installer prints a note when it differs from VERSION.
 
 ### Supporting containers (4, upstream images)
 

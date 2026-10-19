@@ -45,9 +45,6 @@ Thumbs.db
 data/
 tmp/
 
-# Helm
-charts/*.tgz
-
 # Coverage
 .coverage
 htmlcov/

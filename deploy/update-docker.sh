@@ -86,9 +86,9 @@ python3 "${ROOT}/deploy/render_env.py" --config "${CONFIG_PATH}" --out "${ENV_FI
 # Single version source: docs/internal/VERSION. Fail before build on any drift.
 python3 "${ROOT}/deploy/version_sync.py" --check
 DONNA_VERSION="$(tr -d '[:space:]' < "${ROOT}/docs/internal/VERSION")"
-CFG_TAG="$(grep -E '^PCAI__IMAGE_TAG=' "${ENV_FILE}" | cut -d= -f2-)"
+CFG_TAG="$(grep -E '^APP__IMAGE_TAG=' "${ENV_FILE}" | cut -d= -f2-)"
 if [[ -n "${CFG_TAG}" && "${CFG_TAG}" != "${DONNA_VERSION}" ]]; then
-  echo "Note: ${CONFIG_PATH} pcai.image_tag=${CFG_TAG} overrides Donna ${DONNA_VERSION}; images will be tagged ${CFG_TAG}."
+  echo "Note: ${CONFIG_PATH} app.image_tag=${CFG_TAG} overrides Donna ${DONNA_VERSION}; images will be tagged ${CFG_TAG}."
 fi
 
 read_cfg() {

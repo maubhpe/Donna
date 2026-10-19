@@ -35,14 +35,9 @@ class Spot:
 
 
 SPOTS: tuple[Spot, ...] = (
-    Spot("deploy/compose.yml", rf"(\$\{{PCAI__IMAGE_TAG:-)({V})(\}})", 3),
-    Spot("deploy/update-3-donna.yaml", rf"(\$\{{PCAI__IMAGE_TAG:-)({V})(\}})", 3),
+    Spot("deploy/compose.yml", rf"(\$\{{APP__IMAGE_TAG:-)({V})(\}})", 3),
+    Spot("deploy/update-3-donna.yaml", rf"(\$\{{APP__IMAGE_TAG:-)({V})(\}})", 3),
     Spot("deploy/compose.pull.yml", rf"(:-donna-(?:web|api|worker):)({V})(\}})", 3),
-    Spot("deploy/helm/donna/Chart.yaml", rf"(^version: )({V})($)", 1),
-    Spot("deploy/helm/donna/Chart.yaml", rf'(^appVersion: ")({V})(")', 1),
-    Spot("deploy/helm/donna/values.yaml", rf'(^  image_tag: ")({V})(")', 1),
-    Spot("deploy/helm/donna/values-pcai.yaml", rf'(^  image_tag: ")({V})(")', 1),
-    Spot("config/donna.yaml.example", rf'(^  image_tag: ")({V})(")', 1),
     Spot("apps/web-next/package.json", rf'(^  "version": ")({V})(")', 1),
     Spot("apps/web-next/package-lock.json", rf'(^  "version": ")({V})(")', 1),
     Spot("apps/web-next/package-lock.json", rf'(^      "name": "donna-web-next",\n      "version": ")({V})(")', 1),

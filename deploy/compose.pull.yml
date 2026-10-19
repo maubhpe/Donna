@@ -31,7 +31,7 @@ x-app-env: &app-env
 
 services:
   web:
-    image: ${DONNA_WEB_IMAGE:-donna-web:0.5.1}
+    image: ${DONNA_WEB_IMAGE:-donna-web:0.5.2}
     ports:
       - "${APP__BIND:-127.0.0.1}:${APP__WEB_PORT:-3000}:${APP__WEB_PORT:-3000}"
     environment:
@@ -47,7 +47,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: ${DONNA_API_IMAGE:-donna-api:0.5.1}
+    image: ${DONNA_API_IMAGE:-donna-api:0.5.2}
     ports:
       - "${APP__BIND:-127.0.0.1}:${APP__API_PORT:-8080}:${APP__API_PORT:-8080}"
     environment:
@@ -74,7 +74,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: ${DONNA_WORKER_IMAGE:-donna-worker:0.5.1}
+    image: ${DONNA_WORKER_IMAGE:-donna-worker:0.5.2}
     environment:
       <<: *app-env
     volumes:
