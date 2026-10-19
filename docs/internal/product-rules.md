@@ -51,14 +51,15 @@ Never use as a role or label: Operator; Partner / Associate ladders.
 
 ## Composer chips
 
-Visible composer chips, in this order (locked 2026-09-24):
+Visible composer chips, in this order (five chips since 0.5.4, WORKFLOWS UPLIFT, 2026-10-19):
 
 1. **Prompts**
 2. **Playbook**
-3. **Use Library**
-4. **Fill PDF Form**
+3. **Workflow**
+4. **Use Library**
+5. **Fill PDF Form**
 
-This is the only place in the repo that lists the chips. Other docs link here. Controls such as New chat, the model picker, Debug On/Off and (+) upload are composer chrome, not chips.
+This is the only place in the repo that lists the chips. Other docs link here. Controls such as the Matter picker, New chat, the model picker, Debug On/Off and (+) upload are composer chrome, not chips.
 
 ## Screens
 

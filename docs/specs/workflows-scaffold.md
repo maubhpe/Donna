@@ -21,7 +21,7 @@ Workflows are sequenced matter work on a **visual canvas**: edit nodes/edges, sa
 
 - **Workflows** in primary lawyer nav — visual canvas (`@xyflow/react`, MIT); edit + save + run; **no menu blurbs**
 - Legal Assistant composer chips: see [product rules → Composer chips](../internal/product-rules.md#composer-chips). No Team/Single toggle
-- Density over decoration — list, open matter, run; no instructional walls
+- Less decoration — list, open matter, run; no instructional walls; one canvas look
 - **TU5 + TU6:** stage kinds Ingest / Research / Draft / Review / Produce — lawyer can **add** (multiples OK), **remove**, and **rename** stages. Select a stage and multi-select **Tools** (closed catalog, TU1) and/or **Skills** (enabled firm/user). Binds persist on the graph/steps and appear in run results.
 
 ## Open questions

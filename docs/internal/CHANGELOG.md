@@ -6,6 +6,17 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.4 (2026-10-19)
+
+Cut: WORKFLOWS UPLIFT (branch `workflows-uplift`). Audience: User.
+
+- **One look for Workflows.** The Density and New Style buttons are gone; the canvas has one look.
+- **Clear empty pane.** With no workflow selected, the right pane reads "Create, Select, or Delete a Workflow".
+- **Delete a workflow.** **Delete** asks "Delete <name>? This cannot be undone." with the same in-app tile as Matters, Libraries and Review Tables. If it fails you see why, or "Could not delete this workflow".
+- **Stage instructions.** Each stage tile shows its name and **Remove**, then **Instructions (ad-hoc)**, then the Tools and Skills picker. What you type is saved with the workflow and goes with that stage when it runs. Stages have no Library button.
+- **Start a workflow from the Assistant.** A new **Workflow** chip lists your saved workflows, or "No saved workflows yet". Picking one puts "Run the <name> Workflow for this matter" in the box; nothing runs until you press **Send**. The reply lists each stage as done, skipped or not allowed.
+- **Composer rows.** The **Matter** picker and **New chat** sit on the top row. The chips sit below, in this order: **Prompts**, **Playbook**, **Workflow**, **Use Library**, **Fill PDF Form**. The product rules now list these five chips.
+
 ## 0.5.3 (2026-10-19)
 
 Cut: REVIEW-TABLES UPLIFT (branch `review-tables-uplift`). Audience: User.
