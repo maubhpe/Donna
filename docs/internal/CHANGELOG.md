@@ -14,6 +14,7 @@ Cut: PCAI-REMOVE (branch `pcai-remove`). Audience: Admin.
 - **Two supported installs.** Docker is the main install and Linux native (Ubuntu/Debian) is the second. Those are the only two supported ways to install Donna.
 - **Image tag setting renamed.** The setting that picks the Docker image tag is now `APP__IMAGE_TAG` (it was `PCAI__IMAGE_TAG`). If you leave it unset, images are tagged with Donna's version.
 - **Upgrade note.** If you pinned `pcai.image_tag` in a live config, set `app.image_tag` instead. Old `pcai:` blocks are ignored, so an existing config still loads; you can delete the block when convenient.
+- **Fixed: Docker install and update no longer stop silently.** If your config has no image tag, `install-docker.sh` and `update-docker.sh` now carry on and tag images with Donna's version, instead of quitting with no message. If a step does fail, the script now says which line it stopped at. If the config leaves out the bind address or the web or API port, the scripts use the usual defaults (the same ones Docker uses).
 
 ## 0.5.1 (2026-10-19)
 
