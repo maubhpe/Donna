@@ -2,7 +2,9 @@
 # App-only Docker refresh: rebuild/recreate web, api, worker against an
 # existing Donna stack (infra left running). Requires prior install-docker.sh.
 # Pass --overlay PATH (repeatable) for extra compose files after the base.
-set -euo pipefail
+set -Eeuo pipefail
+# Never exit silently: name the line that stopped the script (set -e / pipefail / nounset).
+trap 'rc=$?; echo "update-docker.sh: stopped at line ${LINENO} (exit ${rc})" >&2' ERR
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Live instance config lives beside the repo by default: ../donna-run
@@ -43,7 +45,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for ov in "${OVERLAYS[@]}"; do
+for ov in ${OVERLAYS[@]+"${OVERLAYS[@]}"}; do
   if [[ ! -f "${ov}" ]]; then
     echo "Overlay not found: ${ov}" >&2
     exit 1
@@ -86,7 +88,8 @@ python3 "${ROOT}/deploy/render_env.py" --config "${CONFIG_PATH}" --out "${ENV_FI
 # Single version source: docs/internal/VERSION. Fail before build on any drift.
 python3 "${ROOT}/deploy/version_sync.py" --check
 DONNA_VERSION="$(tr -d '[:space:]' < "${ROOT}/docs/internal/VERSION")"
-CFG_TAG="$(grep -E '^APP__IMAGE_TAG=' "${ENV_FILE}" | cut -d= -f2-)"
+# No app.image_tag in config -> no APP__IMAGE_TAG line; grep exits 1, which must not stop the script.
+CFG_TAG="$( { grep -E '^APP__IMAGE_TAG=' "${ENV_FILE}" || true; } | cut -d= -f2-)"
 if [[ -n "${CFG_TAG}" && "${CFG_TAG}" != "${DONNA_VERSION}" ]]; then
   echo "Note: ${CONFIG_PATH} app.image_tag=${CFG_TAG} overrides Donna ${DONNA_VERSION}; images will be tagged ${CFG_TAG}."
 fi
@@ -98,7 +101,7 @@ cfg = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 path = sys.argv[2].split(".")
 cur = cfg
 for part in path:
-    cur = (cur or {}).get(part)
+    cur = cur.get(part) if isinstance(cur, dict) else None
 print("" if cur is None else cur)
 PY
 }
@@ -107,13 +110,17 @@ BIND="$(read_cfg app.bind)"
 WEB_PORT="$(read_cfg app.web_port)"
 API_PORT="$(read_cfg app.api_port)"
 PUBLIC_URL="$(read_cfg app.public_url)"
+# Same defaults as compose.yml when the config leaves these out.
+BIND="${BIND:-127.0.0.1}"
+WEB_PORT="${WEB_PORT:-3000}"
+API_PORT="${API_PORT:-8080}"
 if [[ -z "${PUBLIC_URL}" ]]; then
   PUBLIC_URL="http://${BIND}:${WEB_PORT}"
 fi
 HEALTH_URL="http://${BIND}:${API_PORT}/health"
 
 COMPOSE_FILES=(-f "${FILE}")
-for ov in "${OVERLAYS[@]}"; do
+for ov in ${OVERLAYS[@]+"${OVERLAYS[@]}"}; do
   COMPOSE_FILES+=(-f "${ov}")
 done
 
@@ -124,7 +131,7 @@ print_overlay_url_note() {
     return 0
   fi
   echo "Host publish is LAN/overlay (compose -f after base), not app.bind:"
-  for ov in "${OVERLAYS[@]}"; do
+  for ov in ${OVERLAYS[@]+"${OVERLAYS[@]}"}; do
     echo "  overlay: ${ov}"
   done
   echo "Sample deploy/compose.lan.yml.example republishes web 0.0.0.0:3000 and api 0.0.0.0:8080 (other overlays may differ)."
