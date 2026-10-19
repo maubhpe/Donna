@@ -275,7 +275,10 @@ def test_library_compare_model_path_verified_quotes_and_library_page(db, pdf_lib
     assert pin["library_place"] == "Library · Playbooks · cap-playbook.pdf · Page 2"
     assert len(pin["findings"]) == 1  # invented finding dropped
     assert "unlimited" not in cell["field_value"].lower()
-    assert "The matter cap is below the firm minimum." in cell["field_value"]
+    # The model's own sentence is never shown (it cannot be checked against a source).
+    assert "below the firm minimum" not in cell["field_value"]
+    assert "finding" not in pin["findings"][0]
+    assert "(no cite)" not in cell["field_value"]
     assert "Matched by shared wording" not in cell["field_value"]
     print("SAMPLE_MODEL_CELL:", cell["field_value"])
 
@@ -325,3 +328,96 @@ def test_library_compare_model_unreachable_falls_back_plainly(db, monkeypatch) -
     cell = next(r for r in run["rows"] if r["field_key"] == "library_compare")
     assert cell["field_value"].endswith("Matched by shared wording; the model could not be reached for this column.")
     assert "connection refused" not in cell["field_value"]
+
+
+# --- RT-WARN-1: a Library Compare finding shows only when BOTH quotes verify ----------------
+
+GOOD_MATTER = "The liability cap is $1,000,000 per claim."
+
+
+def _lc_run_with(db, monkeypatch, findings: list[dict]) -> dict:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat", lambda **kw: json.dumps({"findings": findings}))
+    tid = _lc_table(db)
+    run = review.run_table(tid, review.RunIn(matter_file_ids=["f1"]), db, _actor(db), MODEL_CFG)
+    return next(r for r in run["rows"] if r["field_key"] == "library_compare")
+
+
+def _assert_plain_cell(cell: dict) -> None:
+    assert cell["field_value"] == "not found"
+    pin = cell["pin"]
+    assert pin["matter_quote"] == "" and pin["library_quote"] == ""
+    assert pin["findings"] == []
+    assert pin["note"] == "The model's answer could not be matched to the sources, so nothing is shown."
+
+
+def test_rt_warn1_matter_quote_fails_drops_finding(db, pdf_library, monkeypatch) -> None:
+    cell = _lc_run_with(db, monkeypatch, [
+        {"verdict": "challenge", "finding": "Unchecked model prose.",
+         "matter_quote": "The cap is unlimited.", "library_doc": "L1", "library_quote": PLAYBOOK_P2},
+    ])
+    _assert_plain_cell(cell)
+    assert "Unchecked model prose" not in json.dumps(cell)
+    assert PLAYBOOK_P2 not in cell["field_value"]
+
+
+def test_rt_warn1_library_quote_fails_drops_finding(db, pdf_library, monkeypatch) -> None:
+    cell = _lc_run_with(db, monkeypatch, [
+        {"verdict": "challenge", "finding": "Unchecked model prose.",
+         "matter_quote": GOOD_MATTER, "library_doc": "L1", "library_quote": "Caps may be waived (page 9)."},
+    ])
+    _assert_plain_cell(cell)
+    assert "(no cite)" not in cell["field_value"]
+    assert "Unchecked model prose" not in json.dumps(cell)
+    assert GOOD_MATTER not in cell["field_value"]
+
+
+def test_rt_warn1_mix_keeps_only_two_sided_finding(db, pdf_library, monkeypatch) -> None:
+    cell = _lc_run_with(db, monkeypatch, [
+        {"verdict": "agree", "finding": "One-sided A.",
+         "matter_quote": GOOD_MATTER, "library_doc": "L1", "library_quote": "Not in the playbook."},
+        {"verdict": "negate", "finding": "Two-sided B.",
+         "matter_quote": GOOD_MATTER, "library_doc": "L1", "library_quote": PLAYBOOK_P2},
+        {"verdict": "challenge", "finding": "One-sided C.",
+         "matter_quote": "Invented matter text.", "library_doc": "L1", "library_quote": PLAYBOOK_P1},
+    ])
+    value = cell["field_value"]
+    assert value == (
+        f"negate — Matter: «{GOOD_MATTER}» (nda.txt · Section 1) — "
+        f"Library: «{PLAYBOOK_P2}» (Library · Playbooks · cap-playbook.pdf · Page 2)"
+    )
+    assert len(cell["pin"]["findings"]) == 1
+    assert cell["verdict"] == "negate"
+    blob = json.dumps(cell)
+    for prose in ("One-sided A", "Two-sided B", "One-sided C", "Invented matter text", "(no cite)"):
+        assert prose not in blob
+
+
+def test_rt_warn1_all_dropped_gives_plain_cell(db, pdf_library, monkeypatch) -> None:
+    cell = _lc_run_with(db, monkeypatch, [
+        {"verdict": "agree", "matter_quote": GOOD_MATTER, "library_doc": "L1", "library_quote": "Nope."},
+        {"verdict": "agree", "matter_quote": "Nope.", "library_doc": "L1", "library_quote": PLAYBOOK_P2},
+    ])
+    _assert_plain_cell(cell)
+
+
+def test_rt_warn1_fallback_never_one_sided(db, monkeypatch) -> None:
+    """Word-overlap fallback: a Matter hit the Library cannot confirm is not shown one-sided."""
+    from donna_api import review_tables as rt
+
+    def one_sided(question, text, libs):
+        return (
+            {"answer": GOOD_MATTER, "quote": GOOD_MATTER, "verified": True},
+            {"answer": "not found", "quote": "", "verified": False},
+            None,
+        )
+
+    monkeypatch.setattr(rt, "_library_cell", one_sided)
+    tid = _lc_table(db)
+    run = review.run_table(tid, review.RunIn(matter_file_ids=["f1"]), db, _actor(db), {})
+    cell = next(r for r in run["rows"] if r["field_key"] == "library_compare")
+    assert cell["field_value"] == "not found"
+    assert "(no cite)" not in cell["field_value"]
+    assert cell["pin"]["matter_quote"] == "" and cell["pin"]["library_quote"] == ""
+    assert cell["pin"]["answered_by"] == "shared_wording"

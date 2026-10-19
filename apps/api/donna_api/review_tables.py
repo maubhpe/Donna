@@ -759,8 +759,9 @@ def _model_messages(question: str, matter_name: str, matter_text: str, docs: lis
         "Answer only from the texts given. Every quote must be copied exactly, word for word, "
         "from the text it names — never paraphrase inside a quote and never invent page numbers. "
         "Reply with JSON only: {\"findings\": [{\"verdict\": \"agree|challenge|negate\", "
-        "\"finding\": \"one plain sentence\", \"matter_quote\": \"exact text from the matter file\", "
+        "\"matter_quote\": \"exact text from the matter file\", "
         "\"library_doc\": \"L1\", \"library_quote\": \"exact text from that Library document\"}]}. "
+        "Each finding needs both quotes; a finding missing either is discarded. "
         f"At most {_MODEL_MAX_FINDINGS} findings, most important first. "
         "If nothing in the Library bears on the matter file, reply {\"findings\": []}."
     )
@@ -807,12 +808,6 @@ def _verified_sentence_span(source: str, quote: str) -> str:
     return ""
 
 
-def _clean_finding(text: Any) -> str:
-    out = normalize_ws(str(text or "")).replace("«", "").replace("»", "")
-    out = out.replace(" — Matter:", " - Matter:").replace(" — Library:", " - Library:")
-    return out[:300]
-
-
 def _model_library_findings(
     call,
     question: str,
@@ -820,7 +815,13 @@ def _model_library_findings(
     matter_text: str,
     libs: list[Any],
 ) -> tuple[list[dict[str, Any]] | None, bool]:
-    """(verified findings, model_ok). Findings keep only quotes found verbatim in their source."""
+    """(verified findings, model_ok).
+
+    A finding is kept only when BOTH its Matter File quote and its Library quote are found
+    in their own source; if either fails the whole finding is dropped. The model's own
+    explanation sentence is never kept (it cannot be checked against a source) — only the
+    verdict word and the two verified quotes reach the cell.
+    """
     docs = _rank_libraries(matter_text, libs)
     try:
         raw = call(_model_messages(question, matter_name, matter_text, docs))
@@ -848,17 +849,16 @@ def _model_library_findings(
                 if hit:
                     lib, l_quote = cand, hit
                     break
-        if not m_quote and not l_quote:
-            continue  # nothing checkable → dropped, never shown
+        if not m_quote or not l_quote or lib is None:
+            continue  # one side unchecked → whole finding dropped, never shown
         if verdict not in VERDICTS:
             verdict = "challenge"
         out.append(
             {
                 "verdict": verdict,
-                "finding": _clean_finding(f.get("finding")),
                 "matter_quote": m_quote,
                 "library_quote": l_quote,
-                "lib": lib if l_quote else None,
+                "lib": lib,
             }
         )
     return out, True
@@ -961,11 +961,11 @@ def run_review_table(
                     m_hit, l_hit, matter_place="", library_place=""
                 )
                 findings = []
-                if compared.get("verdict"):
+                # Two-sided only: a pairing with either quote unverified is not shown.
+                if compared.get("verdict") and compared.get("matter_quote") and compared.get("library_quote") and lib is not None:
                     findings.append(
                         {
                             "verdict": compared["verdict"],
-                            "finding": "",
                             "matter_quote": str(compared.get("matter_quote") or ""),
                             "library_quote": str(compared.get("library_quote") or ""),
                             "lib": lib if compared.get("library_quote") else None,
@@ -974,6 +974,11 @@ def run_review_table(
             elif not findings:
                 note = UNCHECKED_NOTE
 
+            # Belt and braces: only two-sided, verified findings are ever rendered.
+            findings = [
+                f for f in findings
+                if f.get("matter_quote") and f.get("library_quote") and f.get("lib") is not None
+            ]
             parts: list[str] = []
             pin_findings: list[dict[str, Any]] = []
             for f in findings:
@@ -982,27 +987,18 @@ def run_review_table(
                 lib = f.get("lib")
                 ch, s0, e0 = _locate_quote(chunks, m_quote)
                 m_place = _cite_place(fname, ch)
-                if lib is not None and l_quote:
-                    l_place = _library_place(lib, l_quote, _library_pieces(db, config, lib, pieces_cache))
-                else:
-                    l_place = "Selected Library"
-                part = f"{f['verdict']} — " + (
-                    f"Matter: «{m_quote}» ({m_place})" if m_quote else f"Matter: (no cite) ({m_place})"
-                ) + " — " + (
-                    f"Library: «{l_quote}» ({l_place})" if l_quote else f"Library: (no cite) ({l_place})"
+                l_place = _library_place(lib, l_quote, _library_pieces(db, config, lib, pieces_cache))
+                parts.append(
+                    f"{f['verdict']} — Matter: «{m_quote}» ({m_place}) — Library: «{l_quote}» ({l_place})"
                 )
-                if f.get("finding"):
-                    part += f" — {f['finding']}"
-                parts.append(part)
                 pin_findings.append(
                     {
                         "verdict": f["verdict"],
-                        "finding": f.get("finding") or "",
                         "matter_quote": m_quote,
                         "matter_place": m_place,
                         "library_quote": l_quote,
                         "library_place": l_place,
-                        "library_item_id": lib.id if lib is not None and l_quote else None,
+                        "library_item_id": lib.id,
                     }
                 )
                 if len(pin_findings) == 1:
