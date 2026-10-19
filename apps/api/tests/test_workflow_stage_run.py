@@ -1235,3 +1235,85 @@ def test_web_fallback_listing_only_is_a_problem() -> None:
     assert _ui_message({"results": [searched]}, "W")["content"].startswith("Workflow **W** completed.")
     line, problem = ws.stage_parts(1, listed)
     assert "Listed 4 Matter Files but didn't search them." in line and problem is True
+
+
+# --- 0.5.6: a quote counts as a read only when it found a real passage --------------------
+
+
+class CiteOnly(CleanModel):
+    def __init__(self, args: dict, text: str = ""):
+        super().__init__()
+        self.args = args
+        self.text = text
+
+    def __call__(self, *, messages, tools=None, **kw):
+        if self._stage(messages) == "research":
+            self.calls.append({"stage": "research", "messages": list(messages), "tools": []})
+            if not any(m.get("role") == "tool" for m in messages):
+                return {"content": "", "tool_calls": [{"id": "c1", "name": "cite", "arguments": self.args}]}
+            return {"content": self.text, "tool_calls": []}
+        return super().__call__(messages=messages, tools=tools, **kw)
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_resolved_cite_counts_as_read_and_completes(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat_tools",
+                        CiteOnly({"filename": "supply.txt", "chunk_id": "chunk-1", "quote": CLAUSE}, "It names Victoria."))
+    wid = _save_clean(factory)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-cr")
+    assert _line(out["reply"], 2).startswith("2. Research — done. Read the Matter Files. It names Victoria.")
+    assert out["reply"].startswith("Workflow **Governing law** completed.\n"), out["reply"]
+    assert problems is False and out["results"][1]["problem"] is False
+    assert _ui_message(out, "Governing law")["content"] == out["reply"]
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+@pytest.mark.parametrize("args", [
+    {"filename": "missing.pdf", "quote": "Nothing like this exists."},
+    {"file_id": "nope", "chunk_id": "bogus", "locator": "p9", "quote": "x"},
+    {"chunk_id": "chunk-1-other-matter", "quote": "x"},
+    {},
+])
+def test_unresolved_cite_is_not_a_read_and_flips_heading(factory, net, monkeypatch, path, args) -> None:
+    from donna_api import llm
+
+    s = factory()  # a real passage, but on another matter: never this run's read
+    for row in (
+        M.Matter(id="matter-2", org_id="org-1", title="Other", owner_id="user-1"),
+        M.File(id="file-2", org_id="org-1", matter_id="matter-2", filename="other.txt", mime="text/plain",
+               content_hash="h2", object_key="k2", created_by="user-1"),
+        M.Chunk(id="chunk-1-other-matter", file_id="file-2", matter_id="matter-2", ordinal=0, locator="p1",
+                text="Other matter text."),
+    ):
+        s.add(row)
+        s.commit()
+    s.close()
+    monkeypatch.setattr(llm, "complete_chat_tools", CiteOnly(args, "It names Victoria."))
+    wid = _save_clean(factory)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-cu")
+    line = _line(out["reply"], 2)
+    assert "Read the Matter Files" not in line and "Searched" not in line
+    assert line.startswith("2. Research — done. It answered without searching the Matter Files: It names Victoria.")
+    assert "Couldn't quote a source: the passage wasn't found in the Matter Files." in line
+    _assert_problem(out, problems, 2, "Couldn't quote a source")
+    assert out["results"][1]["tool_runs"] == [{"tool": "cite", "ok": False, "unresolved": True}]
+
+
+def test_cite_resolved_rules(factory) -> None:
+    s = factory()
+    try:
+        assert ws.cite_resolved(s, "matter-1", "org-1", {"chunk_id": "chunk-1"}) is True
+        assert ws.cite_resolved(s, "matter-1", "org-1", {"file_id": "file-1"}) is True
+        assert ws.cite_resolved(s, "matter-1", "org-1", {"locator": "library:lib-1"}) is True
+        assert ws.cite_resolved(s, "matter-1", "org-2", {"locator": "library:lib-1"}) is False
+        assert ws.cite_resolved(s, "matter-1", "org-1", {"file_id": None, "chunk_id": None, "locator": ""}) is False
+        assert ws.cite_resolved(s, "matter-1", "org-1", None) is False
+        s.get(M.File, "file-1").deleted_at = __import__("datetime").datetime(2026, 1, 1)
+        s.flush()
+        assert ws.cite_resolved(s, "matter-1", "org-1", {"file_id": "file-1"}) is False
+        assert ws.cite_resolved(s, "matter-1", "org-1", {"chunk_id": "chunk-1"}) is False
+    finally:
+        s.rollback()
+        s.close()

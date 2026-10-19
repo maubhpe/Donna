@@ -120,6 +120,8 @@ COULD_NOT = {
     "render_pdf_page": "show a PDF page",
     "run_sidecar": "convert a file",
 }
+# A quote whose source could not be found (cite resolved no Matter File / Library passage).
+UNRESOLVED_WHY = {"cite": "the passage wasn't found in the Matter Files"}
 # Run heading: "completed" only when every stage succeeded.
 HEAD_OK = "completed"
 HEAD_PROBLEMS = "finished with problems"
@@ -190,6 +192,37 @@ def _web_ready(db: Session, org_id: str, db_slugs: set[str]) -> set[str]:
             continue
         ready.add(tool)
     return ready
+
+
+def cite_resolved(db: Session, matter_id: str, org_id: str, data: Any) -> bool:
+    """True only when a cite result points at a real passage or file this run may read.
+
+    The cite tool always answers ok (it echoes back whatever ids / names it was given),
+    so a quote counts as a read only when its chunk is a real Matter File passage, its
+    file is a live Matter File, or its locator names a Library item of this firm.
+    """
+    from donna_api.models import Chunk, File, LibraryItem
+
+    if not isinstance(data, dict):
+        return False
+    chunk_id = str(data.get("chunk_id") or "").strip()
+    if chunk_id:
+        ch = db.get(Chunk, chunk_id)
+        if ch is not None and ch.matter_id == matter_id:
+            f = db.get(File, ch.file_id) if ch.file_id else None
+            if f is None or f.deleted_at is None:
+                return True
+    file_id = str(data.get("file_id") or "").strip()
+    if file_id:
+        f = db.get(File, file_id)
+        if f is not None and f.matter_id == matter_id and f.deleted_at is None:
+            return True
+    locator = str(data.get("locator") or "").strip()
+    if locator.startswith("library:") and org_id:
+        item = db.get(LibraryItem, locator.split(":", 1)[1])
+        if item is not None and item.org_id == org_id:
+            return True
+    return False
 
 
 def stage_tools(
@@ -464,8 +497,14 @@ def run_model_stage(
             ok, data = not res.get("error"), res
         else:
             ok, data = bool(getattr(res, "ok", True)), (getattr(res, "data", None) or {})
+        unresolved = False
+        if canon == "cite" and ok and not cite_resolved(db, matter.id, org_id, data):
+            # Answered, but pointed at nothing real: not a read.
+            ok, unresolved = False, True
         ran.append((canon, ok))
         entry: dict = {"tool": canon, "ok": ok}
+        if unresolved:
+            entry["unresolved"] = True
         if canon == "list_files" and ok and isinstance(data, dict):
             files = [f for f in (data.get("files") or []) if isinstance(f, dict)]
             entry["matter_files"] = sum(1 for f in files if f.get("source", "matter") == "matter")
@@ -599,6 +638,7 @@ def _research_bits(row: dict, summary: str) -> tuple[list[str], bool]:
     bits.extend(web)
     problem = bool(web) or listed_only
     refused = set(row.get("tools_refused") or [])
+    unresolved = {r["tool"] for r in runs if r.get("unresolved")}
     worked = {COULD_NOT.get(t, "use a tool") for t in ok_tools}
     said: set[str] = set()
     for t in [*(row.get("tools_refused") or []), *[r["tool"] for r in runs if not r.get("ok")]]:
@@ -608,7 +648,12 @@ def _research_bits(row: dict, summary: str) -> tuple[list[str], bool]:
         if what in said or what in worked:
             continue  # said once; or a later call of the same kind worked
         said.add(what)
-        why = "it is turned off for this stage" if t in refused else "it did not work"
+        if t in refused:
+            why = "it is turned off for this stage"
+        elif t in unresolved:
+            why = UNRESOLVED_WHY.get(t, "it did not work")
+        else:
+            why = "it did not work"
         bits.append(f"Couldn't {what}: {why}.")
         problem = True
     return bits, problem
