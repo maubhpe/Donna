@@ -74,7 +74,7 @@ Path: `docs/internal/skills/` once it exists; otherwise `.donna-team/skills/`.
 5. Fail-closed and local-first stay the default.
 6. Legal Assistant stays Single; Send is the approval; multi-step work uses Workflows.
 7. When behaviour changes, add or adjust API tests in the same cut.
-8. Compose on the workstation is the default install path; PCAI remap is later.
+8. Docker Compose is the main install path and Linux native the second; those are the only two supported installs.
 9. Route work across existing local model endpoints — do not train or fine-tune a legal model in this repo.
 
 Hard stops for the product and the team are in [product-rules.md → Hard stops](product-rules.md#hard-stops).

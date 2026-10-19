@@ -7,7 +7,7 @@ Roles and who sees what: [product-rules.md](product-rules.md#roles-and-who-sees-
 |------|---------|----------|-------------------------|
 | **User** | Day-to-day Donna account. Product copy may say lawyer(s); the locked role name is User. | User | Partner / Associate as roles |
 | **Admin** | A User who also has Administration panel access. The only delta vs User is Administration. | Admin | System Admin or sysadmin (to mean in-app Admin) |
-| **System Admin** | Host/deploy person (install, update, Docker, PCAI). Not an in-app role — never conflate with Admin. | System-internal (host) | Admin (to mean the host/deploy person) |
+| **System Admin** | Host/deploy person (install, update, Docker, Linux native). Not an in-app role — never conflate with Admin. | System-internal (host) | Admin (to mean the host/deploy person) |
 | **Matter** | One client case workspace: Matter Files, history, Memory, and work on that matter. | User | — |
 | **Matter Files** | Case documents on a Matter (User language for the matter file store). | User | vault, matter vault; bucket/lane keys (Admin/System only) |
 | **Matter Outputs** | Write lane for produced or filled files on a Matter. Library bytes are never overwritten. | User | outputs path, object-store jargon |

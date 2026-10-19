@@ -52,7 +52,7 @@ services in `donna.yaml`. Then run production processes (not a dev server).
 
 Native listen address comes from `app.bind` (default loopback), overlay
 `APP__BIND` or `DONNA_CONTAINER_BIND`. Native never defaults to `0.0.0.0`.
-Compose/Helm may set `DONNA_CONTAINER_BIND=0.0.0.0` inside a container;
+The Docker install sets `DONNA_CONTAINER_BIND=0.0.0.0` inside its containers;
 that is not the native default. Host publish stays `app.bind`.
 
 ```bash

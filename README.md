@@ -17,7 +17,7 @@ Donna is a **local-only** legal work application. It helps teams work matters wi
 | **Admin Menu** | ------|
 | **Command Center** | Admins only (under Administration) — see how the firm is using Donna (usage, active matters, who’s busy) |
 | **Word add-in** | Local Office.js task pane (no M365 cloud) |
-| **Deploy** | Docker Compose, native installers, Helm/PCAI recipes |
+| **Deploy** | Docker Compose (main install) or Linux native (Ubuntu/Debian) |
 
 Under the hood: local API and worker, Next.js UI, local file and search stores, models only where you configure them, outbound calls fail closed, API on this machine by default.
 
@@ -86,7 +86,6 @@ Developer HTTP surface reference: [docs/api-surfaces.md](docs/api-surfaces.md).
 - [Architecture](docs/architecture.md)
 - [API surfaces (developers)](docs/api-surfaces.md)
 - [Word add-in](docs/word-addin.md)
-- [HPE PCAI](docs/install-pcai.md)
 
 ## License
 

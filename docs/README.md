@@ -18,7 +18,6 @@ Short index for product install and operations. All paths assume localhost, a pr
 | [../packages/skills/README.md](../packages/skills/README.md) | Firm Skills loader (Admin) |
 | [install-docker.md](install-docker.md) | Install with Docker Compose |
 | [install-ubuntu.md](install-ubuntu.md) | Native install on Ubuntu/Debian |
-| [install-pcai.md](install-pcai.md) | Import on HPE PCAI |
 | [configuration.md](configuration.md) | Runtime config (donna-run) and templates |
 | [architecture.md](architecture.md) | Components and data flow |
 | [api-surfaces.md](api-surfaces.md) | Developer `/v1` notes (relocated from root README) |

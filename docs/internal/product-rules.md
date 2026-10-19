@@ -24,7 +24,7 @@ Donna has two in-app roles. Do not invent others.
 | **User** | The day-to-day Donna account. Product copy may say lawyer(s); the role name is User. |
 | **Admin** | A User who can also open the Administration panel. Administration is the only difference from a User. |
 
-**System Admin** is the person who installs, updates and hosts Donna (Docker, PCAI). It is not an in-app role and is never the same thing as Admin.
+**System Admin** is the person who installs, updates and hosts Donna (Docker, or Linux native). It is not an in-app role and is never the same thing as Admin.
 
 Never use as a role or label: Operator; Partner / Associate ladders.
 

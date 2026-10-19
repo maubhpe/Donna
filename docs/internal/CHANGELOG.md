@@ -6,6 +6,15 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.2 (2026-10-19)
+
+Cut: PCAI-REMOVE (branch `pcai-remove`). Audience: Admin.
+
+- **PCAI and Helm are removed.** Donna no longer ships the HPE PCAI install recipe or the Helm chart, and their install page is gone.
+- **Two supported installs.** Docker is the main install and Linux native (Ubuntu/Debian) is the second. Those are the only two supported ways to install Donna.
+- **Image tag setting renamed.** The setting that picks the Docker image tag is now `APP__IMAGE_TAG` (it was `PCAI__IMAGE_TAG`). If you leave it unset, images are tagged with Donna's version.
+- **Upgrade note.** If you pinned `pcai.image_tag` in a live config, set `app.image_tag` instead. Old `pcai:` blocks are ignored, so an existing config still loads; you can delete the block when convenient.
+
 ## 0.5.1 (2026-10-19)
 
 Cut: DOCS-CONSOLIDATE (branch `docs-consolidate`). Audience: Admin. Docs only; nothing in the app changes.
