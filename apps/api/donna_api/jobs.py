@@ -137,11 +137,21 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
             run.result_json = "matter missing"
             db.commit()
             return {"ok": False, "error": "matter missing", "run_id": run_id}
-        results = execute_workflow_steps(db, config, workflow, matter, actor)
+        library_keys = [str(k) for k in (payload.get("library_keys") or []) if str(k or "").strip()]
+        results = execute_workflow_steps(
+            db, config, workflow, matter, actor, actor_id=actor_id, library_keys=library_keys
+        )
         run.status = "completed"
         run.result_json = json.dumps(results, default=str)
         db.commit()
-        return {"ok": True, "run_id": run_id, "results": results}
+        from donna_api.workflow_stages import run_reply
+
+        return {
+            "ok": True,
+            "run_id": run_id,
+            "results": results,
+            "reply": run_reply(workflow.name, run.status, results),
+        }
     except Exception as exc:
         try:
             if run is not None:
@@ -156,9 +166,20 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
         db.close()
 
 
-def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter: Any, actor: Any) -> list[dict]:
+def execute_workflow_steps(
+    db: Session,
+    config: dict,
+    workflow: Workflow,
+    matter: Any,
+    actor: Any,
+    *,
+    actor_id: str = "",
+    library_keys: list[str] | None = None,
+) -> list[dict]:
     from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_table
+    from donna_api.routers.workflows import _normalize_skill_binds, _normalize_tool_binds
     from donna_api.skills_exec import SkillDenied, assert_skill_runnable
+    from donna_api.workflow_stages import MODEL_STAGE_KINDS, run_model_stage, stage_note
 
     try:
         definition = json.loads(workflow.definition or "{}")
@@ -166,6 +187,7 @@ def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter
         definition = {"steps": []}
     steps = sorted(definition.get("steps") or [], key=lambda s: int(s.get("order") or 0))
     results: list[dict] = []
+    notes: list[str] = []
     for step in steps:
         kind = str(step.get("kind") or "skill")
         instructions = str(step.get("instructions") or "").strip()[:4000]
@@ -192,6 +214,31 @@ def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter
             results.append(
                 {"kind": "tabular_review", "table_id": table.id, "rows": rows, "instructions": instructions}
             )
+            continue
+        if kind in MODEL_STAGE_KINDS:
+            # 0.5.5: same stage executor as the API run, honouring the stage's Tool / Skill binds.
+            skills = _normalize_skill_binds(step.get("skills"))
+            if step.get("skill"):
+                skills = _normalize_skill_binds([*skills, step["skill"]])
+            row = run_model_stage(
+                db,
+                config,
+                matter=matter,
+                org_id=workflow.org_id,
+                actor=actor,
+                actor_id=actor_id or str(getattr(actor, "id", "") or ""),
+                workflow_name=workflow.name,
+                step=step,
+                tools=_normalize_tool_binds(step.get("tools")),
+                skills=skills,
+                instructions=instructions,
+                notes=notes,
+                library_keys=library_keys,
+            )
+            note = stage_note(row)
+            if note:
+                notes.append(note)
+            results.append(row)
             continue
         slug = str(step.get("skill") or step.get("slug") or "")
         if not slug:

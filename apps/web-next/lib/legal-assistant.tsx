@@ -1239,21 +1239,31 @@ export function LegalAssistant({
       const r = await api<{
         run?: { id?: string; status?: string };
         results?: Array<Record<string, unknown>>;
+        reply?: string;
       }>(`/workflows/${id}/run`, {
         method: "POST",
-        body: JSON.stringify({ matter_id: matterId }),
+        // Research may read the Libraries chosen under Use Library (none = Matter Files only).
+        body: JSON.stringify({ matter_id: matterId, library_keys: libraryKeys }),
       });
       const status = r.run?.status || "completed";
       const results = Array.isArray(r.results) ? r.results : [];
-      const lines = results.map((step, i) => {
-        const name = String(step.name || step.slug || step.kind || "Stage");
-        const denied = Boolean(step.denied);
-        const skipped = step.skipped === true;
-        const detail = denied ? "not allowed" : skipped ? "skipped" : "done";
-        return `${i + 1}. ${name} — ${detail}`;
-      });
-      const body = [`Workflow **${wf.name}** ${status}.`, "", ...lines].join("\n");
-      setMessages((m) => [...m, { id: `wf-result-${Date.now()}`, role: "assistant", content: body }]);
+      // Server reply is plain User language (what each stage did); fallback keeps the old list.
+      const body =
+        (typeof r.reply === "string" && r.reply.trim()) ||
+        [
+          `Workflow **${wf.name}** ${status}.`,
+          "",
+          ...results.map((step, i) => `${i + 1}. ${String(step.name || step.kind || "Stage")} — done`),
+        ].join("\n");
+      // Files Draft / Produce saved to Matter Outputs show as download chips.
+      const artifacts = results
+        .flatMap((step) => (Array.isArray(step.outputs) ? (step.outputs as ArtifactChip[]) : []))
+        .map((a) => normalizeArtifact(a))
+        .filter((a): a is ArtifactChip => Boolean(a));
+      setMessages((m) => [
+        ...m,
+        { id: `wf-result-${Date.now()}`, role: "assistant", content: body, artifacts },
+      ]);
       if (r.run?.id) setRunId(r.run.id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Workflow run failed";

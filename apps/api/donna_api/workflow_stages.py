@@ -1,0 +1,501 @@
+"""Workflow stage executor shared by the API run and the background worker (0.5.5).
+
+Research, Draft and Produce stages call the configured local model through the
+same closed-tool loop the Legal Assistant uses, steered by the stage's ad-hoc
+instructions plus the Tool / Skill picked on that stage:
+
+- Research reads Matter Files (and the Libraries chosen for the run). Web access is
+  offered only when an Admin has turned it on (System Tools skill On + connector
+  enabled with an endpoint); otherwise it is never advertised and any request for
+  it is refused before a network call.
+- Draft and Produce may also write; files land as Matter Outputs through the
+  existing sandbox write lane. Library bytes are never written.
+- No model configured → the stage fails in plain words; nothing is invented.
+
+Ingest and Review are not run here (Ingest stays record-only; Review keeps its
+review-table run).
+"""
+
+from __future__ import annotations
+
+import re
+from types import SimpleNamespace
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from donna_harness.policy import (
+    ADMIN_GATED_TOOLS,
+    SKILL_FOR_TOOL,
+    ToolDenied,
+    _skill_allows,
+    resolve_tool,
+)
+
+MODEL_STAGE_KINDS = frozenset({"research", "draft", "produce"})
+
+READ_TOOLS = ("list_files", "read_file", "vault_search", "grep_files", "cite")
+WRITE_TOOLS = ("write_output", "produce_office")
+WEB_TOOLS = ("web_search", "fetch_url")
+OUTPUT_TOOLS = frozenset({"write_output", "edit_output", "produce_office", "fill_pdf_form"})
+
+STAGE_BASE_TOOLS: dict[str, tuple[str, ...]] = {
+    "research": READ_TOOLS,
+    "draft": READ_TOOLS + WRITE_TOOLS,
+    "produce": READ_TOOLS + WRITE_TOOLS,
+}
+
+# Which Worker Agent runs each stage (first match wins; then the Legal Assistant).
+STAGE_WORKERS: dict[str, tuple[str, ...]] = {
+    "research": ("researcher", "retriever", "specialist_worker", "legal_worker"),
+    "draft": ("drafter", "specialist_worker", "legal_worker"),
+    "produce": ("drafter", "specialist_worker", "legal_worker"),
+}
+
+STAGE_ROLE = {
+    "research": (
+        "Research the matter. Find what the instructions ask for in the Matter Files "
+        "(and the chosen Libraries, if any) and report it plainly with the file names."
+    ),
+    "draft": (
+        "Draft the document the instructions ask for, using the Matter Files and any notes "
+        "from earlier stages. Save the draft as a Matter Output with write_output or "
+        "produce_office. Never change original Matter Files or Library files."
+    ),
+    "produce": (
+        "Produce the final file the instructions ask for (Word, Excel, PowerPoint, CSV or PDF form) "
+        "using the Matter Files and any notes from earlier stages. Save it as a Matter Output with "
+        "produce_office (or the tool picked for this stage). Never change Library files."
+    ),
+}
+
+STAGE_LABEL = {"research": "Research", "draft": "Draft", "produce": "Produce"}
+# User words for every run step kind (never the internal kind id).
+KIND_LABEL = {
+    **STAGE_LABEL,
+    "ingest": "Ingest",
+    "review": "Review",
+    "tabular_review": "Review",
+    "skill": "Skill",
+    "skills": "Skill",
+}
+
+NO_MODEL_TEXT = (
+    "No model is set up to run this stage. Ask an Admin to choose one under "
+    "Administration → Models."
+)
+MODEL_FAILED_TEXT = "The model could not be reached, so this stage did not run."
+WEB_OFF_TEXT = "Web access is off, so it used only the Matter Files and chosen Libraries."
+
+# Plain labels for tools when a reply must mention one (never the tool id).
+TOOL_LABEL = {
+    "vault_search": "Matter search",
+    "read_file": "read a file",
+    "list_files": "list files",
+    "grep_files": "text search",
+    "cite": "quote a source",
+    "write_output": "save a Matter Output",
+    "edit_output": "edit a Matter Output",
+    "produce_office": "make an Office file",
+    "inspect_pdf_form": "read a PDF form",
+    "fill_pdf_form": "fill a PDF form",
+    "ocr_document": "read a scanned document",
+    "render_pdf_page": "show a PDF page",
+    "run_sidecar": "local converter",
+    "web_search": "web search",
+    "fetch_url": "open a web page",
+    "graph": "Microsoft 365",
+    "mcp": "connected tool",
+    "http": "web request",
+}
+
+_MAX_NOTES = 3000
+_MAX_SUMMARY = 400
+
+
+def _clean(text: Any, limit: int) -> str:
+    return str(text or "").strip()[:limit]
+
+
+def plain_text(text: str) -> str:
+    """Strip System jargon from text shown to the User (tool ids, vault, keys, ids)."""
+    out = str(text or "")
+    # Longest names first so e.g. fetch_url wins over a shorter overlap.
+    for name in sorted(TOOL_LABEL, key=len, reverse=True):
+        out = re.sub(rf"`?\b{re.escape(name)}\b`?", TOOL_LABEL[name], out)
+    out = re.sub(r"\[?library_item_id=[^\]\s]*\]?", "", out)
+    out = re.sub(r"\b(file_id|output_id|object_key|chunk_id)\b[=:]\s*\S+", "", out)
+    out = re.sub(r"\bmatter vault\b", "Matter Files", out, flags=re.I)
+    out = re.sub(r"\bvault\b", "Matter Files", out, flags=re.I)
+    out = re.sub(r"\bRAG\b", "search", out)
+    out = re.sub(r"\bcURL\b", "", out, flags=re.I)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return out.strip()
+
+
+def _web_ready(db: Session, org_id: str, db_slugs: set[str]) -> set[str]:
+    """Web tools an Admin has turned on: skill On + connector enabled + endpoint."""
+    from donna_api.models import Connector
+    from donna_connectors.policy import endpoint_from_config
+
+    ready: set[str] = set()
+    if not org_id:
+        return ready
+    for tool in WEB_TOOLS:
+        if not _skill_allows(tool, db_slugs):
+            continue
+        row = (
+            db.query(Connector)
+            .filter(Connector.org_id == org_id, Connector.kind == tool)
+            .first()
+        )
+        if row is None or not row.enabled or not endpoint_from_config(row.config_json):
+            continue
+        ready.add(tool)
+    return ready
+
+
+def stage_tools(
+    db: Session, org_id: str, kind: str, bound_tools: list[str], db_slugs: set[str]
+) -> tuple[list[str], set[str], list[str]]:
+    """(tools offered to the model, skill slugs that gate them, bound tools that are off)."""
+    wanted: list[str] = []
+    for t in (*STAGE_BASE_TOOLS.get(kind, READ_TOOLS), *bound_tools):
+        canon = resolve_tool(t)
+        if canon and canon not in wanted:
+            wanted.append(canon)
+    if kind == "research":
+        for t in sorted(_web_ready(db, org_id, db_slugs)):
+            if t not in wanted:
+                wanted.append(t)
+    offered: list[str] = []
+    off: list[str] = []
+    for t in wanted:
+        if t in ADMIN_GATED_TOOLS and t not in _web_ready(db, org_id, db_slugs):
+            off.append(t)
+            continue
+        if not _skill_allows(t, db_slugs):
+            off.append(t)
+            continue
+        offered.append(t)
+    slugs = {SKILL_FOR_TOOL.get(t) or t for t in offered}
+    return offered, slugs, [t for t in off if t in bound_tools]
+
+
+def _stage_skills(db: Session, actor: Any, config: dict, actor_id: str, slugs: list[str]) -> tuple[list[Any], list[str]]:
+    """Bound Skills that may run (enable / restricted / owner checks), and names refused."""
+    from donna_api.models import Skill
+    from donna_api.skills_exec import SkillDenied, _scope_of_skill, assert_skill_runnable
+
+    ok: list[Any] = []
+    refused: list[str] = []
+    for slug in slugs:
+        skill = db.query(Skill).filter(Skill.slug == slug).first()
+        label = (getattr(skill, "name", "") or slug) if skill is not None else slug
+        try:
+            assert_skill_runnable(skill, actor, config)
+        except SkillDenied:
+            refused.append(label)
+            continue
+        if _scope_of_skill(skill) == "user":
+            owner = getattr(skill, "owner_user_id", None)
+            if owner is not None and owner != actor_id:
+                refused.append(label)
+                continue
+        ok.append(skill)
+    return ok, refused
+
+
+def _stage_agent(db: Session, org_id: str, kind: str):
+    from donna_api.models import Agent
+    from donna_api.orchestrate import available_workers
+
+    workers = available_workers(db, org_id) if org_id else {}
+    for wtype in STAGE_WORKERS.get(kind, ()):
+        agent = workers.get(wtype)
+        if agent is not None and (agent.model_name or agent.provider_id):
+            return agent
+    la = (
+        db.query(Agent)
+        .filter(
+            Agent.org_id == org_id,
+            Agent.kind.in_(["legal_assistant", "chief_of_staff"]),
+            Agent.enabled.is_(True),
+        )
+        .first()
+    )
+    if la is not None:
+        return la
+    for wtype in STAGE_WORKERS.get(kind, ()):
+        if workers.get(wtype) is not None:
+            return workers[wtype]
+    # No agent row: config inference only (still fail-closed when empty).
+    return SimpleNamespace(model_name="", provider_id=None, fallback_provider_id=None, fallback_model_name="")
+
+
+def _model_caller(db: Session, config: dict, agent: Any):
+    from donna_api.llm import complete_chat_tools, provider_pair
+    from donna_harness.loop import LlmDecision
+
+    def invoke_llm(messages: list[dict], schemas: list[dict]) -> LlmDecision:
+        base, key, model, fb_base, fb_key, fb_model = provider_pair(db, config, agent)
+        raw = complete_chat_tools(
+            config=config,
+            base_url=base,
+            api_key=key,
+            model=model,
+            messages=messages,
+            tools=schemas,
+            fallback_base_url=fb_base,
+            fallback_api_key=fb_key,
+            fallback_model=fb_model,
+            task_class="chat",
+        )
+        return LlmDecision(content=str(raw.get("content") or ""), tool_calls=list(raw.get("tool_calls") or []))
+
+    return invoke_llm
+
+
+def _skill_block(skills: list[Any]) -> str:
+    if not skills:
+        return ""
+    from donna_api.skills_exec import format_skills_for_la
+
+    text = format_skills_for_la(skills)
+    return text.replace(
+        "Enabled skills (follow when relevant; closed-tool only — no web/HTTP/MCP):",
+        "Skills picked for this stage (follow them):",
+        1,
+    )
+
+
+def build_stage_messages(
+    db: Session,
+    *,
+    matter: Any,
+    org_id: str,
+    workflow_name: str,
+    step: dict,
+    kind: str,
+    instructions: str,
+    offered: list[str],
+    bound_tools: list[str],
+    skills: list[Any],
+    notes: list[str],
+    library_keys: list[str],
+) -> list[dict]:
+    from donna_api.library_context import format_library_context_lines
+    from donna_api.models import File
+
+    files = (
+        db.query(File)
+        .filter(File.matter_id == matter.id, File.deleted_at.is_(None))
+        .order_by(File.filename)
+        .all()
+    )
+    names = ", ".join(f.filename for f in files) or "(no files)"
+    web_on = any(t in offered for t in WEB_TOOLS)
+    lines = [
+        f'You are running the "{step.get("name") or STAGE_LABEL[kind]}" stage ({STAGE_LABEL[kind]}) '
+        f'of the workflow "{workflow_name}" on the matter "{matter.title}".',
+        STAGE_ROLE[kind],
+        f"Matter files: {names}",
+        *format_library_context_lines(
+            db,
+            org_id,
+            library_on=bool(library_keys),
+            library_keys=library_keys,
+        ),
+        (
+            "Web access is on for this stage (Admin enabled)."
+            if web_on
+            else "Web access is off. Work only from the Matter Files and the chosen Libraries."
+        ),
+        "Use only the tools offered. Do not invent facts that are not in the files.",
+    ]
+    picked = [t for t in bound_tools if t in offered]
+    if picked:
+        lines.append("Tools picked for this stage (use them): " + ", ".join(picked))
+    block = _skill_block(skills)
+    if block:
+        lines.append(block)
+    user_parts = []
+    if instructions:
+        user_parts.append(f"The User's added instruction for this stage:\n{instructions}")
+    else:
+        user_parts.append(f"No added instruction; do the usual {STAGE_LABEL[kind]} work for this matter.")
+    if notes:
+        joined = "\n\n".join(notes)[-_MAX_NOTES:]
+        user_parts.append(f"Notes from earlier stages:\n{joined}")
+    return [
+        {"role": "system", "content": "\n".join(lines)},
+        {"role": "user", "content": "\n\n".join(user_parts)},
+    ]
+
+
+def run_model_stage(
+    db: Session,
+    config: dict,
+    *,
+    matter: Any,
+    org_id: str,
+    actor: Any,
+    actor_id: str,
+    workflow_name: str,
+    step: dict,
+    tools: list[str],
+    skills: list[str],
+    instructions: str,
+    notes: list[str],
+    library_keys: list[str] | None = None,
+) -> dict:
+    """Run one Research / Draft / Produce stage. Returns a result row (no exceptions)."""
+    from donna_api.models import Output
+    from donna_api.sandbox import Sandbox, enabled_slugs
+    from donna_harness.loop import LoopState, run_tool_loop
+    from donna_shared.egress import EgressDenied
+    from donna_shared.inference import InferenceNotConfigured
+
+    kind = str(step.get("kind") or "").lower()
+    lib_keys = [k for k in (library_keys or []) if str(k or "").strip()]
+    db_slugs = enabled_slugs(db)
+    offered, stage_slugs, tools_off = stage_tools(db, org_id, kind, tools, db_slugs)
+    skill_rows, skills_refused = _stage_skills(db, actor, config, actor_id, skills)
+    row: dict = {
+        "kind": kind,
+        "name": step.get("name") or STAGE_LABEL.get(kind, kind),
+        "worker_type": step.get("worker_type"),
+        "tools": tools,
+        "skills": skills,
+        "instructions": instructions,
+        "tools_used": [],
+        "tools_refused": [],
+        "skills_used": [getattr(s, "slug", "") for s in skill_rows],
+        "skills_refused": skills_refused,
+        # Same shape the record-only stages used (run consumers / older tests read it).
+        "skill_results": [{"slug": getattr(x, "slug", ""), "ok": True} for x in skill_rows]
+        + [{"slug": label, "denied": "turned off"} for label in skills_refused],
+        "outputs": [],
+        "text": "",
+    }
+    messages = build_stage_messages(
+        db,
+        matter=matter,
+        org_id=org_id,
+        workflow_name=workflow_name,
+        step=step,
+        kind=kind,
+        instructions=instructions,
+        offered=offered,
+        bound_tools=[resolve_tool(t) for t in tools],
+        skills=skill_rows,
+        notes=notes,
+        library_keys=lib_keys,
+    )
+    box = Sandbox(
+        db,
+        config,
+        matter.id,
+        actor_id,
+        org_id=org_id,
+        library_retrieval=bool(lib_keys),
+        library_keys=lib_keys,
+    )
+    before = {o.id for o in db.query(Output.id).filter(Output.matter_id == matter.id)}
+    agent = _stage_agent(db, org_id, kind)
+    try:
+        state = run_tool_loop(
+            invoke_llm=_model_caller(db, config, agent),
+            invoke_tool=lambda name, **kw: box.invoke(name, **kw),
+            state=LoopState(messages=messages),
+            enabled_slugs=stage_slugs,
+            require_approve_writes=False,
+        )
+    except InferenceNotConfigured:
+        row.update(status="failed", ok=False, error=NO_MODEL_TEXT)
+        return row
+    except (EgressDenied, ToolDenied, Exception):
+        row.update(status="failed", ok=False, error=MODEL_FAILED_TEXT)
+        return row
+    db.flush()
+    for ev in state.events:
+        name = str(ev.get("name") or "")
+        if ev.get("type") == "tool" and name not in row["tools_used"]:
+            row["tools_used"].append(name)
+        elif ev.get("type") == "tool_denied" and resolve_tool(name) not in row["tools_refused"]:
+            row["tools_refused"].append(resolve_tool(name))
+    new_outputs = (
+        db.query(Output)
+        .filter(Output.matter_id == matter.id)
+        .order_by(Output.created_at)
+        .all()
+    )
+    for o in new_outputs:
+        if o.id in before:
+            continue
+        row["outputs"].append(
+            {"output_id": o.id, "id": o.id, "filename": o.filename, "download_url": f"/v1/outputs/{o.id}/download"}
+        )
+    row["text"] = _clean(state.text, 8000)
+    row["web_refused"] = any(t in ADMIN_GATED_TOOLS for t in row["tools_refused"]) or any(
+        t in ADMIN_GATED_TOOLS for t in tools_off
+    )
+    row["bound_tools_off"] = tools_off
+    row.update(status="done", ok=True)
+    return row
+
+
+def stage_note(row: dict) -> str:
+    """What a finished model stage hands to the next stage."""
+    if row.get("status") != "done":
+        return ""
+    parts = [f"{STAGE_LABEL.get(row.get('kind', ''), 'Stage')} — {row.get('name')}: {row.get('text') or '(no text)'}"]
+    if row.get("outputs"):
+        parts.append("Saved Matter Outputs: " + ", ".join(o["filename"] for o in row["outputs"]))
+    return "\n".join(parts)
+
+
+def _review_files(rows: list[dict]) -> int:
+    ids = {r.get("file_id") for r in rows or [] if isinstance(r, dict) and r.get("file_id")}
+    return len(ids)
+
+
+def stage_line(i: int, row: dict) -> str:
+    """One User-facing line for a stage result (no System jargon)."""
+    kind = str(row.get("kind") or "")
+    name = plain_text(str(row.get("name") or KIND_LABEL.get(kind) or "Stage"))
+    if kind in MODEL_STAGE_KINDS:
+        if row.get("status") != "done":
+            return f"{i}. {name} — not run. {row.get('error') or MODEL_FAILED_TEXT}"
+        bits: list[str] = []
+        summary = plain_text(_clean(row.get("text"), _MAX_SUMMARY))
+        if summary:
+            bits.append(summary)
+        if row.get("outputs"):
+            bits.append("Saved to Matter Outputs: " + ", ".join(o["filename"] for o in row["outputs"]) + ".")
+        elif kind in {"draft", "produce"}:
+            bits.append("No file was saved.")
+        if row.get("web_refused"):
+            bits.append(WEB_OFF_TEXT)
+        for label in row.get("skills_refused") or []:
+            bits.append(f"Skill “{plain_text(label)}” is turned off, so it was not used.")
+        for t in row.get("bound_tools_off") or []:
+            if t not in ADMIN_GATED_TOOLS:
+                bits.append(f"The picked tool ({TOOL_LABEL.get(t, 'tool')}) is turned off, so it was not used.")
+        return f"{i}. {name} — done. " + " ".join(bits) if bits else f"{i}. {name} — done."
+    if kind == "tabular_review":
+        if row.get("error"):
+            return f"{i}. {name} — not run. The review columns could not be read."
+        n = _review_files(row.get("rows") or [])
+        return f"{i}. {name} — reviewed {n} Matter File{'s' if n != 1 else ''}."
+    if row.get("denied"):
+        return f"{i}. {name} — not allowed."
+    if row.get("skipped"):
+        return f"{i}. {name} — recorded."
+    return f"{i}. {name} — recorded."
+
+
+def run_reply(workflow_name: str, status: str, results: list[dict]) -> str:
+    head = f"Workflow **{plain_text(workflow_name)}** {status}."
+    lines = [stage_line(i + 1, r) for i, r in enumerate(results)]
+    return "\n".join([head, "", *lines]) if lines else head

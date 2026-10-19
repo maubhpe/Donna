@@ -78,7 +78,7 @@ x-app-env: &app-env
 
 services:
   web:
-    image: donna-web:${APP__IMAGE_TAG:-0.5.4}
+    image: donna-web:${APP__IMAGE_TAG:-0.5.5}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
@@ -99,7 +99,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: donna-api:${APP__IMAGE_TAG:-0.5.4}
+    image: donna-api:${APP__IMAGE_TAG:-0.5.5}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
@@ -131,7 +131,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: donna-worker:${APP__IMAGE_TAG:-0.5.4}
+    image: donna-worker:${APP__IMAGE_TAG:-0.5.5}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.worker

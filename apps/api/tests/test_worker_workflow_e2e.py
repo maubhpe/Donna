@@ -187,9 +187,12 @@ def _assert_stage_results(results: list[dict], asked: list[str], prompts: list[l
     # The Review question the stage asked of the Matter File is exactly its instructions.
     assert asked == [INSTRUCTIONS]
     assert CLAUSE in json.dumps(review["rows"])
-    # Research / Draft / Produce have no model call in this run engine (record-only);
-    # instructions are carried on their result, and no model was called.
+    # No model is configured here: Research / Draft / Produce (model stages since 0.5.5,
+    # see test_workflow_stage_run.py) fail plainly instead of inventing output.
     assert prompts == []
+    for stage in ("research", "draft", "produce"):
+        assert by_kind[stage]["status"] == "failed"
+        assert by_kind[stage]["error"].startswith("No model is set up")
     assert by_kind["research"]["instructions"] == "Look for the governing law clause."
     assert by_kind["draft"]["instructions"] == "Draft a one-line note on governing law."
     assert by_kind["produce"]["instructions"] == "Produce the note as a Matter Output."
@@ -237,7 +240,7 @@ def test_worker_run_of_screen_saved_workflow_asks_review_instructions(factory, s
 
     assert out["ok"] is True, out
     results = out["results"]
-    # Worker shape: Review → table rows; other stages have no single skill → skipped, instructions carried.
+    # Worker shape: Review → table rows; model stages fail plainly (no model configured); instructions carried.
     kinds = [r["kind"] for r in results]
     assert kinds == ["ingest", "research", "draft", "tabular_review", "produce"]
     review = results[3]
@@ -245,6 +248,7 @@ def test_worker_run_of_screen_saved_workflow_asks_review_instructions(factory, s
     assert asked == [INSTRUCTIONS]
     assert CLAUSE in json.dumps(review["rows"])
     assert prompts == []
+    assert [r.get("status") for r in results[1:3]] == ["failed", "failed"]
     assert [r["instructions"] for r in results] == [
         "Read every Matter File.",
         "Look for the governing law clause.",

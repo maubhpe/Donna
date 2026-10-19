@@ -14,6 +14,7 @@ from donna_api.models import ReviewTable, Skill, Workflow, WorkflowRun
 from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_table
 from donna_api.routers.matters import _get_matter
 from donna_api.skills_exec import SkillDenied, assert_skill_runnable
+from donna_api.workflow_stages import MODEL_STAGE_KINDS, run_model_stage, run_reply, stage_note
 from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, resolve_tool
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
@@ -40,6 +41,8 @@ class WorkflowPatch(BaseModel):
 
 class RunIn(BaseModel):
     matter_id: str
+    # Libraries chosen for this run (Legal Assistant "Use Library"); Research may read them.
+    library_keys: list[str] = Field(default_factory=list)
 
 
 # Per-stage ad-hoc instructions are stored on the canvas node / step (JSON definition).
@@ -357,6 +360,7 @@ def run_workflow(
     if not steps and isinstance(definition.get("graph"), dict):
         steps = _steps_from_graph(definition.get("graph"))
     results: list[dict] = []
+    notes: list[str] = []
     for step in steps:
         kind = str(step.get("kind") or "skill")
         instructions = _clean_instructions(step.get("instructions"))
@@ -396,6 +400,30 @@ def run_workflow(
             )
             continue
 
+        if kind in MODEL_STAGE_KINDS:
+            # 0.5.5: Research / Draft / Produce run on the local model with their
+            # instructions + picked Tool / Skill (shared with the worker).
+            row = run_model_stage(
+                db,
+                config,
+                matter=matter,
+                org_id=actor.org_id,
+                actor=actor,
+                actor_id=actor.id,
+                workflow_name=w.name,
+                step=step,
+                tools=tools,
+                skills=skills,
+                instructions=instructions,
+                notes=notes,
+                library_keys=list(body.library_keys or []),
+            )
+            note = stage_note(row)
+            if note:
+                notes.append(note)
+            results.append(row)
+            continue
+
         skill_results: list[dict] = []
         for slug in skills:
             skill = db.query(Skill).filter(Skill.slug == slug).first()
@@ -431,4 +459,8 @@ def run_workflow(
     db.add(run)
     audit(db, actor.id, actor.org_id, "workflow.run", "workflow", w.id)
     db.commit()
-    return {"run": {"id": run.id, "status": run.status}, "results": results}
+    return {
+        "run": {"id": run.id, "status": run.status},
+        "results": results,
+        "reply": run_reply(w.name, run.status, results),
+    }
