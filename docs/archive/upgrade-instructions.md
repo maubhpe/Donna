@@ -1,10 +1,12 @@
-> **Partly historical execution spec.** **Operating rules (live)** below are current team/process law (with Clean/Prune and Hard stops). **Phases 1–8** further down are an upgrade-track **archive** — not live brakes. **Shipped posture:** Legal Assistant always Single (no Team chip); Send is approval; multi-step jobs use **Workflows** canvas; see [product-ui.md](product-ui.md) and [update-status.md](update-status.md). Keep Apache-2.0 / MIT — never AGPL. Do not revive Team as the User path.
+> **Archived 2026-10-19 (DOCS-CONSOLIDATE, 0.5.1).** Kept for history only; not live rules. Team process: [TEAM.md](../internal/TEAM.md). Product rules: [product-rules.md](../internal/product-rules.md). Cut history: [CHANGELOG.md](../internal/CHANGELOG.md). The live working rules and Clean/Prune moved to TEAM.md; hard stops moved to product-rules.md.
+
+> **Partly historical execution spec.** **Operating rules (live)** below are current team/process law (with Clean/Prune and Hard stops). **Phases 1–8** further down are an upgrade-track **archive** — not live brakes. **Shipped posture:** Legal Assistant always Single (no Team chip); Send is approval; multi-step jobs use **Workflows** canvas; see [product-ui.md](../internal/product-ui.md) and [update-status.md](update-status.md). Keep Apache-2.0 / MIT — never AGPL. Do not revive Team as the User path.
 
 ---
 
 # Upgrade instructions (for coding agents)
 
-**Live law** starts at **Operating rules (live)** in this file, plus [`TEAM.md`](TEAM.md) Standards and living catalogs (`definitions.md` / `naming.md` / `reuse.md` / `descriptions.md`). Tip posture: [`docs/internal/update-status.md`](update-status.md).
+**Live law** starts at **Operating rules (live)** in this file, plus [`TEAM.md`](../internal/TEAM.md) Standards and living catalogs (`definitions.md` / `naming.md` / `reuse.md` / `descriptions.md`). Tip posture: [`docs/internal/update-status.md`](update-status.md).
 
 Phases 1–8 below remain contracts/stop-ifs from an earlier upgrade track — treat them as archive background, not a gate list for current cuts.
 

@@ -12,7 +12,7 @@ Workflows are sequenced matter work on a **visual canvas**: edit nodes/edges, sa
 
 1. **Tools** — closed local capabilities the agent may call on a matter run
 2. **Files** — matter store (case vault inputs / run outputs for that matter)
-3. **Libraries** — opt-in firm shelf on the Legal Assistant matter bar (**Library: None** / **Library: (n)** / **Library: All**; multi-select checkboxes)
+3. **Libraries** — opt-in firm shelf, picked in the Legal Assistant composer (not the matter bar); None / a chosen few / All, multi-select checkboxes
 4. **Matters** — open matter context; every workflow run is matter-scoped
 5. **Agent** — Legal Assistant plans/coordinates; Specialist Worker answers only to LA (never face the user)
 6. **Skills** — user/firm catalog packs; **SPDX MIT / Apache / BSD only** (no AGPL)
@@ -20,7 +20,7 @@ Workflows are sequenced matter work on a **visual canvas**: edit nodes/edges, sa
 ## UI (current)
 
 - **Workflows** in primary lawyer nav — visual canvas (`@xyflow/react`, MIT); edit + save + run; **no menu blurbs**
-- Legal Assistant composer chips (only): **Prompts** / **Playbook** / **Workflow** / **Fill** / **Preview**. Cite + Libraries under Prompts. No Team/Single toggle
+- Legal Assistant composer chips: see [product rules → Composer chips](../internal/product-rules.md#composer-chips). No Team/Single toggle
 - Density over decoration — list, open matter, run; no instructional walls
 - **TU5 + TU6:** stage kinds Ingest / Research / Draft / Review / Produce — lawyer can **add** (multiples OK), **remove**, and **rename** stages. Select a stage and multi-select **Tools** (closed catalog, TU1) and/or **Skills** (enabled firm/user). Binds persist on the graph/steps and appear in run results.
 

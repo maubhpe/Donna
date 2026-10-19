@@ -2,15 +2,42 @@
 
 Audience: System Admin and Admin.
 
-Donna's version number lives in [`VERSION`](VERSION). Each time a cut lands on `main`, the minor version goes up by one, and a new entry goes at the top of this file. One cut can include several commits or PRs. How to bump is in [TEAM.md → Versioning](TEAM.md#versioning).
+Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c`. A normal cut bumps the last part (0.5.0 → 0.5.1). The middle part goes up only when a cut overhauls an entire menu or surface (0.5.3 → 0.6.0). Each landed cut gets one entry at the top of this file, with its cut name and tip, even if it spans several commits or PRs. How to bump is in [TEAM.md → Versioning](TEAM.md#versioning).
+
+This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
+
+## 0.5.1 (2026-10-19)
+
+Cut: DOCS-CONSOLIDATE (branch `docs-consolidate`). Audience: Admin. Docs only; nothing in the app changes.
+
+- **Each rule has one home.** The team docs were tidied so that every rule is written down in exactly one place, and other pages link to it instead of repeating it.
+- **New product rules page.** [`product-rules.md`](product-rules.md) now holds the product rules: roles and who sees what, the visible composer buttons, the screens, what is always on, what an Admin must turn on, hard stops, licences, and the checks a cut is reviewed against.
+- **Command Center wording relaxed.** It is described simply as the Admin page that shows how the firm is using Donna. For now it shows usage.
+- **Team process page is shorter.** [`TEAM.md`](TEAM.md) now covers only how the team works. The working rules that used to sit in an older instructions file moved into it.
+- **Names and definitions in one table.** The list of names to use and words to avoid is now a "Don't say" column in [`definitions.md`](definitions.md). The separate naming page is gone.
+- **One history file.** The log of past cuts moved into this changelog. The separate descriptions page is gone.
+- **Old pages archived.** The old upgrade instructions, the tip status page, a one-off fix note and an old memory snapshot moved to `docs/archive/`. The rule to update the tip status page after every cut is dropped; this changelog does that job.
+- **Versioning is now a.b.c.** Normal cuts bump the last number; the middle number goes up only for a cut that overhauls an entire menu or surface.
 
 ## 0.5.0 (2026-10-19)
+
+Cut: DELETE-FIX (`cda9c56`, changelog `9ba0d1b`). Audience: User and Admin.
 
 - **Deleting a Matter works.** Choose **Delete** from a Matter's menu on the Matters list and confirm. The Matter is removed along with its files, history and Memory. Before this, it showed "Internal Server Error" and nothing was deleted.
 - **Deleting a Library works.** Click **Delete library** and confirm. The Library and everything in it are removed. Any Matter that was using it simply stops using it, and that Matter's own files aren't touched.
 - **One confirmation for both.** Library delete now asks with the same in-app tile as Matter delete, "Delete <name>? This cannot be undone", with **Delete** and **Cancel** buttons, instead of the browser's pop-up.
 
+### Also landed at 0.5.0: team handoffs (no version change)
+
+Cut: COMMS-DIRECT (`afa0c85`). Audience: the Donna team. Team process only; nothing in the app changed, so the version stayed at 0.5.0.
+
+- **Handoffs go by direct message.** Work passes from CoS to PM to each specialist by direct message, and reports come back the same way.
+- **The channel is a log.** The Project Donna channel is a record only. No bot acts on a post there.
+- **Silent specialists get one nudge.** PM re-pings a silent specialist once by direct message, then tells CoS.
+
 ## 0.4.0 (2026-10-19)
+
+Cut: VERSION-SYNC (`c68cca2`, changelog `d4b3359`). Audience: System Admin.
 
 First numbered release. Everything on `main` up to and including this cut ships as 0.4.0.
 
@@ -19,3 +46,18 @@ First numbered release. Everything on `main` up to and including this cut ships 
 - **Installs stop on a mismatch.** The install and update scripts check that every version spot agrees before they build anything, and stop if one doesn't.
 - **Existing installs keep their tag.** An existing `donna.yaml` keeps its own image tag (for example 0.3.0). The installer prints a note when that tag differs from the current version, and nothing is changed for you.
 - **Architecture doc.** It now describes the containers Donna actually runs, the model server on the host, and the trust zones, and it points to the version file instead of naming a number.
+
+## Earlier cuts (before 0.4.0)
+
+Locked Descriptions for cuts that landed before numbered versions, moved here from the old descriptions log. Kept as written at the time (file names mentioned may since have moved to `docs/archive/` or been merged).
+
+| date | tip | Audience | Description | Done-when | Out of scope |
+|------|-----|----------|-------------|-----------|--------------|
+| 2026-09-18 | `f820cfc` | — (standards) | STD-AUD Description: TEAM requires locked Description shape (Audience / Description / Done-when / Out of scope) before each cut. | (1) Shape fields present in TEAM; (2) plain-English Description rule bans system internals; (3) example Audience is `User:`. | Definitions / Naming / Reuse catalogs; CLEANUP-3 §0 |
+| 2026-09-18 | `63fb171` | `Admin:` | TIDY-2 Vocabulary: seed definitions/naming; scrub product-ui LA to Matter Files / “added to this Matter” / quote location; scrapped role title → Admin/System Admin; vault/bucket/pin/span/RAG stay Admin/System-only. | (1) definitions.md seeded; (2) naming.md forbids the scrapped role title + User-facing vault/pin/span/RAG; (3) product-ui LA aligned with TIDY-1 README; (4) descriptions.md row; (5) scrapped role title gone from docs touched. | Op Rules + Clean/Prune; CP-PACK; mass API rename |
+| 2026-09-18 | `f044d89` | `Admin:` | OP-RULES + Clean/Prune: live Operating rules, Clean/Prune, and Hard stops in upgrade-instructions; phases 1–8 remain archive; TEAM pointer to live Op Rules. | (1) Operating rules (live) + Clean/Prune + Hard stops present; (2) no live phase-gate / §0 in that section; (3) TEAM points at upgrade-instructions. | CP-PACK; mass renames; phase body rewrite; User UI |
+| 2026-09-18 | `c065ddd` | `Admin:` | CP-PACK: System Tools under `packages/tools/donna_tools/packs/`; firm Skills under `skills/` + `packages/skills`; TEAM/living docs path pointers; no User README System Tool ids. | (1) root skills/ no longer mixes System Tools; (2) Admin System Tools + Skills still load; (3) TEAM/living docs point at new layout. | TIDY-3; User UI copy; new tools; TOOLS-UX behavior |
+| 2026-09-18 | `b566628` | `User:` | TIDY-3: Matters / Libraries / Matter Docs show human file type · size (not raw MIME); Locator / Assistant place uses filename · Page/Section/Slide/Library — no File/Library/Thread IDs with Debug Off. | (1) lists show type · size; (2) place has no File/Library/Thread IDs Debug Off; (3) Reviewer PASS. | Debug On; Admin Debug; LA PDF inspect rewrite; full app-wide ID purge |
+| 2026-09-18 | `73b1c86` | `User:` | RT Matter-primary Compare: Matter Files as the set; source row + ≤1 Library-compare; column actions = Skills/instruction only; Compare Skill agree/challenge/negate with quotes+places; no-cite marked; Export → Matter Outputs; docs scrub Tools/correlate. | (1) docs match 1 source + ≤1 compare; (2) no System Tool names on User binds in README/product-ui; (3) Export → Matter Outputs stated. | many Library compares; equal-weight dual enrich; Tabular Review rail; cite-complete Export gate |
+| 2026-09-24 | `b023376` | `User:` | LA tools-then-answer: chat shows answer **prose only** (no citation/stub chips / empty stubs as the reply); `docs/2-turn-fix.md` (now `docs/archive/2-turn-fix.md`) lists the four code paths. | (1) turn-2 prose visible; (2) no cite chips as LA reply; (3) no empty stub bubbles as answer; (4) `docs/2-turn-fix.md` landed. | Review Tables / History cite Sheets; Worker/queue; model tuning |
+| 2026-09-24 | `2448602` | `User:` / `Admin:` | UI chrome: the four composer chips now listed in [product-rules.md](product-rules.md#composer-chips); Playbook inserts; Prompts Read/Show + Draft New; Settings Chat Agent only; Admin Models leads Chat Agent / Queue Worker Agent / Embedder Agent. | (1) docs match four chips; (2) no visible Preview/Workflow chip promises; (3) Settings/Models labels match. | Reintroducing Workflow chip; backend Fill/Preview/Library/Playbook behavior |

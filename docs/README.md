@@ -4,18 +4,16 @@ Short index for product install and operations. All paths assume localhost, a pr
 
 **User-facing product surfaces:** root [README](../README.md). Internal product-ui notes: [internal/product-ui.md](internal/product-ui.md) (not linked from root README).
 
-**Tip stub:** [internal/update-status.md](internal/update-status.md) — short shipped posture. Historical workforce checklist: [archive/update-status-2026-09-04.md](archive/update-status-2026-09-04.md).
+**What changed in each version:** [internal/CHANGELOG.md](internal/CHANGELOG.md). Older notes kept for history are in [archive/](archive/) (not live rules).
 
 | Doc | Topic |
 |-----|--------|
-| [internal/product-ui.md](internal/product-ui.md) | Product UI notes (internal; not on root README) |
-| [internal/update-status.md](internal/update-status.md) | Short current-tip stub |
-| [internal/upgrade-instructions.md](internal/upgrade-instructions.md) | Historical upgrade execution spec (bannered) |
-| [internal/TEAM.md](internal/TEAM.md) | Team process + Standards (Audience, Description, Definitions, Naming, Reuse) |
-| [internal/definitions.md](internal/definitions.md) | Living glossary (User/Admin meanings) |
-| [internal/naming.md](internal/naming.md) | Locked names + forbidden aliases |
+| [internal/CHANGELOG.md](internal/CHANGELOG.md) | What changed in each version, plus the cut log |
+| [internal/product-rules.md](internal/product-rules.md) | Product rules: roles, who sees what, composer chips, hard stops, licences, Reviewer checks |
+| [internal/product-ui.md](internal/product-ui.md) | How each screen works today (internal; not on root README) |
+| [internal/TEAM.md](internal/TEAM.md) | Team process: workbench, git, versioning, talk path, working rules |
+| [internal/definitions.md](internal/definitions.md) | Living glossary: terms, locked names, and words not to use |
 | [internal/reuse.md](internal/reuse.md) | Reuse registry |
-| [internal/descriptions.md](internal/descriptions.md) | Append-only locked-Description cut log |
 | [../packages/tools/README.md](../packages/tools/README.md) | System Tool packs layout (Admin) |
 | [../packages/skills/README.md](../packages/skills/README.md) | Firm Skills loader (Admin) |
 | [install-docker.md](install-docker.md) | Install with Docker Compose |

@@ -1,3 +1,5 @@
+> **Archived 2026-10-19 (DOCS-CONSOLIDATE, 0.5.1).** Kept for history only; not live rules. Team process: [TEAM.md](../internal/TEAM.md). Product rules: [product-rules.md](../internal/product-rules.md). Cut history: [CHANGELOG.md](../internal/CHANGELOG.md). Decision memory now lives only in the workbench file `.donna-team/memory.md`.
+
 # Donna team memory (committed snapshot)
 
 Workbench working copy may also live at `.donna-team/memory.md` (gitignored).

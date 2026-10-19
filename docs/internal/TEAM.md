@@ -1,6 +1,6 @@
 # Donna team process
 
-Not product law. Product law lives in the Project Donna channel Description.
+Team process only. Product rules, roles, licences and Reviewer checks live in [product-rules.md](product-rules.md).
 CoS reads this before delegating. Specialists obey it; they do not rewrite it.
 
 ## Planes
@@ -35,10 +35,12 @@ Public web is allowed for published sources. Do not upload local files to the pu
 
 ## Versioning
 
-- Donna has one version number, in `docs/internal/VERSION`. Nothing else is edited by hand.
-- Each time a cut lands on `main`, CoS raises the minor version by one (0.4.0 → 0.5.0). One cut can contain several commits or PRs; it is still one bump.
+- Donna's version is `a.b.c`. The single source is `docs/internal/VERSION`. Nothing else is edited by hand.
+- A normal cut bumps the patch, `c` (0.5.0 → 0.5.1).
+- The minor, `b`, bumps only when a cut overhauls an entire menu or surface (0.5.3 → 0.6.0). The patch resets to 0.
+- One cut can contain several commits or PRs; it is still one bump. CoS bumps when the cut lands on `main`.
 - To bump: edit `docs/internal/VERSION`, run `python3 deploy/version_sync.py --write`, then `python3 deploy/version_sync.py` to confirm every spot agrees.
-- Documenter adds the new entry at the top of `docs/internal/CHANGELOG.md` in the same cut: version, date, and what a System Admin or Admin can now do.
+- Documenter adds the new entry at the top of `docs/internal/CHANGELOG.md` in the same cut: version, date, the cut's locked Description, and what a System Admin or Admin can now do.
 - Past releases are not tagged in git.
 
 ## Talk path
@@ -50,7 +52,7 @@ The Project Donna channel is a log only. No bot acts on a channel post.
 
 ## CoS memory
 
-Path: `.donna-team/memory.md` (workbench, not for GitHub unless the user says so).
+Path: `.donna-team/memory.md` (workbench, not for GitHub unless the user says so). This is the only place decision memory lives.
 
 - If a durable preference is missing: ask the user **one** question. Append date + answer. Do not ask it again.
 - Do not store secrets, hostnames, personal paths, or extra emails in memory.
@@ -63,25 +65,30 @@ Path: `docs/internal/skills/` once it exists; otherwise `.donna-team/skills/`.
 - After the same process works twice, CoS (or the specialist who ran it) writes a half-page skill.
 - Do not paste skills into bot Descriptions.
 
-## Standards → Audience
+## Working rules
 
-In-app roles are **two only**. Do not invent others.
+1. Build the locked Description. Follow this file, [product-rules.md](product-rules.md) and the living catalogs ([definitions.md](definitions.md), [reuse.md](reuse.md)).
+2. Prefer small diffs that compile; touch only what the cut needs.
+3. Keep the Python API + TypeScript Next.js stack.
+4. Keep Donna Apache-2.0; attribute MIT/Apache code you adapt.
+5. Fail-closed and local-first stay the default.
+6. Legal Assistant stays Single; Send is the approval; multi-step work uses Workflows.
+7. When behaviour changes, add or adjust API tests in the same cut.
+8. Compose on the workstation is the default install path; PCAI remap is later.
+9. Route work across existing local model endpoints — do not train or fine-tune a legal model in this repo.
 
-| Role | Meaning |
-|---|---|
-| **User** | Day-to-day Donna account. Product copy may say lawyer(s) or “Users are lawyers”; the TEAM.md role name is **User**. |
-| **Admin** | A User who also has Administration panel access. The **only** delta vs User is Administration. |
+Hard stops for the product and the team are in [product-rules.md → Hard stops](product-rules.md#hard-stops).
 
-**Scrap:** Operator as a role or label; Partner / Associate ladders as roles.
+## Clean / Prune
 
-**System Admin** (sysadmin) means the host/deploy person (install, update, Docker, PCAI) when we must name that person. It is **not** the in-app Admin role and must never be conflated with it.
+1. Update living docs in place; do not pile up superseding instruction files.
+2. When replacing a feature or rule, remove the superseded docs/code (or snippets) from `main` in the same cut when safe.
+3. Large features may add files; do not leave orphans that teach the old path.
+4. Each changing rule lives in exactly one file; everything else links to it. History goes to `docs/archive/` with an archive header. Live rules are this file plus product-rules.md.
 
-### Surfaces by audience
+## Roles and audience
 
-- **User-facing** (lawyer surfaces): Assistant, Matters, Libraries, Workflows, Review Tables, Settings. Human language only. No System Tools names, vault/bucket IDs, pins, spans, curl, run journals, or Admin Debug.
-- **Admin-facing:** Administration (Providers, Models, Skills, System Tools, Object Storage, Debug). Plumbing OK here; never dump into User chat or User-facing replies.
-- **System-internal:** packages, tool runtime, journals, cites/pins/spans, egress — product code and Admin Debug only.
-- **Hard rule:** if a User would not need it for legal work, it is not User-facing.
+Roles (User, Admin, System Admin) and who sees what: [product-rules.md → Roles and who sees what](product-rules.md#roles-and-who-sees-what).
 
 ## Standards → Description
 
@@ -105,17 +112,15 @@ Before every cut is briefed, CoS locks a **Description** with the user. The team
 
 For each cut, name the parts the Description introduces or reuses — plain English, tied to Audience.
 
-- One line per part in the living glossary ([`docs/internal/definitions.md`](definitions.md)): **Term** — meaning for User or Admin (not how coded).
+- One line per part in the living glossary ([`docs/internal/definitions.md`](definitions.md)): **Term** — meaning for User or Admin (not how coded), plus any "Don't say" aliases.
 - Prefer existing locked terms; new term only when nothing fits; add it to `definitions.md` in the same cut.
 - If a definition would expose internals to Users, mark Admin- or System-internal — not User-facing.
 
 ## Standards → Naming
 
-- Product roles: **User**, **Admin** only. Host/deploy person: **System Admin** (not an in-app role).
-- Product copy may say lawyer(s); TEAM/code role stays User.
-- User-facing labels: human words. No System Tool ids, vault/bucket ids, pins, spans in User UI or replies.
-- Code/docs identifiers: stable, consistent with Definitions; rename = update all call sites + `definitions.md` + `naming.md` + `reuse.md` in the same cut.
-- Do not invent a second name for an existing thing — locked names live in [`docs/internal/naming.md`](naming.md).
+- Role names and User-facing label rules: [product-rules.md](product-rules.md#roles-and-who-sees-what).
+- Code/docs identifiers: stable, consistent with Definitions; rename = update all call sites + `definitions.md` + `reuse.md` in the same cut.
+- Do not invent a second name for an existing thing — locked names and "Don't say" aliases live in [`docs/internal/definitions.md`](definitions.md).
 
 ## Standards → Reuse
 
@@ -124,45 +129,33 @@ For each cut, name the parts the Description introduces or reuses — plain Engl
 - After a second successful use of a new pattern, add it to the registry (name, one-line purpose, where it lives).
 - Bare-minimum cuts still reuse first; “small cut” is not a reason to duplicate.
 
-**Living catalogs** (not Audience — Audience stays in TEAM only): [`definitions.md`](definitions.md), [`naming.md`](naming.md), [`reuse.md`](reuse.md), [`descriptions.md`](descriptions.md).
+**Living catalogs:** [`definitions.md`](definitions.md) (terms and names), [`reuse.md`](reuse.md), [`CHANGELOG.md`](CHANGELOG.md) (cut log with each locked Description).
 
 
-**Packaging (CP-PACK):** System Tool disk packs live under `packages/tools/donna_tools/packs/` (`paths.tools`). Firm Skills stay under repo-root `skills/` (firm-*) and load via `packages/skills` (`donna_skills`, `paths.skills`). Do not mix System Tools into the Skills path. Admin System Tools ≠ Skills ≠ LA Debug. User-facing docs never teach System Tool ids.
-**Live Op Rules + Clean/Prune + Hard stops:** [`docs/internal/upgrade-instructions.md`](upgrade-instructions.md) (Operating rules (live) section). Do not invent a second process file for them.
+**Packaging (CP-PACK):** System Tool disk packs live under `packages/tools/donna_tools/packs/` (`paths.tools`). Firm Skills stay under repo-root `skills/` (firm-*) and load via `packages/skills` (`donna_skills`, `paths.skills`). Do not mix System Tools into the Skills path. Admin System Tools ≠ Skills ≠ LA Debug.
 
 ## Doc ownership
 
 | Audience | Files | Who commits on workbench |
 |---|---|---|
-| User-facing | `README.md`, `docs/internal/product-ui.md` (User surfaces), changelog (`docs/internal/CHANGELOG.md`) | Documenter |
-| Admin-facing (docs) | Admin sections in `docs/internal/product-ui.md`, `docs/internal/update-status.md` | Documenter |
+| User-facing | `README.md`, `docs/internal/product-ui.md` (User surfaces) | Documenter |
+| Admin-facing (docs) | Admin sections in `docs/internal/product-ui.md`, changelog (`docs/internal/CHANGELOG.md`) | Documenter |
+| Product rules and Reviewer checks | `docs/internal/product-rules.md` | Documenter, on the rule CoS locked with the user |
 | System Admin (host/deploy) | `docs/install-*.md` | Documenter |
 | Developer / architect | `docs/architecture.md`, `docs/api-surfaces.md`, `docs/configuration.md` | Developer, in the same ticket that changes the wiring |
 | UX spec | `docs/specs/` | Researcher MODE B only when asked |
 | Team process | this file, `.donna-team/` | CoS |
-| Standards catalogs | `docs/internal/definitions.md`, `naming.md`, `reuse.md`, `descriptions.md` | Documenter (with CoS on Description log) |
+| Standards catalogs | `docs/internal/definitions.md`, `reuse.md` | Documenter |
+| Docs index and archive | `docs/README.md`, `docs/archive/` | Documenter |
 
 Documenter does not edit architecture/API/config docs.
 Developer does not edit User-facing README / product-ui, or System Admin install docs, unless the ticket is a one-line fact fix and Documenter is not on the slice.
 
-## Licenses (building Donna)
+## Reviewer
 
-- **Block:** AGPL (do not vendor, do not paste, do not run as Donna server code).
-- **Warn CoS → user yes/no:** GPL v2/v3, LGPL, MPL-2.0 / EPL / CDDL, SSPL / Elastic / BSL / Commons Clause / Polyform, CC-BY-NC / NC weights, missing or unknown SPDX.
-- **No halt:** MIT, BSD, Apache-2.0 (keep NOTICE / copyright).
-- Mike OSS / AGPL legal-app trees: feel and capability reference only. Never a source tree.
+Reviewer grades the workbench diff against [product-rules.md → Reviewer checks](product-rules.md#reviewer-checks) at the tip being reviewed. Output the rubric only. Do not implement.
 
-## Reviewer gates
-
-FAIL:
-
-- Administration items in primary lawyer nav
-- Command Center is filters/tables instead of graphs-first
-- Visible composer chips other than: **Prompts, Playbook, Use Library, Fill PDF Form**
-
-WARN: license warn-class used without a user yes on record.
-
-Review on the workbench diff. Output the rubric only. Do not implement.
+Licences for building Donna: [product-rules.md → Licences](product-rules.md#licences).
 
 ## Ticket output shape
 
