@@ -2,7 +2,7 @@
 
 Donna is a **local-only** legal work application. It helps teams work matters with Matter Files, cited assistants, specialist workers, and optional Word insert/cite — on localhost, a private network, and/or Docker. Optional online providers stay **off** until an admin enables them. There is no silent cloud fallback.
 
-<img width="1920" height="974" alt="image" src="https://github.com/user-attachments/assets/3ba9cb8d-7383-4645-8a09-66a47d87edf4" />
+<img width="1772" height="928" alt="Donna-Home" src="https://github.com/user-attachments/assets/b4067407-4c3b-46a6-bd93-f09c404ca901" />
 
 ## What you get
 
