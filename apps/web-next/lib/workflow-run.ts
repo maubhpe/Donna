@@ -25,12 +25,34 @@ const STAGE_WORDS: Record<string, string> = {
 
 const MODEL_STAGES = new Set(["research", "draft", "produce"]);
 
-/** True when a stage did not do its job (mirrors the server's stage_failed). */
+const WRITE_STAGES = new Set(["draft", "produce"]);
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/**
+ * True when a stage's line reports a problem: it did not finish, a picked Skill or
+ * Tool was refused or off, a call could not be made, or Draft / Produce saved no file.
+ * The server stamps `problem` on each row (one source with its reply line); this
+ * fallback mirrors it for rows without the flag.
+ */
 export function stageFailed(step: Record<string, unknown>): boolean {
+  if (typeof step.problem === "boolean") return step.problem;
   const kind = String(step.kind || "");
-  if (MODEL_STAGES.has(kind)) return step.status !== "done";
+  const refusedSkill =
+    listOf(step.skills_refused).length > 0 ||
+    listOf(step.skill_results).some((sr) => Boolean(sr && typeof sr === "object" && (sr as { denied?: unknown }).denied));
+  if (MODEL_STAGES.has(kind)) {
+    if (step.status !== "done") return true;
+    if (refusedSkill || listOf(step.bound_tools_off).length > 0) return true;
+    if (step.web_refused || step.read_only_refused) return true;
+    if (WRITE_STAGES.has(kind) && listOf(step.outputs).length === 0) return true;
+    if (kind === "research") {
+      const runs = listOf(step.tool_runs) as Array<{ ok?: unknown }>;
+      if (listOf(step.tools_refused).length > 0 || runs.some((r) => r && r.ok === false)) return true;
+    }
+    return false;
+  }
   if (kind === "tabular_review") return Boolean(step.error);
-  return Boolean(step.denied) || step.ok === false;
+  return Boolean(step.denied) || step.ok === false || refusedSkill;
 }
 
 /** Heading word: "completed" only when every stage succeeded. */

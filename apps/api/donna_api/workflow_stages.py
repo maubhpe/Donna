@@ -555,8 +555,12 @@ def _web_bits(row: dict, runs: list[dict]) -> list[str]:
     return []
 
 
-def _research_bits(row: dict, summary: str) -> list[str]:
-    """What Research actually did: searched / read only when that call succeeded."""
+def _research_bits(row: dict, summary: str) -> tuple[list[str], bool]:
+    """What Research actually did (searched / read only when that call succeeded).
+
+    Returns (bits, problem): problem is True when a line says a call was refused or
+    did not work ("Couldn't …" / web off).
+    """
     runs = [r for r in row.get("tool_runs") or [] if isinstance(r, dict)]
     ok_tools = {r["tool"] for r in runs if r.get("ok")}
     searched = bool(ok_tools & SEARCH_TOOLS)
@@ -588,7 +592,9 @@ def _research_bits(row: dict, summary: str) -> list[str]:
     else:
         bits.append(f"It didn't search the Matter Files{not_libs}, and found nothing to report.")
     # Calls that were refused or did not work, said plainly (once per kind of call).
-    bits.extend(_web_bits(row, runs))
+    web = _web_bits(row, runs)
+    bits.extend(web)
+    problem = bool(web)
     refused = set(row.get("tools_refused") or [])
     worked = {COULD_NOT.get(t, "use a tool") for t in ok_tools}
     said: set[str] = set()
@@ -601,7 +607,8 @@ def _research_bits(row: dict, summary: str) -> list[str]:
         said.add(what)
         why = "it is turned off for this stage" if t in refused else "it did not work"
         bits.append(f"Couldn't {what}: {why}.")
-    return bits
+        problem = True
+    return bits, problem
 
 
 def stage_note(row: dict) -> str:
@@ -624,10 +631,31 @@ def _review_files(rows: list[dict]) -> int:
     return len(ids)
 
 
-def stage_line(i: int, row: dict) -> str:
-    """One User-facing line for a stage result (no System jargon)."""
+def _refused_skill_labels(row: dict) -> list[str]:
+    """Picked Skills that were refused (names when known, else the stored label)."""
+    labels = [str(x) for x in row.get("skills_refused") or [] if str(x or "").strip()]
+    if labels:
+        return labels
+    return [
+        str(sr.get("slug") or "")
+        for sr in row.get("skill_results") or []
+        if isinstance(sr, dict) and sr.get("denied") and str(sr.get("slug") or "").strip()
+    ]
+
+
+def stage_parts(i: int, row: dict) -> tuple[str, bool]:
+    """(User-facing line, problem) for one stage result.
+
+    problem is True whenever the line reports something the User asked for that did
+    not happen: the stage did not finish, a picked Skill or Tool was refused or off,
+    a "Couldn't …" line, or a Draft / Produce "No file was saved …" line. One source
+    for the line and the heading, so they cannot disagree.
+    """
     kind = str(row.get("kind") or "")
     name = plain_text(str(row.get("name") or KIND_LABEL.get(kind) or "Stage"))
+    skill_bits = [
+        f"Skill “{plain_text(label)}” is turned off, so it was not used." for label in _refused_skill_labels(row)
+    ]
     if kind in MODEL_STAGE_KINDS:
         saved = [plain_text(str(o.get("filename") or "")) for o in row.get("outputs") or []]
         if row.get("status") != "done":
@@ -635,56 +663,80 @@ def stage_line(i: int, row: dict) -> str:
             if saved:
                 return (
                     f"{i}. {name} — stopped partway. {error} "
-                    f"Saved to Matter Outputs before it stopped: {', '.join(saved)}."
+                    f"Saved to Matter Outputs before it stopped: {', '.join(saved)}.",
+                    True,
                 )
             if error == PARTWAY_TEXT:
-                return f"{i}. {name} — stopped partway. {error} No file was saved."
-            return f"{i}. {name} — not run. {error}"
+                return f"{i}. {name} — stopped partway. {error} No file was saved.", True
+            return f"{i}. {name} — not run. {error}", True
         bits: list[str] = []
+        problem = False
         summary = plain_text(_clean(row.get("text"), _MAX_SUMMARY))
         if kind == "research":
-            bits.extend(_research_bits(row, summary))
+            r_bits, r_problem = _research_bits(row, summary)
+            bits.extend(r_bits)
+            problem = problem or r_problem
         elif summary:
             bits.append(summary)
         if saved:
             bits.append("Saved to Matter Outputs: " + ", ".join(saved) + ".")
         elif kind in WRITE_STAGE_KINDS:
             bits.append(NO_FILE_TEXT.get(str(row.get("no_file_reason") or ""), "No file was saved."))
+            problem = True
         if kind == "research" and row.get("read_only_refused"):
             bits.append(READ_ONLY_TEXT)
+            problem = True
         if kind != "research":
-            bits.extend(_web_bits(row, [r for r in row.get("tool_runs") or [] if isinstance(r, dict)]))
-        for label in row.get("skills_refused") or []:
-            bits.append(f"Skill “{plain_text(label)}” is turned off, so it was not used.")
+            web = _web_bits(row, [r for r in row.get("tool_runs") or [] if isinstance(r, dict)])
+            bits.extend(web)
+            problem = problem or bool(web)
+        if skill_bits:
+            bits.extend(skill_bits)
+            problem = True
         for t in row.get("bound_tools_off") or []:
+            problem = True  # a picked tool (web included) was not used
             if t not in ADMIN_GATED_TOOLS:
                 bits.append(f"The picked tool ({TOOL_LABEL.get(t, 'tool')}) is turned off, so it was not used.")
-        return f"{i}. {name} — done. " + " ".join(bits) if bits else f"{i}. {name} — done."
+        line = f"{i}. {name} — done. " + " ".join(bits) if bits else f"{i}. {name} — done."
+        return line, problem
     if kind == "tabular_review":
         if row.get("error"):
-            return f"{i}. {name} — not run. The review columns could not be read."
+            return f"{i}. {name} — not run. The review columns could not be read.", True
         n = _review_files(row.get("rows") or [])
-        return f"{i}. {name} — reviewed {n} Matter File{'s' if n != 1 else ''}."
+        return f"{i}. {name} — reviewed {n} Matter File{'s' if n != 1 else ''}.", False
     if row.get("denied"):
-        return f"{i}. {name} — not allowed."
-    if row.get("skipped"):
-        return f"{i}. {name} — recorded."
-    return f"{i}. {name} — recorded."
+        return f"{i}. {name} — not allowed.", True
+    line = f"{i}. {name} — recorded."
+    if skill_bits:
+        return line + " " + " ".join(skill_bits), True
+    return line, row.get("ok") is False
 
 
-def stage_failed(row: dict) -> bool:
-    """True when a stage did not do its job (not run, stopped partway, or refused)."""
-    kind = str(row.get("kind") or "")
-    if kind in MODEL_STAGE_KINDS:
-        return row.get("status") != "done"
-    if kind == "tabular_review":
-        return bool(row.get("error"))
-    return bool(row.get("denied")) or row.get("ok") is False
+def stage_line(i: int, row: dict) -> str:
+    """One User-facing line for a stage result (no System jargon)."""
+    return stage_parts(i, row)[0]
+
+
+def stage_problem(row: dict) -> bool:
+    """True when the stage's line reports a problem (see stage_parts)."""
+    return stage_parts(1, row)[1]
+
+
+# Back-compat name (0.5.6 af05646): a stage "failed" now means any reported problem.
+stage_failed = stage_problem
+
+
+def mark_problems(results: list[dict]) -> list[dict]:
+    """Stamp each result row with `problem` (the web fallback reads it)."""
+    for r in results or []:
+        if isinstance(r, dict):
+            r["problem"] = stage_problem(r)
+    return results
 
 
 def run_heading(results: list[dict]) -> str:
-    """"completed" only when every stage succeeded; otherwise "finished with problems"."""
-    return HEAD_PROBLEMS if any(stage_failed(r) for r in results or []) else HEAD_OK
+    """"completed" only when every stage did what was asked; else "finished with problems"."""
+    return HEAD_PROBLEMS if any(stage_problem(r) for r in results or [] if isinstance(r, dict)) else HEAD_OK
 
 
 def run_reply(workflow_name: str, status: str, results: list[dict]) -> str:

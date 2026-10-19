@@ -961,13 +961,48 @@ def test_research_search_that_worked_names_libraries(factory, model, net, monkey
 # --- heading: "completed" only when every stage succeeded ---------------------------------
 
 
-@pytest.mark.parametrize("path", ["api", "worker"])
-def test_heading_completed_only_when_every_stage_succeeded(factory, model, net, monkeypatch, path) -> None:
+class CleanModel(StubModel):
+    """Every stage does what was asked: Research searches (no web call), Draft/Produce save."""
+
+    def __call__(self, *, messages, tools=None, **kw):
+        if self._stage(messages) == "research":
+            offered = sorted({t["function"]["name"] for t in (tools or [])})
+            self.calls.append({"stage": "research", "messages": [dict(m) for m in messages], "tools": offered})
+            if not any(m.get("role") == "tool" for m in messages):
+                return {"content": "", "tool_calls": [
+                    {"id": "r1", "name": "vault_search", "arguments": {"query": "governing law"}}]}
+            return {"content": f"“{CLAUSE}” It names Victoria.", "tool_calls": []}
+        return super().__call__(messages=messages, tools=tools, **kw)
+
+
+def _save_clean(factory) -> str:
+    """Screen-saved workflow whose picks are all on (Old Pack pick removed)."""
     wid = _save_like_screen(factory)
-    out = _api_run(factory, monkeypatch, wid) if path == "api" else _worker_run(factory, monkeypatch, wid, "run-ok")
-    assert out["reply"].startswith("Workflow **Governing law** completed.\n")
-    problems = out["run"]["problems"] if path == "api" else out["problems"]
+    _patch_binds(factory, wid, {"n-research": {"skills": ["au_governing_law"]}})
+    return wid
+
+
+def _run(factory, monkeypatch, path: str, wid: str, run_id: str) -> tuple[dict, bool]:
+    if path == "api":
+        out = _api_run(factory, monkeypatch, wid)
+        return out, out["run"]["problems"]
+    out = _worker_run(factory, monkeypatch, wid, run_id)
+    assert out["ok"] is True, out
+    return out, out["problems"]
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_heading_completed_only_when_every_stage_succeeded(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat_tools", CleanModel())
+    wid = _save_clean(factory)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-ok")
+    assert out["reply"].startswith("Workflow **Governing law** completed.\n"), out["reply"]
     assert problems is False
+    assert all(r["problem"] is False for r in out["results"])
+    assert "Couldn't" not in out["reply"] and "No file was saved" not in out["reply"]
+    assert "turned off" not in out["reply"]
 
 
 @pytest.mark.parametrize("path", ["api", "worker"])
@@ -1034,3 +1069,126 @@ def test_web_helper_heading_and_fallback_follow_stage_results() -> None:
     assert _ui_message(flagged, "W")["content"].startswith("Workflow **W** finished with problems.")
     review_err = {"results": [{"kind": "tabular_review", "error": "bad schema"}]}
     assert "finished with problems" in _ui_message(review_err, "W")["content"]
+
+
+
+# --- 0.5.6 fix: problems inside a finished stage flip the heading too ------------------
+
+
+def _assert_problem(out: dict, problems: bool, line_no: int, text: str) -> None:
+    assert out["reply"].startswith("Workflow **Governing law** finished with problems.\n"), out["reply"]
+    assert problems is True
+    assert text in _line(out["reply"], line_no), _line(out["reply"], line_no)
+    assert out["results"][line_no - 1]["problem"] is True
+    # The web helper shows the same heading, with the reply and in its fallback.
+    assert _ui_message(out, "Governing law")["content"] == out["reply"]
+    fallback = _ui_message({"results": out["results"]}, "Governing law")["content"]
+    assert fallback.startswith("Workflow **Governing law** finished with problems.")
+    assert not JARGON.search(out["reply"])
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_refused_skill_on_research_flips_heading(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat_tools", CleanModel())
+    wid = _save_like_screen(factory)  # Research picks AU Governing Law + Old Pack (Off)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-sk")
+    _assert_problem(out, problems, 2, "Skill “Old Pack” is turned off, so it was not used.")
+    assert "Couldn't" not in out["reply"]  # the skill is the only problem
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_refused_skill_on_record_only_stage_flips_heading(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat_tools", CleanModel())
+    wid = _save_clean(factory)
+    _patch_binds(factory, wid, {"n-ingest": {"skills": ["au_old_pack"]}})
+    out, problems = _run(factory, monkeypatch, path, wid, "run-ing")
+    _assert_problem(out, problems, 1, "1. Ingest — recorded. Skill “Old Pack” is turned off, so it was not used.")
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_couldnt_line_flips_heading(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+    from donna_api.sandbox import Sandbox, ToolResult
+
+    monkeypatch.setattr(Sandbox, "vault_search", lambda self, **_kw: ToolResult(ok=False, error="down"))
+    monkeypatch.setattr(llm, "complete_chat_tools", CleanModel())
+    wid = _save_clean(factory)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-cn")
+    _assert_problem(out, problems, 2, "Couldn't search the Matter Files: it did not work.")
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_web_off_line_flips_heading(factory, model, net, monkeypatch, path) -> None:
+    """Research asked for the web and was refused: "Couldn't search: web access is off."."""
+    wid = _save_clean(factory)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-web")
+    _assert_problem(out, problems, 2, ws.WEB_OFF_TEXT)
+    assert list(net) == []
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_no_file_line_flips_heading(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    class DraftTextOnly(CleanModel):
+        def __call__(self, *, messages, tools=None, **kw):
+            if self._stage(messages) == "draft":
+                self.calls.append({"stage": "draft", "messages": list(messages), "tools": []})
+                return {"content": "Here is a note.", "tool_calls": []}
+            return super().__call__(messages=messages, tools=tools, **kw)
+
+    monkeypatch.setattr(llm, "complete_chat_tools", DraftTextOnly())
+    wid = _save_clean(factory)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-nf")
+    _assert_problem(out, problems, 3, ws.NO_FILE_TEXT["no_tools"])
+    by = {r["kind"]: r for r in out["results"]}
+    assert by["draft"]["status"] == "done"  # finished, but did not do what was asked
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_picked_tool_turned_off_flips_heading(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    s = factory()
+    s.get(M.Skill, "sys-fill_pdf_form").enabled = False  # Produce picks Fill PDF Form; Admin turned it off
+    s.commit()
+    s.close()
+    monkeypatch.setattr(llm, "complete_chat_tools", CleanModel())
+    wid = _save_clean(factory)
+    out, problems = _run(factory, monkeypatch, path, wid, "run-off")
+    _assert_problem(out, problems, 5, "The picked tool (fill a PDF form) is turned off, so it was not used.")
+
+
+def test_picked_web_tool_off_counts_as_problem() -> None:
+    """A stored row whose picked web tool was off (never tried) is a problem too."""
+    row = {"kind": "draft", "name": "Draft", "status": "done", "outputs": [{"filename": "a.md"}],
+           "web_refused": True, "bound_tools_off": ["web_search"], "tools_refused": [], "tool_runs": []}
+    line, problem = ws.stage_parts(1, row)
+    assert ws.WEB_PICKED_OFF_TEXT in line and problem is True
+    assert ws.run_heading([row]) == ws.HEAD_PROBLEMS
+    row_no_flag = {k: v for k, v in row.items()}
+    assert "finished with problems" in _ui_message({"results": [row_no_flag]}, "W")["content"]
+
+
+def test_web_fallback_mirrors_server_for_rows_without_flag() -> None:
+    """workflow-run.ts fallback (rows from an older server, no `problem` stamp)."""
+    base = {"kind": "research", "name": "Research", "status": "done", "tool_runs": [{"tool": "vault_search", "ok": True}]}
+    cases = {
+        "ok": (base, "completed"),
+        "skill": (base | {"skills_refused": ["Old Pack"]}, "finished with problems"),
+        "couldnt": (base | {"tool_runs": [{"tool": "vault_search", "ok": False}]}, "finished with problems"),
+        "web": (base | {"web_refused": True}, "finished with problems"),
+        "nofile": ({"kind": "draft", "status": "done", "outputs": []}, "finished with problems"),
+        "ingest_skill": ({"kind": "ingest", "skill_results": [{"slug": "x", "denied": "off"}], "ok": True},
+                         "finished with problems"),
+    }
+    for label, (row, want) in cases.items():
+        got = _ui_message({"results": [row]}, "W")["content"]
+        assert got.startswith(f"Workflow **W** {want}."), (label, got)
+    # Server stamp wins when present.
+    assert _ui_message({"results": [base | {"problem": True}]}, "W")["content"].startswith(
+        "Workflow **W** finished with problems.")

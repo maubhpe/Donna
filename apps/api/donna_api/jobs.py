@@ -141,8 +141,10 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
             return {"ok": False, "error": "matter missing", "run_id": run_id}
         # Use Library choices made when the run was queued (see queue_workflow_run).
         library_keys = _payload_library_keys(payload)
-        results = execute_workflow_steps(
-            db, config, workflow, matter, actor, actor_id=actor_id, library_keys=library_keys
+        from donna_api.workflow_stages import mark_problems
+
+        results = mark_problems(
+            execute_workflow_steps(db, config, workflow, matter, actor, actor_id=actor_id, library_keys=library_keys)
         )
         run.status = "completed"
         run.result_json = json.dumps(results, default=str)
@@ -290,7 +292,19 @@ def execute_workflow_steps(
             continue
         slug = str(step.get("skill") or step.get("slug") or "")
         if not slug:
-            results.append({"kind": kind, "skipped": True, "instructions": instructions})
+            # Record-only stage (Ingest, record-only Review): check its picked Skills like the
+            # API run does, so a refused pick is reported (and flips the heading) here too.
+            refused: list[str] = []
+            for bound in _normalize_skill_binds(step.get("skills")):
+                bound_skill = db.query(Skill).filter(Skill.slug == bound).first()
+                try:
+                    assert_skill_runnable(bound_skill, actor, config)
+                except SkillDenied:
+                    refused.append((getattr(bound_skill, "name", "") or bound) if bound_skill is not None else bound)
+            row: dict = {"kind": kind, "name": step.get("name"), "skipped": True, "instructions": instructions}
+            if refused:
+                row["skills_refused"] = refused
+            results.append(row)
             continue
         skill = db.query(Skill).filter(Skill.slug == slug).first()
         try:

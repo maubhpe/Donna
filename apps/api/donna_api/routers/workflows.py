@@ -17,6 +17,7 @@ from donna_api.skills_exec import SkillDenied, assert_skill_runnable
 from donna_api.workflow_stages import (
     HEAD_PROBLEMS,
     MODEL_STAGE_KINDS,
+    mark_problems,
     plain_text,
     run_heading,
     run_model_stage,
@@ -450,12 +451,14 @@ def run_workflow(
             continue
 
         skill_results: list[dict] = []
+        skills_refused: list[str] = []
         for slug in skills:
             skill = db.query(Skill).filter(Skill.slug == slug).first()
             try:
                 assert_skill_runnable(skill, actor, config)
             except SkillDenied as exc:
                 skill_results.append({"slug": slug, "denied": str(exc)})
+                skills_refused.append((getattr(skill, "name", "") or slug) if skill is not None else slug)
                 continue
             skill_results.append({"slug": slug, "ok": True})
 
@@ -477,9 +480,11 @@ def run_workflow(
                 "skills": skills,
                 "instructions": instructions,
                 "skill_results": skill_results,
+                "skills_refused": skills_refused,
                 "ok": True,
             }
         )
+    mark_problems(results)
     run = WorkflowRun(workflow_id=w.id, matter_id=matter.id, status="completed", result_json=json.dumps(results, default=str))
     db.add(run)
     audit(db, actor.id, actor.org_id, "workflow.run", "workflow", w.id)
