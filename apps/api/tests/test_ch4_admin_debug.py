@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -232,11 +233,16 @@ def test_ch4_ui_nav_and_chip_locks() -> None:
     debug_idx = shell.find('go("admin-debug")')
     assert skills_idx > 0 and debug_idx > skills_idx
 
-    assert 'aria-label="Prompts"' in la
-    assert 'aria-label="Playbook"' in la
-    assert 'aria-label="Workflow"' in la
-    assert 'aria-label="Fill"' in la
-    assert 'aria-label="Preview"' in la
+    # Five-chip rule (product-rules.md → Composer chips, 0.5.4): order in the composer matches.
+    rules = (REPO / "docs" / "internal" / "product-rules.md").read_text()
+    rule_list = rules.split("## Composer chips", 1)[1].split("## ", 1)[0]
+    expected = re.findall(r"^\d+\. \*\*(.+?)\*\*", rule_list, flags=re.M)
+    assert expected == ["Prompts", "Playbook", "Workflow", "Use Library", "Fill PDF Form"]
+    chips = la.split('aria-label="Quick actions"', 1)[1].split("chat-composer-box", 1)[0]
+    found = re.findall(r'aria-label="(Prompts|Playbook|Workflow|Use Library|Fill PDF Form)"', chips)
+    assert found == expected
+    # Preview is not a chip and has no composer button (sheet parked in code).
+    assert 'aria-label="Preview"' not in la
     assert "Debug: {" in la or "Debug: {debugOn" in la
     assert 'className="donna-select-chip"\n            aria-label="Debug"' not in la
     assert "AdminDebug" not in la

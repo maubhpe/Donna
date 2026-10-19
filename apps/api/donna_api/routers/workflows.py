@@ -171,7 +171,10 @@ def _steps_from_graph(graph: dict | None) -> list[dict]:
         if kind in {"skills", "skill"}:
             kind = "skill"
         elif kind == "review":
-            kind = "tabular_review" if data.get("schema") else "review"
+            # A screen-built Review stage has no schema; its instructions become the
+            # review-table question. Neither → record-only as before.
+            has_question = data.get("schema") or _clean_instructions(data.get("instructions"))
+            kind = "tabular_review" if has_question else "review"
         elif kind in STAGE_KINDS:
             pass
         step: dict = {
@@ -357,6 +360,9 @@ def run_workflow(
     for step in steps:
         kind = str(step.get("kind") or "skill")
         instructions = _clean_instructions(step.get("instructions"))
+        if kind == "review" and not step.get("schema") and instructions:
+            # Saved before 0.5.4 T1c as record-only: run it as a review table on the instructions.
+            kind = "tabular_review"
         tools = _normalize_tool_binds(step.get("tools"))
         skills = _normalize_skill_binds(step.get("skills"))
         if step.get("skill"):

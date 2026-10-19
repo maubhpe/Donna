@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -89,18 +90,23 @@ def test_fill_pdf_form_lands_matter_outputs_only(db: Session, tmp_path: Path) ->
 def test_t4_docs_chip_and_bytes_locks() -> None:
     root = Path(__file__).resolve().parents[3]
     product = (root / "docs" / "internal" / "product-ui.md").read_text()
-    assert "**Fill**" in product and "**Preview**" in product
+    assert "**Fill PDF Form**" in product and "**Preview** is not a chip" in product
     assert "Debug is toolbar chrome" in product
     api = (root / "docs" / "api-surfaces.md").read_text()
     assert "/bytes" in api
     assert "fill_pdf_form" in api
     assert "POST /v1/tools/invoke" in api or "tools/invoke" in api
     la = (root / "apps" / "web-next" / "lib" / "legal-assistant.tsx").read_text()
-    assert 'aria-label="Fill"' in la
-    assert 'aria-label="Preview"' in la
-    assert 'aria-label="Prompts"' in la
-    assert 'aria-label="Playbook"' in la
-    assert 'aria-label="Workflow"' in la
+    # Five-chip rule (product-rules.md → Composer chips, 0.5.4): order in the composer matches.
+    rules = (root / "docs" / "internal" / "product-rules.md").read_text()
+    rule_list = rules.split("## Composer chips", 1)[1].split("## ", 1)[0]
+    expected = re.findall(r"^\d+\. \*\*(.+?)\*\*", rule_list, flags=re.M)
+    assert expected == ["Prompts", "Playbook", "Workflow", "Use Library", "Fill PDF Form"]
+    chips = la.split('aria-label="Quick actions"', 1)[1].split("chat-composer-box", 1)[0]
+    found = re.findall(r'aria-label="(Prompts|Playbook|Workflow|Use Library|Fill PDF Form)"', chips)
+    assert found == expected
+    # Preview is not a chip and has no composer button (sheet parked in code).
+    assert 'aria-label="Preview"' not in la
     assert "Debug: {" in la or 'Debug: {debugOn' in la
     # Debug must remain toolbar chrome, not a donna-select-chip labelled Debug
     assert "aria-label=\"Debug\"" not in la or 'className="donna-select-chip"\n            aria-label="Debug"' not in la

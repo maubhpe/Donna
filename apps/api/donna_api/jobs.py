@@ -169,6 +169,9 @@ def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter
     for step in steps:
         kind = str(step.get("kind") or "skill")
         instructions = str(step.get("instructions") or "").strip()[:4000]
+        if kind == "review" and not step.get("schema") and instructions:
+            # Screen-built Review stage: its instructions are the review-table question.
+            kind = "tabular_review"
         if kind == "tabular_review":
             schema = step.get("schema") or []
             try:
