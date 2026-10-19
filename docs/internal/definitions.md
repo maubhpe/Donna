@@ -18,9 +18,10 @@ Roles and who sees what: [product-rules.md](product-rules.md#roles-and-who-sees-
 | **Skills** | Firm or User skill catalog (Enable/Disable, inherit, import). Firm packs: repo-root `skills/` (firm-*); loader `packages/skills`. Separate from System Tools. | User / Admin | calling them Tools; putting System Tool packs under the Skills path |
 | **Review Tables** | Same questions across a set of Matter Files; each cell aims for a verified quote + place. | User | Tabular Review (rail stays gone); primary+correlate enrich-only |
 | **source row** | Review Tables row answering columns about one Matter File. | User | — |
-| **Library compare** | Optional second row for a Matter File: check against ≤1 Library document (agree / challenge / negate). Matter File stays the subject. | User | equal-weight dual-doc enrich |
+| **Library Compare** | Third default Review Tables column: plain instruction "Highlight challenges in the matter file considering the selected Library", no Skill. Reads the Libraries set on its Library button. | User | per-file compare; Library compare row |
+| **column Library button** | Per-column Review Tables control: **Library: None** (default) / **All** / **Some** (opens the shared Library checklist; shows **Library: <names>**). Each column's run reads only its own Libraries. | User | per-file Library picker |
 | **column action** | What fills a Review Tables column — bound **Skill** or plain instruction (User). System Tools stay behind the scenes. | User | Tool / skill; `Tool · {slug}` on User binds |
-| **Compare** | Firm Skill used for Library-compare rows (agree / challenge / negate with quotes + places). | User | System Tool name on the bind |
+| **Compare** | What a Review Tables cell checked against a Library shows: agree / challenge / negate, with quotes + places from both the Matter File and the Library. | User | System Tool name on the bind; separate compare row |
 | **file type · size** | Short human file label on lists (e.g. `DOCX · 240 KB`). Not raw MIME. | User | raw MIME (`application/vnd…`), bare byte counts |
 | **place** / **quote location** | Where a quote sits in the source (e.g. `nda.pdf · Page 2`, Section, Slide, Library). With **Debug Off**, no File/Library/Thread IDs. Cite anchors and IDs stay System-internal / Debug On. | User | pin, span; File/Library/Thread IDs (Debug Off) |
 | **LA Debug** | Legal Assistant composer **Debug: On/Off** chrome (extra run detail). Not a composer chip; not Administration → Debug. | User (chrome) | one "Debug" for both |

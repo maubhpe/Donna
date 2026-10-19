@@ -15,7 +15,7 @@ Workflows are sequenced matter work on a **visual canvas**: edit nodes/edges, sa
 3. **Libraries** — opt-in firm shelf, picked in the Legal Assistant composer (not the matter bar); None / a chosen few / All, multi-select checkboxes
 4. **Matters** — open matter context; every workflow run is matter-scoped
 5. **Agent** — Legal Assistant plans/coordinates; Specialist Worker answers only to LA (never face the user)
-6. **Skills** — user/firm catalog packs; **SPDX MIT / Apache / BSD only** (no AGPL)
+6. **Skills** — user/firm catalog packs; same licence rule as all other code ([product rules → Licences](../internal/product-rules.md#licences))
 
 ## UI (current)
 

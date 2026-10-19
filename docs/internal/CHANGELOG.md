@@ -6,6 +6,19 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.3 (2026-10-19)
+
+Cut: REVIEW-TABLES UPLIFT (branch `review-tables-uplift`). Audience: User.
+
+- **Cleaner table list.** Review Tables tiles show just the table name.
+- **Delete a table.** A **Delete** button sits next to **Export** and **Run review**. It asks "Delete <name>? This cannot be undone." with the same in-app tile as Matters and Libraries. If it fails you see why, or "Could not delete this table".
+- **Simpler Matter Files.** Picking files is now just a list of checkboxes. The per-file Library compare picker is gone.
+- **Three starting columns.** A new table starts with **Extract**, **Risk** and **Library Compare**. Library Compare asks Donna to "Highlight challenges in the matter file considering the selected Library" and uses no Skill.
+- **Each column picks its own Libraries.** Every column has a **Library** button: **Library: None** (the default), **Library: All**, or **Some**, which opens a checklist and then shows the names you picked. Each column reads only its own Libraries when the review runs. Cells checked against a Library say whether it agrees, challenges or negates the Matter File, with quotes and places from both, and the run note says how many cells were checked against a Library.
+- **One Library checklist.** The Assistant's **Use Library** menu now uses the same checklist, and shows "No Libraries yet" when the firm has none.
+- **Old compare rows.** Compare rows made the old per-file way are hidden, and they are cleared the next time you run that table.
+- **Licence rule for Skills.** MPL and EPL now join GPL, SSPL-class and unknown licences on the list that needs a yes before use. Imported Skills follow the same licence rule as all other code, instead of being limited to MIT, Apache and BSD.
+
 ## 0.5.2 (2026-10-19)
 
 Cut: PCAI-REMOVE (branch `pcai-remove`). Audience: Admin.

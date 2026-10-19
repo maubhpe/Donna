@@ -105,9 +105,11 @@ Donna (the product) and the team building it never do these without the user nam
 
 ## Licences
 
-Block AGPL. Unchanged LGPL libraries used as separate dependencies are OK. Changing LGPL code or copying it into Donna needs the user's yes. GPL, SSPL-class and unknown SPDX get a warning and wait for yes/no.
+Block AGPL. Unchanged LGPL libraries used as separate dependencies are OK. Changing LGPL code or copying it into Donna needs the user's yes. GPL, MPL, EPL, SSPL-class and unknown SPDX get a warning and wait for yes/no.
 
 MIT, BSD and Apache-2.0 need no stop (keep NOTICE and copyright). Donna itself stays Apache-2.0.
+
+Imported Skills follow the same licence rule as all other code: AGPL is blocked, the warn list above waits for yes/no, and the rest need no stop.
 
 ## Reviewer checks
 
