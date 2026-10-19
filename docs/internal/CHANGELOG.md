@@ -6,6 +6,18 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.5 (2026-10-19)
+
+Cut: WORKFLOW STAGE INSTRUCTIONS (branch `workflow-stage-run`). Audience: User.
+
+- **Research, Draft and Produce now do the work.** These stages run on your local model and follow the stage's **Instructions (ad-hoc)** and any Tool or Skill picked on that stage. This works whether the workflow is started from the Assistant or runs in the background.
+- **Research stays inside Donna.** It reads the Matter Files and the Libraries you chose under **Use Library**. It doesn't use the web unless an Administrator has turned web access on. If it asks for the web while it's off, the reply says it used only the Matter Files and chosen Libraries.
+- **Draft and Produce save to Matter Outputs.** Their files land in **Matter Outputs**. Library files are never changed.
+- **Plain run reply.** Starting a workflow from the **Workflow** chip gives one plain line per stage, with download chips for any saved files.
+- **Says so when it can't.** With no model set up, the stage says "No model is set up to run this stage. Ask an Admin to choose one under Administration → Models." and saves nothing. If the model can't be reached, the stage says it did not run. If the model doesn't use tools, no file is saved and the line says "No file was saved."
+- **Unchanged.** **Review** stages still ask their instructions of the Matter Files. **Ingest** (file intake) still just keeps its instructions as a note.
+- **Testing note.** This was tested with a stand-in model only; no run on a live model has been verified yet.
+
 ## 0.5.4 (2026-10-19)
 
 Cut: WORKFLOWS UPLIFT (branch `workflows-uplift`). Audience: User.
