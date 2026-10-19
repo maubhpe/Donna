@@ -48,8 +48,8 @@ Public web is allowed for published sources. Do not upload local files to the pu
 ## Talk path
 
 User talks only to CoS.
-Handoffs are direct messages, in this order: CoS → PM → specialist.
-Reports go back the same way: specialist → PM → CoS.
+Handoffs are direct messages. CoS → PM → specialist for big multi-ticket cuts; fixes, hotfixes and small follow-ups go CoS → specialist, and reports come straight back to CoS.
+On big cuts, reports go back the same way: specialist → PM → CoS.
 The Project Donna channel is a log only. No bot acts on a channel post.
 
 ## CoS memory
@@ -161,7 +161,7 @@ Licences for building Donna: [product-rules.md → Licences](product-rules.md#li
 
 ## Ticket output shape
 
-Specialists report to PM by direct message, short, then post a short log copy in the Project Donna channel:
+Specialists report to PM by direct message (to CoS on fixes, hotfixes and small follow-ups), short, then post a short log copy in the Project Donna channel:
 
 - Developer: files touched; what a User can now do; how to run the slice on the workbench; open risks
 - Documenter: files touched; what a User (or Admin / System Admin, if that audience) can now do; open doc gaps
