@@ -73,7 +73,7 @@ class ImportIn(BaseModel):
     name: str | None = None
     # user (default) | firm (admin + explicit only)
     scope: str | None = None
-    # Optional license override when front matter omits it (still must be allowlisted).
+    # Optional licence when front matter omits it (same licence rule applies).
     license: str | None = None
     # Folder-like pack: list of {name|path, content} including SKILL.md (+ optional pack.yaml).
     files: list[PackFileIn] | None = None
@@ -384,6 +384,27 @@ def _upsert_imported_skill(
     return s
 
 
+LICENCE_APPROVALS_KEY = "skills.licence_approvals"
+
+
+def licence_approvals(db: Session, config: dict | None) -> frozenset[str]:
+    """Skill ids an Admin approved despite a licence that needs a yes (never AGPL).
+
+    Union of donna.yaml ``skills.licence_approvals`` (list) and the Administration
+    settings row ``skills.licence_approvals`` (JSON list or comma text, written via
+    ``PUT /v1/admin/settings``). Both default empty.
+    """
+    from donna_skills.license import normalize_approvals
+
+    from donna_api.models import SystemSetting
+
+    conf_skills = (config or {}).get("skills") or {}
+    from_config = normalize_approvals(conf_skills.get("licence_approvals") if isinstance(conf_skills, dict) else None)
+    row = db.get(SystemSetting, LICENCE_APPROVALS_KEY)
+    from_db = normalize_approvals(row.value if row is not None else None)
+    return from_config | from_db
+
+
 @router.post("/skills/import")
 def import_skill(
     body: ImportIn,
@@ -391,11 +412,14 @@ def import_skill(
     actor: Actor = Depends(require_role("lawyer")),
     config: dict = Depends(settings_dep),
 ) -> dict:
-    """Thin local pack / SKILL.md import with SPDX allowlist. No remote catalogs.
+    """Thin local pack / SKILL.md import under the product licence rule. No remote catalogs.
 
     Accepts a single SKILL.md, multi-document markdown pack, or folder-like `files`.
-    Requires license/SPDX (MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause). Rejects
-    missing, unknown, AGPL/GPL, Proprietary. AussieAgentsSkills waits on SPDX.
+    MIT / BSD / Apache-2.0 (and unchanged LGPL with ``license_modified: false``) import.
+    AGPL is always refused. GPL, MPL, EPL, SSPL-class, modified/unstated LGPL and
+    unknown or missing SPDX are refused until an Admin approves that Skill id in
+    ``skills.licence_approvals`` (Administration settings or donna.yaml).
+    Admins see the licence in the error; Users get plain language only.
     """
     try:
         from donna_skills.license import LicenseDenied
@@ -404,10 +428,12 @@ def import_skill(
         raise HTTPException(status_code=500, detail="skills pack library unavailable") from exc
 
     scope = _resolve_import_scope(body.scope, actor)
+    approvals = licence_approvals(db, config)
     try:
         if body.files:
             pack = parse_local_pack_files(
-                [{"name": f.name or f.path, "path": f.path or f.name, "content": f.content} for f in body.files]
+                [{"name": f.name or f.path, "path": f.path or f.name, "content": f.content} for f in body.files],
+                approvals,
             )
         elif (body.markdown or "").strip():
             md = body.markdown
@@ -422,11 +448,15 @@ def import_skill(
                         "---\n\n"
                         + md
                     )
-            pack = parse_local_pack_markdown(md)
+            pack = parse_local_pack_markdown(md, approvals)
         else:
             raise HTTPException(status_code=400, detail="markdown or files required")
     except LicenseDenied as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # Admin-facing text may name the licence; Users get plain language only.
+        detail = str(exc) if actor.has("app_admin") else exc.user_message
+        audit(db, actor.id, actor.org_id, f"skill.import.licence_{exc.klass}", "skill")
+        db.commit()
+        raise HTTPException(status_code=400, detail=detail) from exc
     except HTTPException:
         raise
     except Exception as exc:

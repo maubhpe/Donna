@@ -4,7 +4,7 @@ Local pack format (N3):
   - folder of SKILL.md files (optional pack.yaml / pack.yml / manifest.yaml with license), or
   - multi-file markdown pack (concatenated SKILL.md documents and/or a leading pack manifest).
 
-License / SPDX is required on each skill or inherited from the pack manifest.
+Licence / SPDX comes from each skill or the pack manifest; see donna_skills.license for the rule.
 AussieAgentsSkills catalog import waits on SPDX clearance — not pasted or fetched here.
 """
 
@@ -19,6 +19,7 @@ from donna_skills.license import (
     LicenseDenied,
     assert_allowed_license,
     extract_license_field,
+    parse_modified_flag,
 )
 
 CLOSED_DEFAULTS = {"read_matter_files", "search_vault", "cite_sources", "write_deliverable", "produce_office"}
@@ -216,18 +217,37 @@ def apply_pack_license(skill: dict[str, Any], pack_meta: dict[str, Any] | None) 
     return out
 
 
-def validate_import_license(skill: dict[str, Any], pack_meta: dict[str, Any] | None = None) -> str:
-    """Require allowlisted SPDX on skill or pack manifest. Fail closed."""
+def validate_import_license(
+    skill: dict[str, Any],
+    pack_meta: dict[str, Any] | None = None,
+    approvals: frozenset[str] | set[str] | None = None,
+) -> str:
+    """Apply the product licence rule to a Skill (licence from Skill or pack manifest).
+
+    ``approvals`` = Skill ids/slugs an Admin approved (lifts the warn class, never AGPL).
+    LGPL passes only when the Skill or pack manifest says ``license_modified: false``.
+    """
     merged = apply_pack_license(skill, pack_meta)
-    source = f"skill {merged.get('slug') or merged.get('name') or '(unnamed)'}"
-    return assert_allowed_license(merged.get("license"), source=source)
+    slug = str(merged.get("slug") or "").strip()
+    source = f"skill {slug or merged.get('name') or '(unnamed)'}"
+    modified = parse_modified_flag(merged.get("meta") or {})
+    if modified is None:
+        modified = parse_modified_flag(pack_meta or {})
+    approved = bool(slug) and slug.lower() in (approvals or frozenset())
+    return assert_allowed_license(
+        merged.get("license"),
+        source=source,
+        skill_slug=slug,
+        approved=approved,
+        modified=modified,
+    )
 
 
-def parse_local_pack_markdown(markdown: str) -> dict[str, Any]:
+def parse_local_pack_markdown(markdown: str, approvals: frozenset[str] | None = None) -> dict[str, Any]:
     """Parse a single- or multi-skill markdown pack (local only).
 
     Returns {pack_meta, skills: [parsed skill dicts with license resolved]}.
-    Raises LicenseDenied if any member lacks an allowlisted license.
+    Raises LicenseDenied if any member's licence is blocked or awaits Admin approval.
     """
     pack_meta, raw_docs = split_skill_documents(markdown)
     if not raw_docs:
@@ -237,7 +257,7 @@ def parse_local_pack_markdown(markdown: str) -> dict[str, Any]:
     for doc in raw_docs:
         parsed = parse_skill_md(doc)
         merged = apply_pack_license(parsed, pack_meta)
-        lic = validate_import_license(merged, pack_meta)
+        lic = validate_import_license(merged, pack_meta, approvals)
         merged["license"] = lic
         # Preserve original markdown for storage when it had front matter
         if merged.get("raw_markdown"):
@@ -253,7 +273,7 @@ def parse_local_pack_markdown(markdown: str) -> dict[str, Any]:
     return {"pack_meta": pack_meta or {}, "skills": skills}
 
 
-def load_local_pack_folder(root: str | Path) -> dict[str, Any]:
+def load_local_pack_folder(root: str | Path, approvals: frozenset[str] | None = None) -> dict[str, Any]:
     """Load a local folder pack: */SKILL.md plus optional pack manifest. No network."""
     base = Path(root)
     if not base.is_dir():
@@ -279,7 +299,7 @@ def load_local_pack_folder(root: str | Path) -> dict[str, Any]:
     for doc in skill_docs:
         parsed = parse_skill_md(doc)
         merged = apply_pack_license(parsed, pack_meta)
-        lic = validate_import_license(merged, pack_meta)
+        lic = validate_import_license(merged, pack_meta, approvals)
         merged["license"] = lic
         merged["import_markdown"] = doc if doc.lstrip().startswith("---") else render_skill_md(
             {**merged, "enabled": merged.get("enabled_default")}
@@ -288,7 +308,9 @@ def load_local_pack_folder(root: str | Path) -> dict[str, Any]:
     return {"pack_meta": pack_meta or {}, "skills": skills}
 
 
-def parse_local_pack_files(files: list[dict[str, str]]) -> dict[str, Any]:
+def parse_local_pack_files(
+    files: list[dict[str, str]], approvals: frozenset[str] | None = None
+) -> dict[str, Any]:
     """Parse an uploaded folder-like file list: [{name|path, content}, ...]. Local only.
 
     Recognizes pack.yaml / manifest and any path ending in SKILL.md.
@@ -312,14 +334,14 @@ def parse_local_pack_files(files: list[dict[str, str]]) -> dict[str, Any]:
             skill_docs.append(content)
     if not skill_docs and len(files or []) == 1:
         # Single pasted/uploaded markdown treated as pack markdown
-        return parse_local_pack_markdown((files or [])[0].get("content") or "")
+        return parse_local_pack_markdown((files or [])[0].get("content") or "", approvals)
     if not skill_docs:
         raise LicenseDenied("pack contains no SKILL.md files")
     skills: list[dict[str, Any]] = []
     for doc in skill_docs:
         parsed = parse_skill_md(doc)
         merged = apply_pack_license(parsed, pack_meta)
-        lic = validate_import_license(merged, pack_meta)
+        lic = validate_import_license(merged, pack_meta, approvals)
         merged["license"] = lic
         merged["import_markdown"] = doc if doc.lstrip().startswith("---") else render_skill_md(
             {**merged, "enabled": merged.get("enabled_default")}
