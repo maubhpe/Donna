@@ -44,8 +44,9 @@ Public web is allowed for published sources. Do not upload local files to the pu
 ## Talk path
 
 User talks only to CoS.
-PM and specialists work in the Project Donna channel only.
-If a specialist is in a DM: move the work to that channel before writing.
+Handoffs are direct messages, in this order: CoS → PM → specialist.
+Reports go back the same way: specialist → PM → CoS.
+The Project Donna channel is a log only. No bot acts on a channel post.
 
 ## CoS memory
 
@@ -165,7 +166,7 @@ Review on the workbench diff. Output the rubric only. Do not implement.
 
 ## Ticket output shape
 
-Specialists post in-channel, short:
+Specialists report to PM by direct message, short, then post a short log copy in the Project Donna channel:
 
 - Developer: files touched; what a User can now do; how to run the slice on the workbench; open risks
 - Documenter: files touched; what a User (or Admin / System Admin, if that audience) can now do; open doc gaps
@@ -176,5 +177,6 @@ Specialists post in-channel, short:
 ## Stops
 
 Specialists: two failed attempts, then notify PM (or CoS if no PM on the slice).
+PM: if a specialist goes silent, re-ping them once by direct message, then tell CoS.
 CoS: three failed attempts, then ask the user.
 Never paste keys or tokens into chat.
