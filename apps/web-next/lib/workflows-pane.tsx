@@ -26,6 +26,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { ConfirmDeleteTile } from "./confirm-delete-tile";
 import { api } from "./api";
 import { queryKeys } from "./query";
 import type { MatterRow } from "./recents";
@@ -69,6 +71,7 @@ type WorkflowStep = {
   node_id?: string;
   tools?: string[];
   skills?: string[];
+  instructions?: string;
 };
 
 type WorkflowGraph = {
@@ -95,6 +98,8 @@ type TileData = {
   schema?: unknown;
   tools?: string[];
   skills?: string[];
+  /** Ad-hoc instructions saved with the workflow and fed into this stage's run. */
+  instructions?: string;
 };
 
 type ClosedToolRow = {
@@ -115,8 +120,8 @@ type SkillRow = {
   scope?: string;
 };
 
-type Density = "compact" | "comfortable";
-type CanvasStyle = "classic" | "new";
+/** Shown in the right pane when no workflow is selected (exact User copy). */
+export const WORKFLOWS_EMPTY_PANE = "Create, Select, or Delete a Workflow";
 
 function Err({ text }: { text: string }) {
   return text ? (
@@ -190,6 +195,7 @@ function graphFromSteps(steps: WorkflowStep[]): WorkflowGraph {
         schema: s.schema,
         tools: asStringList(s.tools),
         skills,
+        instructions: typeof s.instructions === "string" ? s.instructions : "",
       } satisfies TileData,
     };
   });
@@ -249,8 +255,6 @@ function CanvasEditor({
   setEdges,
   onNodesChange,
   onEdgesChange,
-  density,
-  canvasStyle,
   onSelectNode,
 }: {
   initial: WorkflowGraph;
@@ -261,8 +265,6 @@ function CanvasEditor({
   setEdges: ReturnType<typeof useEdgesState>[1];
   onNodesChange: ReturnType<typeof useNodesState>[2];
   onEdgesChange: ReturnType<typeof useEdgesState>[2];
-  density: Density;
-  canvasStyle: CanvasStyle;
   onSelectNode: (id: string) => void;
 }) {
   useEffect(() => {
@@ -308,12 +310,10 @@ function CanvasEditor({
       elementsSelectable
       deleteKeyCode={["Backspace", "Delete"]}
       className="wf-canvas"
-      data-density={density}
-      data-style={canvasStyle}
     >
       <Background
         variant={BackgroundVariant.Dots}
-        gap={density === "compact" ? 14 : 20}
+        gap={14}
         size={1}
         color="var(--border)"
       />
@@ -329,6 +329,7 @@ function StageBindPanel({
   skillOptions,
   onChangeBinds,
   onRename,
+  onInstructions,
   onRemove,
 }: {
   node: Node | null;
@@ -336,6 +337,7 @@ function StageBindPanel({
   skillOptions: SkillRow[];
   onChangeBinds: (nodeId: string, tools: string[], skills: string[]) => void;
   onRename: (nodeId: string, label: string) => void;
+  onInstructions: (nodeId: string, instructions: string) => void;
   onRemove: (nodeId: string) => void;
 }) {
   if (!node) {
@@ -361,11 +363,7 @@ function StageBindPanel({
   }
 
   return (
-    <div className="wf-bind-panel" aria-label={`Binds for ${TILE_LABEL[tile]}`}>
-      <div className="wf-bind-head">
-        <strong>{TILE_LABEL[tile]}</strong>
-        <span className="muted">{bindSummary(data)}</span>
-      </div>
+    <div className="wf-bind-panel" aria-label={`Stage ${data.label || TILE_LABEL[tile]}`}>
       <div className="wf-stage-edit">
         <label className="field wf-stage-name-field">
           <span className="sr-only">Stage name</span>
@@ -380,6 +378,16 @@ function StageBindPanel({
           Remove
         </Button>
       </div>
+      <label className="field wf-stage-instructions">
+        Instructions (ad-hoc)
+        <Textarea
+          value={data.instructions || ""}
+          onChange={(e) => onInstructions(node.id, e.target.value)}
+          rows={2}
+          placeholder="What should this stage do on the Matter?"
+          aria-label="Stage instructions"
+        />
+      </label>
       <div className="wf-bind-cols">
         <fieldset className="wf-bind-group">
           <legend>Tools</legend>
@@ -438,16 +446,12 @@ function WorkflowCanvasBody({
   detail,
   matters,
   onSaved,
-  density,
-  canvasStyle,
   closedTools,
   skillOptions,
 }: {
   detail: WorkflowRow;
   matters: MatterRow[];
   onSaved: (w: WorkflowRow) => void;
-  density: Density;
-  canvasStyle: CanvasStyle;
   closedTools: ClosedToolRow[];
   skillOptions: SkillRow[];
 }) {
@@ -512,7 +516,7 @@ function WorkflowCanvasBody({
   function addTile(tile: TileType) {
     const id = newNodeId();
     const offset = nodes.length;
-    const gap = density === "compact" ? 24 : 36;
+    const gap = 24;
     setNodes((nds) => [
       ...nds,
       {
@@ -524,6 +528,7 @@ function WorkflowCanvasBody({
           kind: tile,
           tools: [],
           skills: [],
+          instructions: "",
         } satisfies TileData,
       },
     ]);
@@ -551,6 +556,20 @@ function WorkflowCanvasBody({
         nds.map((n) => {
           if (n.id !== nodeId) return n;
           const data = { ...(n.data as TileData), label };
+          return { ...n, data };
+        }),
+      );
+      markDirty();
+    },
+    [setNodes],
+  );
+
+  const onStageInstructions = useCallback(
+    (nodeId: string, instructions: string) => {
+      setNodes((nds) =>
+        nds.map((n) => {
+          if (n.id !== nodeId) return n;
+          const data = { ...(n.data as TileData), instructions };
           return { ...n, data };
         }),
       );
@@ -629,7 +648,7 @@ function WorkflowCanvasBody({
   }
 
   return (
-    <div className="wf-editor" data-density={density} data-style={canvasStyle}>
+    <div className="wf-editor">
       <form className="wf-toolbar" onSubmit={(e) => void onSave(e)}>
         <div className="wf-toolbar-main">
           <label className="field wf-name-field">
@@ -706,8 +725,6 @@ function WorkflowCanvasBody({
             setEdges={setEdges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
-            density={density}
-            canvasStyle={canvasStyle}
             onSelectNode={setSelectedNodeId}
           />
         </ReactFlowProvider>
@@ -718,6 +735,7 @@ function WorkflowCanvasBody({
         skillOptions={skillOptions}
         onChangeBinds={onChangeBinds}
         onRename={onRenameStage}
+        onInstructions={onStageInstructions}
         onRemove={onRemoveStage}
       />
       <Err text={error} />
@@ -774,8 +792,9 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
   const [selected, setSelected] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
-  const [density, setDensity] = useState<Density>("compact");
-  const [canvasStyle, setCanvasStyle] = useState<CanvasStyle>("new");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const listQuery = useQuery({
     queryKey: queryKeys.workflows.all,
@@ -863,11 +882,39 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
         }),
       });
       await qc.invalidateQueries({ queryKey: queryKeys.workflows.all });
-      setSelected(r.workflow.id);
+      selectWorkflow(r.workflow.id);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "create failed");
     } finally {
       setCreating(false);
+    }
+  }
+
+  function selectWorkflow(id: string) {
+    setSelected(id);
+    setConfirmDelete(false);
+    setDeleteError("");
+  }
+
+  async function onDelete() {
+    if (!selected) return;
+    const id = selected;
+    setDeletePending(true);
+    setDeleteError("");
+    try {
+      await api(`/workflows/${id}`, { method: "DELETE" });
+      // Drop it from the list right away, then refetch so a reload agrees.
+      qc.setQueryData<WorkflowRow[]>(queryKeys.workflows.all, (prev) =>
+        Array.isArray(prev) ? prev.filter((w) => w.id !== id) : prev,
+      );
+      qc.removeQueries({ queryKey: queryKeys.workflows.detail(id) });
+      setConfirmDelete(false);
+      setSelected("");
+      await qc.invalidateQueries({ queryKey: queryKeys.workflows.all });
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Could not delete this workflow");
+    } finally {
+      setDeletePending(false);
     }
   }
 
@@ -876,37 +923,41 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
     void qc.invalidateQueries({ queryKey: queryKeys.workflows.detail(w.id) });
   }
 
+  const selectedName = rows.find((w) => w.id === selected)?.name || detail?.name || "Workflow";
+
   if (loading) return <p className="muted">Loading</p>;
   if (error) return <Err text={error} />;
 
   return (
-    <div className="history-layout workflows-layout wf-layout" data-density={density} data-style={canvasStyle}>
+    <div className="history-layout workflows-layout wf-layout">
       <div className="stack history-list">
         <div className="row wf-list-head">
           <Button type="button" size="sm" disabled={creating} onClick={() => void onCreate()}>
             {creating ? "…" : "New"}
           </Button>
-          <div className="wf-view-controls" role="group" aria-label="Canvas view">
-            <Button
-              type="button"
-              size="sm"
-              variant={density === "compact" ? "default" : "secondary"}
-              aria-pressed={density === "compact"}
-              onClick={() => setDensity(density === "compact" ? "comfortable" : "compact")}
-            >
-              Density
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={canvasStyle === "new" ? "default" : "secondary"}
-              aria-pressed={canvasStyle === "new"}
-              onClick={() => setCanvasStyle(canvasStyle === "new" ? "classic" : "new")}
-            >
-              New Style
-            </Button>
-          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={!selected || deletePending || confirmDelete}
+            onClick={() => {
+              setDeleteError("");
+              setConfirmDelete(true);
+            }}
+            aria-label={selected ? `Delete ${selectedName}` : "Delete"}
+          >
+            Delete
+          </Button>
         </div>
+        {confirmDelete && selected ? (
+          <ConfirmDeleteTile
+            name={selectedName}
+            pending={deletePending}
+            onConfirm={() => void onDelete()}
+            onCancel={() => setConfirmDelete(false)}
+          />
+        ) : null}
+        <Err text={deleteError} />
         <Err text={createError} />
         {rows.length === 0 ? (
           <p className="muted">None</p>
@@ -920,7 +971,7 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
                   <button
                     className={selected === w.id ? "matter-card on" : "matter-card"}
                     type="button"
-                    onClick={() => setSelected(w.id)}
+                    onClick={() => selectWorkflow(w.id)}
                   >
                     <span className="matter-card-title">{w.name}</span>
                     <span className="matter-card-meta">
@@ -936,7 +987,7 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
       </div>
       <div className="stack history-detail wf-detail">
         {!selected ? (
-          <p className="muted">Select</p>
+          <p className="muted wf-empty-pane">{WORKFLOWS_EMPTY_PANE}</p>
         ) : detailLoading ? (
           <p className="muted">Loading…</p>
         ) : detailError ? (
@@ -948,8 +999,6 @@ export function WorkflowsPane({ matters }: { matters: MatterRow[] }) {
             detail={detail}
             matters={matters}
             onSaved={onSaved}
-            density={density}
-            canvasStyle={canvasStyle}
             closedTools={closedTools}
             skillOptions={skillOptions}
           />

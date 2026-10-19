@@ -205,7 +205,15 @@ export const ASSISTANT_DEBUG_KEY = "donna.assistantDebug";
 export const ASSISTANT_MODEL_KEY = "donna.assistantModel";
 const LIBRARY_NONE = "none";
 const PLAYBOOK_NONE = "none";
-const WORKFLOW_NONE = "none";
+const WORKFLOW_NONE = "__no_workflows__";
+/** Plain label when the Workflow chip has nothing to list. */
+export const WORKFLOW_EMPTY_LABEL = "No saved workflows yet";
+
+/** Prompt the Workflow chip inserts; Send on this prompt runs that saved workflow. */
+export function workflowInsertText(name: string): string {
+  const label = (name || "").trim() || "saved";
+  return `Run the ${label} Workflow for this matter`;
+}
 
 function readStoredLibraryKeys(): string[] {
   try {
@@ -340,8 +348,10 @@ export function LegalAssistant({
   const [planStatus, setPlanStatus] = useState("");
   const [journalRunId, setJournalRunId] = useState("");
   const [runSource, setRunSource] = useState<"journal" | "orchestrate" | "">("");
-  const [workflows, setWorkflows] = useState<WorkflowRow[]>([]);
   const [workflowId, setWorkflowId] = useState("");
+  /** Exact prompt the Workflow chip inserted; Send runs the workflow while the draft still starts with it. */
+  const [workflowPrompt, setWorkflowPrompt] = useState("");
+  const [workflowSelectKey, setWorkflowSelectKey] = useState(0);
   const [playbooks, setPlaybooks] = useState<PlaybookRow[]>([]);
   const [playbookKey, setPlaybookKey] = useState("");
   const [promptsSelectKey, setPromptsSelectKey] = useState(0);
@@ -409,6 +419,18 @@ export function LegalAssistant({
     setSessionEmail(meQuery.data.email || "");
   }, [displayNameProp, emailProp, meQuery.data]);
 
+  // Saved workflows for the Workflow chip — shares the Workflows screen cache so
+  // create/delete there shows here without a reload.
+  const workflowsQuery = useQuery({
+    queryKey: queryKeys.workflows.all,
+    queryFn: async () => {
+      const r = await api<{ workflows: WorkflowRow[] }>("/workflows");
+      return r.workflows || [];
+    },
+    retry: false,
+  });
+  const workflows: WorkflowRow[] = workflowsQuery.data || [];
+
   // Scroll only the conversation thread — never ancestors via scrollIntoView.
   useEffect(() => {
     const el = threadRef.current;
@@ -459,6 +481,7 @@ export function LegalAssistant({
     setPromoteOpen(false);
     setPromotePreview("");
     setWorkflowId("");
+    setWorkflowPrompt("");
     setPlaybookKey("");
     // Matter selection unchanged — only drop convo from the URL.
     if (matterId) syncMatterQuery(matterId, null);
@@ -507,6 +530,7 @@ export function LegalAssistant({
       setRunSource("");
       setRunWorkforce(false);
       setWorkflowId("");
+      setWorkflowPrompt("");
       setPlaybookKey("");
       setPromoteOpen(false);
       setPromoteProposals([]);
@@ -623,12 +647,6 @@ export function LegalAssistant({
     } else {
       await openMatter(matter);
     }
-
-    const wf = await api<{ workflows: WorkflowRow[] }>("/workflows").catch(() => ({
-      workflows: [] as WorkflowRow[],
-    }));
-    const enabled = (wf.workflows || []).filter((w) => w.enabled !== false);
-    setWorkflows(enabled);
 
     const pb = await api<{ playbooks: PlaybookRow[] }>("/playbooks").catch(() => ({
       playbooks: [] as PlaybookRow[],
@@ -1130,6 +1148,10 @@ export function LegalAssistant({
       void handleComposerIntent(text);
       return;
     }
+    if (armedWorkflowFor(text)) {
+      void runWorkflow(workflowId, text);
+      return;
+    }
     void send();
   }
 
@@ -1140,6 +1162,10 @@ export function LegalAssistant({
       if (!ready || pending || !text) return;
       if (text.startsWith("/")) {
         void handleComposerIntent(text);
+        return;
+      }
+      if (armedWorkflowFor(text)) {
+        void runWorkflow(workflowId, text);
         return;
       }
       if (matterId) void send();
@@ -1162,24 +1188,53 @@ export function LegalAssistant({
     });
   }
 
-  async function onPickWorkflow(id: string) {
-    setWorkflowId(id);
+  /** True when Send should start the armed saved workflow instead of a chat turn. */
+  function armedWorkflowFor(text: string): boolean {
+    if (!workflowId || !workflowPrompt) return false;
+    if (text.trim().startsWith(workflowPrompt)) return true;
+    // Prompt edited away — fall back to a normal chat turn.
+    setWorkflowId("");
+    setWorkflowPrompt("");
+    return false;
+  }
+
+  /** Workflow chip: insert the start prompt only. No auto-Send; it runs on Send. */
+  function onPickWorkflow(id: string) {
+    setWorkflowSelectKey((k) => k + 1);
+    if (!id || id === WORKFLOW_NONE) return;
     const wf = workflows.find((w) => w.id === id);
     if (!wf) return;
+    const text = workflowInsertText(wf.name);
+    setWorkflowId(id);
+    setWorkflowPrompt(text);
+    setDraft(text);
+    requestAnimationFrame(() => {
+      const el = draftRef.current;
+      if (!el) return;
+      el.focus();
+      const len = text.length;
+      el.setSelectionRange(len, len);
+      resizeDraft();
+    });
+  }
+
+  /** Send on a Workflow chip prompt: run that saved workflow (with each stage's instructions) on the open matter. */
+  async function runWorkflow(id: string, text: string) {
+    const wf = workflows.find((w) => w.id === id);
+    setWorkflowId("");
+    setWorkflowPrompt("");
+    if (!wf) {
+      setError("That workflow is no longer saved");
+      return;
+    }
     if (!matterId) {
       setError("Choose a matter before running a workflow");
       return;
     }
     setError("");
     setPending(true);
-    setMessages((m) => [
-      ...m,
-      {
-        id: `local-wf-${Date.now()}`,
-        role: "user",
-        content: `Run workflow “${wf.name}” on this matter.`,
-      },
-    ]);
+    setDraft("");
+    setMessages((m) => [...m, { id: `local-wf-${Date.now()}`, role: "user", content: text }]);
     try {
       const r = await api<{
         run?: { id?: string; status?: string };
@@ -1189,39 +1244,20 @@ export function LegalAssistant({
         body: JSON.stringify({ matter_id: matterId }),
       });
       const status = r.run?.status || "completed";
-      const runId = r.run?.id || "";
       const results = Array.isArray(r.results) ? r.results : [];
       const lines = results.map((step, i) => {
-        const kind = String(step.kind || "step");
-        const name = step.name ? String(step.name) : "";
-        const slug = step.slug ? String(step.slug) : "";
-        const denied = step.denied ? String(step.denied) : "";
-        const ok = step.ok === true;
+        const name = String(step.name || step.slug || step.kind || "Stage");
+        const denied = Boolean(step.denied);
         const skipped = step.skipped === true;
-        let detail = name || slug || kind;
-        if (denied) detail += ` — denied: ${denied}`;
-        else if (skipped) detail += " — skipped";
-        else if (ok) detail += " — ok";
-        else if (step.table_id) detail += ` — table ${String(step.table_id)}`;
-        return `${i + 1}. ${detail}`;
+        const detail = denied ? "not allowed" : skipped ? "skipped" : "done";
+        return `${i + 1}. ${name} — ${detail}`;
       });
-      const body = [
-        `Workflow **${wf.name}** ${status}${runId ? ` (\`${runId}\`)` : ""}.`,
-        "",
-        ...lines,
-      ].join("\n");
-      setMessages((m) => [
-        ...m,
-        { id: `wf-result-${Date.now()}`, role: "assistant", content: body },
-      ]);
-      if (runId) setRunId(runId);
+      const body = [`Workflow **${wf.name}** ${status}.`, "", ...lines].join("\n");
+      setMessages((m) => [...m, { id: `wf-result-${Date.now()}`, role: "assistant", content: body }]);
+      if (r.run?.id) setRunId(r.run.id);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "workflow run failed";
+      const msg = err instanceof Error ? err.message : "Workflow run failed";
       setError(msg);
-      setMessages((m) => [
-        ...m,
-        { id: `wf-err-${Date.now()}`, role: "assistant", content: msg },
-      ]);
     } finally {
       setPending(false);
     }
@@ -1364,43 +1400,6 @@ export function LegalAssistant({
 
   return (
     <div className="chat">
-      <div className="chat-matter-bar">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-sm text-[var(--muted)] shrink-0">Matter</span>
-          <Select
-            value={matterId || undefined}
-            disabled={!ready}
-            onValueChange={(value) => void onMatterChange(value)}
-          >
-            <SelectTrigger
-              id="la-matter-vault"
-              className="h-9 w-[min(16rem,42vw)] max-w-full"
-              aria-label="Matter"
-            >
-              <SelectValue placeholder="Choose a matter" />
-            </SelectTrigger>
-            <SelectContent>
-              {matters.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.title || "Untitled matter"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <span className="chat-matter-bar-spacer" aria-hidden />
-        <Button
-          variant="secondary"
-          size="sm"
-          type="button"
-          disabled={!ready}
-          aria-label="New chat"
-          title="New chat — archive this thread to Assistant History and start fresh (same matter)"
-          onClick={() => newChat()}
-        >
-          New chat
-        </Button>
-      </div>
       <div className="chat-thread" ref={threadRef}>
         {empty ? (
           <div className="chat-empty">
@@ -1618,6 +1617,43 @@ export function LegalAssistant({
       </div>
 
       <form className="chat-composer" onSubmit={onSubmit}>
+        <div className="chat-matter-bar chat-composer-top" role="group" aria-label="Matter and chat">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm text-[var(--muted)] shrink-0">Matter</span>
+            <Select
+              value={matterId || undefined}
+              disabled={!ready}
+              onValueChange={(value) => void onMatterChange(value)}
+            >
+              <SelectTrigger
+                id="la-matter-vault"
+                className="h-9 w-[min(16rem,42vw)] max-w-full"
+                aria-label="Matter"
+              >
+                <SelectValue placeholder="Choose a matter" />
+              </SelectTrigger>
+              <SelectContent>
+                {matters.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.title || "Untitled matter"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <span className="chat-matter-bar-spacer" aria-hidden />
+          <Button
+            variant="secondary"
+            size="sm"
+            type="button"
+            disabled={!ready}
+            aria-label="New chat"
+            title="New chat — archive this thread to Assistant History and start fresh (same matter)"
+            onClick={() => newChat()}
+          >
+            New chat
+          </Button>
+        </div>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
           <Select
             key={promptsSelectKey}
@@ -1657,6 +1693,28 @@ export function LegalAssistant({
                   {p.name}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+          <Select
+            key={workflowSelectKey}
+            disabled={!canCompose || !matterId || pending}
+            onValueChange={(value) => onPickWorkflow(value)}
+          >
+            <SelectTrigger className="h-9 w-auto max-w-[14rem]" aria-label="Workflow">
+              <SelectValue placeholder="Workflow" />
+            </SelectTrigger>
+            <SelectContent side="top" align="start">
+              {workflows.length === 0 ? (
+                <SelectItem value={WORKFLOW_NONE} disabled>
+                  {WORKFLOW_EMPTY_LABEL}
+                </SelectItem>
+              ) : (
+                workflows.map((w) => (
+                  <SelectItem key={w.id} value={w.id} disabled={w.enabled === false}>
+                    {w.enabled === false ? `${w.name} (Off)` : w.name}
+                  </SelectItem>
+                ))
+              )}
             </SelectContent>
           </Select>
           <div className="la-library-menu" ref={libraryMenuRef}>

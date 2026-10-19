@@ -37,8 +37,11 @@ Human install and product overview live in the root [README](../README.md). This
 
 ## Workflows
 
-- `GET /v1/workflows`, `GET /v1/workflows/{id}`, create/update (graph + steps), `POST /v1/workflows/{id}/run`.
+- `GET /v1/workflows`, `GET /v1/workflows/{id}`, create/update (graph + steps), `DELETE /v1/workflows/{id}`, `POST /v1/workflows/{id}/run`.
 - Graph nodes may carry closed-tool and skill **binds** per stage (`tools` / `skills`); forbidden/restricted tools are dropped on save. Run results record those binds (full per-tool stage invoke still a later cut).
+- Each stage may carry ad-hoc **`instructions`** (text, trimmed, max 4000 chars), saved with the graph node and its derived step. A run feeds them to that stage: every stage result carries `instructions`, and a Review stage with no column schema uses them as its column prompt.
+- `DELETE /v1/workflows/{id}` (lawyer, same org) removes the workflow and its run records first (FK-safe, `deletes.purge_workflow`); Review Tables a run created, Matter Files and Outputs stay. 404 when missing or another org's.
+- The Legal Assistant **Workflow** chip inserts a start prompt; on Send the web client calls `POST /v1/workflows/{id}/run` for the open matter (not a chat turn).
 - Fail closed when disabled or missing matter.
 
 ## Review Tables

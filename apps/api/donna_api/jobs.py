@@ -168,13 +168,14 @@ def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter
     results: list[dict] = []
     for step in steps:
         kind = str(step.get("kind") or "skill")
+        instructions = str(step.get("instructions") or "").strip()[:4000]
         if kind == "tabular_review":
             schema = step.get("schema") or []
             try:
                 cols = (
                     parse_schema(schema)
                     if schema
-                    else [{"key": "finding", "label": "Finding", "type": "text", "prompt": ""}]
+                    else [{"key": "finding", "label": "Finding", "type": "text", "prompt": instructions}]
                 )
             except ReviewSchemaError as exc:
                 results.append({"kind": "tabular_review", "error": str(exc)})
@@ -185,11 +186,13 @@ def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter
             db.add(table)
             db.flush()
             rows = run_review_stub(db, table)
-            results.append({"kind": "tabular_review", "table_id": table.id, "rows": rows})
+            results.append(
+                {"kind": "tabular_review", "table_id": table.id, "rows": rows, "instructions": instructions}
+            )
             continue
         slug = str(step.get("skill") or step.get("slug") or "")
         if not slug:
-            results.append({"kind": kind, "skipped": True})
+            results.append({"kind": kind, "skipped": True, "instructions": instructions})
             continue
         skill = db.query(Skill).filter(Skill.slug == slug).first()
         try:
@@ -197,7 +200,7 @@ def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter
         except SkillDenied as exc:
             results.append({"kind": "skill", "slug": slug, "denied": str(exc)})
             continue
-        results.append({"kind": "skill", "slug": slug, "ok": True})
+        results.append({"kind": "skill", "slug": slug, "ok": True, "instructions": instructions})
     return results
 
 

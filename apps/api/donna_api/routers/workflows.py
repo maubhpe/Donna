@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
+from donna_api.deletes import purge_workflow
 from donna_api.deps import Actor, get_actor, require_role, settings_dep
 from donna_api.models import ReviewTable, Skill, Workflow, WorkflowRun
 from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_table
@@ -39,6 +40,16 @@ class WorkflowPatch(BaseModel):
 
 class RunIn(BaseModel):
     matter_id: str
+
+
+# Per-stage ad-hoc instructions are stored on the canvas node / step (JSON definition).
+INSTRUCTIONS_MAX = 4000
+
+
+def _clean_instructions(raw) -> str:
+    if raw is None:
+        return ""
+    return str(raw).strip()[:INSTRUCTIONS_MAX]
 
 
 # Allowed canvas stage kinds (TU6: add/remove/rename; binds still sanitized).
@@ -99,6 +110,7 @@ def _normalize_steps(steps: list[dict]) -> list[dict]:
             skills = _normalize_skill_binds([*skills, item["slug"]])
         item["tools"] = tools
         item["skills"] = skills
+        item["instructions"] = _clean_instructions(item.get("instructions"))
         normalized.append(item)
     normalized.sort(key=lambda s: s.get("order", 0))
     return normalized
@@ -180,6 +192,7 @@ def _steps_from_graph(graph: dict | None) -> list[dict]:
             skills = _normalize_skill_binds([*skills, step["slug"]])
         step["tools"] = tools
         step["skills"] = skills
+        step["instructions"] = _clean_instructions(data.get("instructions"))
         if kind == "skill" and not step.get("skill") and skills:
             step["skill"] = skills[0]
         if kind == "skill" and not step.get("skill") and step.get("slug"):
@@ -198,6 +211,7 @@ def _sanitize_graph(graph: dict | None) -> dict | None:
         data = dict(item.get("data") or {})
         data["tools"] = _normalize_tool_binds(data.get("tools"))
         data["skills"] = _normalize_skill_binds(data.get("skills"))
+        data["instructions"] = _clean_instructions(data.get("instructions"))
         item["data"] = data
         nodes.append(item)
     return {"nodes": nodes, "edges": list(graph.get("edges") or [])}
@@ -302,6 +316,22 @@ def patch_workflow(
     return {"workflow": _out(w)}
 
 
+@router.delete("/{workflow_id}")
+def delete_workflow(
+    workflow_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_role("lawyer")),
+) -> dict:
+    """Delete one Workflow and its run records. Matter Files, Outputs and Review Tables stay."""
+    w = db.get(Workflow, workflow_id)
+    if w is None or w.org_id != actor.org_id:
+        raise HTTPException(status_code=404, detail="workflow not found")
+    removed = purge_workflow(db, w)
+    audit(db, actor.id, actor.org_id, "workflow.delete", "workflow", workflow_id)
+    db.commit()
+    return {"ok": True, "deleted_runs": removed}
+
+
 @router.post("/{workflow_id}/run")
 def run_workflow(
     workflow_id: str,
@@ -326,6 +356,7 @@ def run_workflow(
     results: list[dict] = []
     for step in steps:
         kind = str(step.get("kind") or "skill")
+        instructions = _clean_instructions(step.get("instructions"))
         tools = _normalize_tool_binds(step.get("tools"))
         skills = _normalize_skill_binds(step.get("skills"))
         if step.get("skill"):
@@ -336,7 +367,11 @@ def run_workflow(
         if kind == "tabular_review":
             schema = step.get("schema") or []
             try:
-                cols = parse_schema(schema) if schema else [{"key": "finding", "label": "Finding", "type": "text", "prompt": ""}]
+                cols = (
+                    parse_schema(schema)
+                    if schema
+                    else [{"key": "finding", "label": "Finding", "type": "text", "prompt": instructions}]
+                )
             except ReviewSchemaError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             table = ReviewTable(matter_id=matter.id, name=str(step.get("name") or w.name), schema_json=json.dumps(cols))
@@ -350,6 +385,7 @@ def run_workflow(
                     "rows": rows,
                     "tools": tools,
                     "skills": skills,
+                    "instructions": instructions,
                 }
             )
             continue
@@ -367,7 +403,7 @@ def run_workflow(
         if kind in {"skill", "skills"} and skills and not tools:
             # Pure skill step (legacy single-skill tiles).
             for sr in skill_results:
-                row = {"kind": "skill", **sr}
+                row = {"kind": "skill", **sr, "instructions": instructions}
                 results.append(row)
             continue
 
@@ -380,6 +416,7 @@ def run_workflow(
                 "worker_type": step.get("worker_type"),
                 "tools": tools,
                 "skills": skills,
+                "instructions": instructions,
                 "skill_results": skill_results,
                 "ok": True,
             }

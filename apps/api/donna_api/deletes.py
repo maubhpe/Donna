@@ -1,4 +1,4 @@
-"""FK-safe deletes for a Matter, a Library collection and a Review Table (DELETE-FIX).
+"""FK-safe deletes for a Matter, a Library collection, a Review Table and a Workflow (DELETE-FIX).
 
 Root causes fixed here:
 - Matter: the router deleted only the `matters` row while ~18 tables still
@@ -40,6 +40,7 @@ from donna_api.models import (
     ReviewRow,
     ReviewTable,
     TaskEvent,
+    Workflow,
     WorkflowRun,
 )
 from donna_api.memory_model import MemoryItem
@@ -127,6 +128,28 @@ def purge_review_table(db: Session, table: ReviewTable) -> int:
     ).rowcount
     db.flush()
     db.delete(table)
+    db.flush()
+    return int(removed or 0)
+
+
+# Every table holding a FK to workflows.id. test_workflows_uplift guards that
+# new tables get added here.
+WORKFLOW_CHILD_TABLES = frozenset({"workflow_runs"})
+
+
+def purge_workflow(db: Session, workflow: Workflow) -> int:
+    """Delete one Workflow: its run records first, then the workflow. Returns runs removed.
+
+    Review Tables a run created belong to the Matter and stay; Matter Files,
+    Outputs and Libraries are never touched.
+    """
+    removed = db.execute(
+        delete(WorkflowRun)
+        .where(WorkflowRun.workflow_id == workflow.id)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    db.flush()
+    db.delete(workflow)
     db.flush()
     return int(removed or 0)
 
