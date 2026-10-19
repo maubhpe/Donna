@@ -46,8 +46,14 @@ export function stageFailed(step: Record<string, unknown>): boolean {
     if (step.web_refused || step.read_only_refused) return true;
     if (WRITE_STAGES.has(kind) && listOf(step.outputs).length === 0) return true;
     if (kind === "research") {
-      const runs = listOf(step.tool_runs) as Array<{ ok?: unknown }>;
+      const runs = listOf(step.tool_runs) as Array<{ tool?: unknown; ok?: unknown }>;
       if (listOf(step.tools_refused).length > 0 || runs.some((r) => r && r.ok === false)) return true;
+      // Listed the files but never searched or read them ("Listed N Matter Files but didn't search them").
+      const okTools = new Set(runs.filter((r) => r && r.ok === true).map((r) => String(r.tool || "")));
+      const searchedOrRead = ["vault_search", "grep_files", "read_file", "ocr_document", "cite"].some((t) =>
+        okTools.has(t),
+      );
+      if (okTools.has("list_files") && !searchedOrRead) return true;
     }
     return false;
   }

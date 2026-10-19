@@ -901,6 +901,8 @@ def test_research_only_listed_files_says_so(factory, net, monkeypatch, path) -> 
     assert line.startswith("2. Research — done. Listed 4 Matter Files but didn't search them. There are four files.")
     assert "Searched" not in line and "searched the" not in line.lower().replace("didn't search them", "")
     assert not JARGON.search(out["reply"])
+    # Listing only is not what Research was asked to do: the heading says so (stored status unchanged).
+    assert out["reply"].startswith("Workflow **Governing law** finished with problems.\n")
 
 
 def test_research_search_that_did_not_work_is_not_called_searched(factory, net, monkeypatch) -> None:
@@ -1192,3 +1194,44 @@ def test_web_fallback_mirrors_server_for_rows_without_flag() -> None:
     # Server stamp wins when present.
     assert _ui_message({"results": [base | {"problem": True}]}, "W")["content"].startswith(
         "Workflow **W** finished with problems.")
+
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_listing_only_research_flips_heading(factory, net, monkeypatch, path) -> None:
+    """Research only listed the files (no search, no read): "finished with problems" everywhere."""
+    from donna_api import llm
+
+    class ListOnly(CleanModel):
+        def __call__(self, *, messages, tools=None, **kw):
+            if self._stage(messages) == "research":
+                self.calls.append({"stage": "research", "messages": list(messages), "tools": []})
+                if not any(m.get("role") == "tool" for m in messages):
+                    return {"content": "", "tool_calls": [{"id": "l1", "name": "list_files", "arguments": {}}]}
+                return {"content": "", "tool_calls": []}
+            return super().__call__(messages=messages, tools=tools, **kw)
+
+    _add_matter_files(factory, 3)
+    monkeypatch.setattr(llm, "complete_chat_tools", ListOnly())
+    wid = _save_clean(factory)  # every pick on: listing is the only problem
+    out, problems = _run(factory, monkeypatch, path, wid, "run-lo")
+    _assert_problem(out, problems, 2, "Listed 4 Matter Files but didn't search them.")
+    assert "Couldn't" not in out["reply"] and "turned off" not in out["reply"]
+    assert sum(1 for r in out["results"] if r["problem"]) == 1
+    # Stored run status is left as it was.
+    s = factory()
+    try:
+        rows = s.query(M.WorkflowRun).all()
+        assert rows and all(r.status == "completed" for r in rows)
+    finally:
+        s.close()
+
+
+def test_web_fallback_listing_only_is_a_problem() -> None:
+    listed = {"kind": "research", "name": "Research", "status": "done",
+              "tool_runs": [{"tool": "list_files", "ok": True, "matter_files": 4}]}
+    assert _ui_message({"results": [listed]}, "W")["content"].startswith("Workflow **W** finished with problems.")
+    searched = listed | {"tool_runs": [*listed["tool_runs"], {"tool": "vault_search", "ok": True}]}
+    assert _ui_message({"results": [searched]}, "W")["content"].startswith("Workflow **W** completed.")
+    line, problem = ws.stage_parts(1, listed)
+    assert "Listed 4 Matter Files but didn't search them." in line and problem is True

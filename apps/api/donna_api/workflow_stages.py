@@ -559,7 +559,8 @@ def _research_bits(row: dict, summary: str) -> tuple[list[str], bool]:
     """What Research actually did (searched / read only when that call succeeded).
 
     Returns (bits, problem): problem is True when a line says a call was refused or
-    did not work ("Couldn't …" / web off).
+    did not work ("Couldn't …" / web off), or when it only listed the files
+    ("Listed N Matter Files but didn't search them").
     """
     runs = [r for r in row.get("tool_runs") or [] if isinstance(r, dict)]
     ok_tools = {r["tool"] for r in runs if r.get("ok")}
@@ -569,6 +570,7 @@ def _research_bits(row: dict, summary: str) -> tuple[list[str], bool]:
     lists = [r for r in runs if r.get("tool") == "list_files" and r.get("ok")]
     libs = bool(row.get("library_keys"))
     actions: list[str] = []
+    listed_only = False
     if searched or read:
         verb = "Searched and read" if searched and read else ("Searched" if searched else "Read")
         where = "the Matter Files and the chosen Libraries" if (libs and searched) else "the Matter Files"
@@ -580,6 +582,7 @@ def _research_bits(row: dict, summary: str) -> tuple[list[str], bool]:
         if lib_n:
             listed += f" and {_plural(lib_n, 'Library file')}"
         actions.append(f"Listed {listed} but didn't search {'it' if n + lib_n == 1 else 'them'}")
+        listed_only = True  # asked to research, only listed: a problem
     if web_ok:
         actions.append("searched the web" if actions else "Searched the web")
     bits: list[str] = []
@@ -594,7 +597,7 @@ def _research_bits(row: dict, summary: str) -> tuple[list[str], bool]:
     # Calls that were refused or did not work, said plainly (once per kind of call).
     web = _web_bits(row, runs)
     bits.extend(web)
-    problem = bool(web)
+    problem = bool(web) or listed_only
     refused = set(row.get("tools_refused") or [])
     worked = {COULD_NOT.get(t, "use a tool") for t in ok_tools}
     said: set[str] = set()
