@@ -1,4 +1,4 @@
-"""FK-safe deletes for a Matter and a Library collection (DELETE-FIX).
+"""FK-safe deletes for a Matter, a Library collection and a Review Table (DELETE-FIX).
 
 Root causes fixed here:
 - Matter: the router deleted only the `matters` row while ~18 tables still
@@ -112,6 +112,23 @@ def purge_matter(db: Session, matter: Matter) -> list[str]:
     db.delete(matter)
     db.flush()
     return keys
+
+
+def purge_review_table(db: Session, table: ReviewTable) -> int:
+    """Delete one Review Table: its rows/cells first, then the table. Returns rows removed.
+
+    Review rows are the only children of ``review_tables`` (each stored cell is a row).
+    Matter Files, Library items and Matter Outputs (exports) are never touched.
+    """
+    removed = db.execute(
+        delete(ReviewRow)
+        .where(ReviewRow.table_id == table.id)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    db.flush()
+    db.delete(table)
+    db.flush()
+    return int(removed or 0)
 
 
 def purge_collection(db: Session, collection: LibraryCollection) -> tuple[int, list[str]]:

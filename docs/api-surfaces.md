@@ -45,8 +45,10 @@ Human install and product overview live in the root [README](../README.md). This
 
 - List: `GET /v1/matters/{id}/review-tables`
 - Detail: `GET /v1/review-tables/{id}`
-- Create: `POST /v1/matters/{id}/review-tables` (default Extract/Risk schema)
-- Run: `POST /v1/review-tables/{id}/run` — `{ matter_file_ids, library_compare_by_file? }` (Matter-primary: 1 source row per Matter File + ≤1 Library-compare row; local extract; Compare → agree/challenge/negate with dual quotes/places). Legacy `primary_file_id` / `file_ids` still accepted as Matter File selection (correlate enrich retired).
+- Create: `POST /v1/matters/{id}/review-tables` — `{ name, schema? }`; empty schema → default Extract / Risk / Library Compare columns (Library Compare: ad-hoc instruction, no Skill).
+- Edit: `PATCH /v1/review-tables/{id}` — `{ name?, schema? }`. Each column: `key`, `label`, `prompt`, optional `skill_id`, and Library choice `library_mode` (`none` default | `all` | `some`) + `library_keys` (Library collection keys, used only with `some`). Unknown or missing → `none`.
+- Run: `POST /v1/review-tables/{id}/run` — `{ matter_file_ids }` (Matter-primary: 1 source row per Matter File; local extract). A column with no Library gives a cited extract; a column with Libraries (All = every firm Library, Some = the chosen keys, org-scoped) checks the Matter File against them → agree/challenge/negate with a verified quote + place on each side. Matter place is the chunk that holds the quote (file name only if none). Legacy `library_compare_by_file` is accepted and ignored; old stored per-file compare rows are hidden on read (not migrated). Legacy `primary_file_id` / `file_ids` still accepted as Matter File selection (correlate enrich retired).
+- Delete: `DELETE /v1/review-tables/{id}` — editors on the Matter; removes the table and its rows/cells (FK-safe); Matter Files, Libraries and Matter Outputs are untouched. 404 after.
 - Export: `GET /v1/review-tables/{id}/export` — download `.xlsx` anytime and persist to Matter Outputs (`X-Donna-Output-Id`); no cite-complete gate.
 - Existing `/v1` only; no extraction rewrite in REFOCUS copy cuts.
 

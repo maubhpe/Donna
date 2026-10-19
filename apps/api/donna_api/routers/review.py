@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from donna_api.audit import audit
 from donna_api.db import get_db
 from donna_api.deps import Actor, get_actor, settings_dep
+from donna_api.deletes import purge_review_table
 from donna_api.models import ReviewRow, ReviewTable
 from donna_api.review_tables import (
+    DEFAULT_COLUMNS,
     ReviewSchemaError,
     XLSX_MIME,
     export_table_xlsx,
@@ -38,16 +40,17 @@ class ReviewPatch(BaseModel):
 
 
 class RunIn(BaseModel):
-    """Matter-primary: selected Matter Files → 1 source row each (+ optional Library compare).
+    """Matter-primary: selected Matter Files → one source row each.
 
-    library_compare_by_file maps matter_file_id → library_item_id (≤1 Library doc each).
+    Libraries are chosen per column (schema ``library_mode`` / ``library_keys``), not per run.
     Legacy primary_file_id / file_ids / all_files still accepted as Matter File selection;
     correlate enrich/intersect is no longer applied.
     """
 
     matter_file_ids: list[str] = Field(default_factory=list)
-    library_compare_by_file: dict[str, str] = Field(default_factory=dict)
     # Legacy bridges
+    # Pre-0.5.3 per-Matter-File compare map: accepted so old clients do not 422, then ignored.
+    library_compare_by_file: dict[str, str] = Field(default_factory=dict)
     primary_file_id: str | None = None
     correlate_file_ids: list[str] = Field(default_factory=list)
     correlate_mode: str = "correlate"
@@ -73,7 +76,7 @@ def create_table(
     if not _can_edit(db, actor, matter):
         raise HTTPException(status_code=403, detail="cannot create review tables")
     try:
-        schema = parse_schema(body.columns)
+        schema = parse_schema(body.columns or DEFAULT_COLUMNS)
     except ReviewSchemaError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     t = ReviewTable(matter_id=matter.id, name=body.name, schema_json=json.dumps(schema))
@@ -123,6 +126,25 @@ def patch_table(
     return {"table": table_out(t, rows)}
 
 
+@router.delete("/review-tables/{table_id}")
+def delete_table(
+    table_id: str,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(get_actor),
+) -> dict:
+    """Delete one Review Table and its rows/cells. Matter Files and Outputs stay."""
+    t = db.get(ReviewTable, table_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="review table not found")
+    matter = _get_matter(db, actor, t.matter_id)
+    if not _can_edit(db, actor, matter):
+        raise HTTPException(status_code=403, detail="cannot delete review tables")
+    removed = purge_review_table(db, t)
+    audit(db, actor.id, actor.org_id, "review.delete", "review_table", table_id)
+    db.commit()
+    return {"ok": True, "deleted_rows": removed}
+
+
 @router.post("/review-tables/{table_id}/run")
 def run_table(
     table_id: str,
@@ -144,16 +166,6 @@ def run_table(
         for fid in (payload.matter_file_ids or [])
         if isinstance(fid, str) and fid.strip()
     ]
-    compare_map = {
-        str(k).strip(): str(v).strip()
-        for k, v in (payload.library_compare_by_file or {}).items()
-        if str(k).strip() and str(v).strip()
-    }
-    # Only keep compares for selected Matter Files (when selection is explicit).
-    if matter_ids:
-        wanted = set(matter_ids)
-        compare_map = {k: v for k, v in compare_map.items() if k in wanted}
-
     primary = (payload.primary_file_id or "").strip() or None
     legacy_file_ids: list[str] | None
     if matter_ids:
@@ -177,7 +189,6 @@ def run_table(
             config=config,
             file_ids=legacy_file_ids,
             matter_file_ids=matter_ids or None,
-            library_compare_by_file=compare_map,
             primary_file_id=primary if not matter_ids else None,
         )
     except ReviewSchemaError as exc:
@@ -191,21 +202,21 @@ def run_table(
     source_files = sorted(
         {r.get("file_id") for r in rows if isinstance(r, dict) and r.get("row_kind") == "source" and r.get("file_id")}
     )
-    compare_count = sum(1 for r in rows if isinstance(r, dict) and r.get("row_kind") == "compare")
-    # Unique compare rows ≈ cells / columns; report file-level count from map.
+    library_cells = sum(1 for r in rows if isinstance(r, dict) and r.get("verdict"))
     return {
         "table": table_out(t),
         "rows": rows,
         "mode": "extract",
         "matter_file_ids": matter_ids or source_files,
-        "library_compare_by_file": compare_map,
         "source_row_count": len({r.get("row_index") for r in rows if isinstance(r, dict) and r.get("row_kind") == "source"}),
-        "compare_row_count": len({r.get("row_index") for r in rows if isinstance(r, dict) and r.get("row_kind") == "compare"}),
-        # Legacy echo (empty correlate — enrich model retired)
+        "library_cell_count": library_cells,
+        # Legacy echo (per-file compare and correlate enrich are retired)
+        "library_compare_by_file": {},
+        "compare_row_count": 0,
         "primary_file_id": primary or (source_files[0] if len(source_files) == 1 else None),
         "correlate_file_ids": [],
         "correlate_mode": "correlate",
-        "compare_cells": compare_count,
+        "compare_cells": 0,
     }
 
 

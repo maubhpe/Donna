@@ -1,4 +1,4 @@
-"""Review Tables: Matter-primary source rows + optional Library compare; export → Outputs."""
+"""Review Tables: Matter-primary source rows; per-column Library choice; export → Outputs."""
 
 from __future__ import annotations
 
@@ -147,8 +147,8 @@ def test_active_review_router_uses_matter_primary_runner() -> None:
     assert "run_review_stub" not in src
     assert "run_review_table" in src
     assert "matter_file_ids" in src
-    assert "library_compare_by_file" in src
     assert "persist_xlsx_to_matter_outputs" in src
+    assert '@router.delete("/review-tables/{table_id}")' in src
     assert "run_tabular_fill" not in src
     assert "@router.patch" in src
 
@@ -206,23 +206,38 @@ def test_run_review_table_one_source_row_per_matter_file(db: Session) -> None:
     assert len(stored) == 2
 
 
-def test_run_review_table_library_compare_row(db: Session) -> None:
-    """Optional ≤1 Library compare → agree/challenge/negate with dual-side quotes."""
+def _lib(db: Session, coll_id: str, key: str, name: str, item_id: str, filename: str, body: str) -> None:
     from donna_api.models import LibraryCollection, LibraryItem
+
+    if db.get(LibraryCollection, coll_id) is None:
+        db.add(LibraryCollection(id=coll_id, org_id="org-1", key=key, name=name))
+    db.add(
+        LibraryItem(
+            id=item_id,
+            org_id="org-1",
+            collection_id=coll_id,
+            title=filename,
+            filename=filename,
+            body_text=body,
+            summary=body[:80],
+        )
+    )
+    db.commit()
+
+
+def _set_cols(db: Session, cols: list[dict]) -> ReviewTable:
+    table = db.get(ReviewTable, "table-1")
+    assert table is not None
+    table.schema_json = json.dumps(parse_schema(cols))
+    db.commit()
+    return table
+
+
+def test_legacy_per_file_compare_payload_is_ignored(db: Session) -> None:
+    """Pre-0.5.3 library_compare_by_file no longer adds a compare row (and does not crash)."""
     from donna_api.review_tables import run_review_table
 
-    coll = LibraryCollection(id="coll-1", org_id="org-1", key="forms", name="Forms")
-    item = LibraryItem(
-        id="lib-item-1",
-        org_id="org-1",
-        collection_id=coll.id,
-        title="Cap schedule",
-        filename="cap.txt",
-        body_text=FIXTURE,
-        summary=FIXTURE[:80],
-    )
-    db.add_all([coll, item])
-    db.commit()
+    _lib(db, "coll-1", "forms", "Forms", "lib-item-1", "cap.txt", FIXTURE)
     table = db.get(ReviewTable, "table-1")
     assert table is not None
     rows = run_review_table(
@@ -232,92 +247,193 @@ def test_run_review_table_library_compare_row(db: Session) -> None:
         matter_file_ids=["file-1"],
         library_compare_by_file={"file-1": "lib-item-1"},
     )
-    assert len(rows) == 2
-    source = next(r for r in rows if r["row_kind"] == "source")
-    compare = next(r for r in rows if r["row_kind"] == "compare")
-    assert source["file_id"] == "file-1"
-    assert compare["file_id"] == "file-1"
-    assert compare["library_item_id"] == "lib-item-1"
-    assert compare["verdict"] == "agree"
-    assert "agree" in (compare["field_value"] or "").lower()
-    assert "Matter:" in (compare["field_value"] or "")
-    assert "Library:" in (compare["field_value"] or "")
-    assert compare["locator"].startswith("Compare ·")
-    pin = compare.get("pin") or {}
-    assert pin.get("matter_quote")
-    assert pin.get("library_quote")
-    assert pin.get("matter_place")
-    assert pin.get("library_place")
-    assert PLANTED in pin["matter_quote"] or "$1,000,000" in pin["matter_quote"]
+    assert len(rows) == 1
+    assert rows[0]["row_kind"] == "source"
+    assert "verdict" not in rows[0]
 
 
-def test_table_out_pin_keeps_dual_compare_sides(db: Session) -> None:
-    """GET/detail rebuilds pin with Matter/Library quote+place from Compare answer."""
-    from donna_api.models import LibraryCollection, LibraryItem, ReviewRow
-    from donna_api.review_tables import run_review_table, table_out
+def test_legacy_stored_compare_rows_hidden_on_read(db: Session) -> None:
+    """Old saved per-file compare rows are hidden on GET, not migrated, never crash."""
+    from donna_api.models import ReviewRow
+    from donna_api.review_tables import table_out
 
-    coll = LibraryCollection(id="coll-out", org_id="org-1", key="forms-out", name="Forms")
-    item = LibraryItem(
-        id="lib-item-out",
-        org_id="org-1",
-        collection_id=coll.id,
-        title="Cap schedule",
-        filename="cap-out.txt",
-        body_text=FIXTURE,
-        summary=FIXTURE[:80],
-    )
-    db.add_all([coll, item])
-    db.commit()
     table = db.get(ReviewTable, "table-1")
     assert table is not None
-    run_review_table(
-        db,
-        table,
-        config={"inference": {"base_url": ""}},
-        matter_file_ids=["file-1"],
-        library_compare_by_file={"file-1": "lib-item-out"},
+    db.add_all(
+        [
+            ReviewRow(table_id=table.id, file_id="file-1", row_index=0, field_key="liability_cap",
+                      field_value="x", locator="nda.txt · Section 1"),
+            ReviewRow(table_id=table.id, file_id="file-1", row_index=1, field_key="liability_cap",
+                      field_value="agree — Matter: «a» (nda.txt) — Library: «a» (Library · cap.txt)",
+                      locator="Compare ·nda.txt vs cap.txt"),
+        ]
     )
+    # Old schema without any library fields still parses (defaults to None).
+    table.schema_json = json.dumps([{"key": "liability_cap", "label": "Liability cap", "prompt": "cap"}])
     db.commit()
-    rows = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).order_by(ReviewRow.row_index).all()
+    rows = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).all()
     payload = table_out(table, rows)
-    compare = next(r for r in payload["rows"] if r["row_kind"] == "compare")
-    pin = compare["pin"]
-    assert "matter_quote" in pin and "library_quote" in pin
-    assert "matter_place" in pin and "library_place" in pin
-    assert pin["matter_quote"] or pin["library_quote"]
-    source = next(r for r in payload["rows"] if r["row_kind"] == "source")
-    assert source.get("pin") and (source["pin"].get("file_id") or source["file_id"])
+    assert [r["row_kind"] for r in payload["rows"]] == ["source"]
+    assert payload["columns"][0]["library_mode"] == "none"
+    assert payload["columns"][0]["library_keys"] == []
 
 
-def test_run_review_table_compare_challenge_when_library_differs(db: Session) -> None:
+def test_parse_schema_library_choice_normalised() -> None:
+    cols = parse_schema(
+        [
+            {"key": "a", "label": "A", "library_mode": "ALL", "library_keys": ["x"]},
+            {"key": "b", "label": "B", "library_mode": "some", "library_keys": ["forms", "", "forms", "play"]},
+            {"key": "c", "label": "C"},
+            {"key": "d", "label": "D", "library_mode": "bogus", "library_keys": ["x"]},
+        ]
+    )
+    assert (cols[0]["library_mode"], cols[0]["library_keys"]) == ("all", [])
+    assert (cols[1]["library_mode"], cols[1]["library_keys"]) == ("some", ["forms", "play"])
+    assert (cols[2]["library_mode"], cols[2]["library_keys"]) == ("none", [])
+    assert (cols[3]["library_mode"], cols[3]["library_keys"]) == ("none", [])
+
+
+def test_default_columns_include_library_compare() -> None:
+    from donna_api.review_tables import DEFAULT_COLUMNS, LIBRARY_COMPARE_PROMPT
+
+    cols = parse_schema(DEFAULT_COLUMNS)
+    assert [c["label"] for c in cols] == ["Extract", "Risk", "Library Compare"]
+    lc = cols[2]
+    assert lc["prompt"] == "Highlight challenges in the matter file considering the selected Library"
+    assert lc["prompt"] == LIBRARY_COMPARE_PROMPT
+    assert "skill_id" not in lc and "skill_slug" not in lc
+    assert all(c["library_mode"] == "none" for c in cols)
+
+
+def test_column_library_none_is_plain_cited_extract(db: Session) -> None:
+    from donna_api.review_tables import run_review_table
+
+    _lib(db, "coll-1", "forms", "Forms", "lib-item-1", "cap.txt", FIXTURE)
+    table = _set_cols(db, [{"key": "cap", "label": "Cap", "prompt": "What is the liability cap?"}])
+    rows = run_review_table(db, table, matter_file_ids=["file-1"])
+    assert len(rows) == 1
+    assert PLANTED in rows[0]["field_value"]
+    assert "verdict" not in rows[0]
+    pin = rows[0]["pin"]
+    # Place comes from the chunk that holds the quote; offsets are chunk-relative.
+    assert pin["chunk_id"] == "chunk-1"
+    assert pin["locator"] == "nda.txt · Section 1"
+    assert FIXTURE[pin["start"]:pin["end"]] == pin["quote"]
+
+
+def test_column_library_some_uses_only_chosen_libraries(db: Session) -> None:
+    from donna_api.review_tables import run_review_table
+
+    _lib(db, "coll-1", "forms", "Forms", "lib-forms", "cap.txt", FIXTURE)
+    _lib(db, "coll-2", "play", "Playbooks", "lib-play", "other-cap.txt",
+         "The liability cap is $50,000 per claim under the schedule.")
+    table = _set_cols(
+        db,
+        [{"key": "cap", "label": "Cap", "prompt": "What is the liability cap?",
+          "library_mode": "some", "library_keys": ["play"]}],
+    )
+    rows = run_review_table(db, table, matter_file_ids=["file-1"])
+    assert len(rows) == 1
+    cell = rows[0]
+    assert cell["row_kind"] == "source"
+    assert cell["library_item_id"] == "lib-play"
+    assert cell["verdict"] in {"challenge", "negate"}
+    assert "$50,000" in cell["pin"]["library_quote"]
+    assert "Playbooks · other-cap.txt" in cell["pin"]["library_place"]
+
+
+def test_column_library_all_reads_every_library(db: Session) -> None:
+    from donna_api.review_tables import run_review_table
+
+    _lib(db, "coll-1", "forms", "Forms", "lib-forms", "cap.txt", FIXTURE)
+    table = _set_cols(
+        db,
+        [{"key": "cap", "label": "Cap", "prompt": "What is the liability cap?", "library_mode": "all"}],
+    )
+    rows = run_review_table(db, table, matter_file_ids=["file-1"])
+    assert rows[0]["verdict"] == "agree"
+    assert rows[0]["library_item_id"] == "lib-forms"
+
+
+def test_library_compare_column_yields_verified_citations(db: Session) -> None:
+    """Library Compare (default instruction, no Skill) with a selected Library → cited cell.
+
+    Both quotes exist verbatim in their sources; the Matter place is the real chunk
+    holding the quote and the Library place names the chosen Library document.
+    """
+    from donna_api.models import ReviewRow
+    from donna_api.review_tables import (
+        DEFAULT_COLUMNS,
+        LIBRARY_COMPARE_KEY,
+        run_review_table,
+        table_out,
+    )
+
+    library_text = (
+        "Firm playbook. Never accept a liability cap below $5,000,000 per claim. "
+        "Governing law should be the firm's home state."
+    )
+    _lib(db, "coll-2", "play", "Playbooks", "lib-play", "cap-playbook.txt", library_text)
+    cols = [dict(c) for c in DEFAULT_COLUMNS]
+    for c in cols:
+        if c["key"] == LIBRARY_COMPARE_KEY:
+            c["library_mode"] = "some"
+            c["library_keys"] = ["play"]
+    table = _set_cols(db, cols)
+    rows = run_review_table(db, table, matter_file_ids=["file-1"])
+    cell = next(r for r in rows if r["field_key"] == LIBRARY_COMPARE_KEY)
+    assert cell["verdict"] in {"agree", "challenge", "negate"}
+    pin = cell["pin"]
+    assert pin["matter_quote"] and verify_span(FIXTURE, pin["matter_quote"])
+    assert pin["library_quote"] and verify_span(library_text, pin["library_quote"])
+    assert "liability cap" in pin["matter_quote"].lower()
+    assert pin["matter_place"] == "nda.txt · Section 1"
+    assert pin["library_place"] == "Library · Playbooks · cap-playbook.txt"
+    assert pin["chunk_id"] == "chunk-1"
+    assert FIXTURE[pin["start"]:pin["end"]] == pin["matter_quote"]
+    assert cell["library_item_id"] == "lib-play"
+    # Columns without a Library stay plain extracts (no verdict).
+    others = [r for r in rows if r["field_key"] != LIBRARY_COMPARE_KEY]
+    assert others and all("verdict" not in r for r in others)
+
+    # Reload (GET) keeps both sides of the citation.
+    db.commit()
+    stored = db.query(ReviewRow).filter(ReviewRow.table_id == table.id).order_by(ReviewRow.row_index).all()
+    payload = table_out(table, stored)
+    got = next(r for r in payload["rows"] if r["field_key"] == LIBRARY_COMPARE_KEY)
+    assert got["row_kind"] == "source"
+    assert got["pin"]["matter_quote"] == pin["matter_quote"]
+    assert got["pin"]["library_quote"] == pin["library_quote"]
+    assert got["pin"]["library_place"] == pin["library_place"]
+
+
+def test_library_compare_without_library_is_no_cite(db: Session) -> None:
+    """Default Library: None — the compare instruction alone invents nothing."""
+    from donna_api.review_tables import DEFAULT_COLUMNS, LIBRARY_COMPARE_KEY, run_review_table
+
+    table = _set_cols(db, [dict(c) for c in DEFAULT_COLUMNS])
+    rows = run_review_table(db, table, matter_file_ids=["file-1"])
+    cell = next(r for r in rows if r["field_key"] == LIBRARY_COMPARE_KEY)
+    assert "verdict" not in cell
+    if cell["field_value"] != NOT_FOUND:
+        assert verify_span(FIXTURE, cell["pin"]["quote"])
+
+
+def test_library_selection_is_org_scoped(db: Session) -> None:
     from donna_api.models import LibraryCollection, LibraryItem
     from donna_api.review_tables import run_review_table
 
-    coll = LibraryCollection(id="coll-2", org_id="org-1", key="play", name="Playbooks")
-    item = LibraryItem(
-        id="lib-item-2",
-        org_id="org-1",
-        collection_id=coll.id,
-        title="Other cap",
-        filename="other-cap.txt",
-        body_text="The liability cap is $50,000 per claim under the schedule.",
-        summary="alt cap",
-    )
-    db.add_all([coll, item])
+    db.add(LibraryCollection(id="coll-x", org_id="org-other", key="play", name="Other firm"))
+    db.add(LibraryItem(id="lib-x", org_id="org-other", collection_id="coll-x", filename="x.txt",
+                       body_text="The liability cap is $1 per claim."))
     db.commit()
-    table = db.get(ReviewTable, "table-1")
-    assert table is not None
-    rows = run_review_table(
+    table = _set_cols(
         db,
-        table,
-        config={"inference": {"base_url": ""}},
-        matter_file_ids=["file-1"],
-        library_compare_by_file={"file-1": "lib:lib-item-2"},
+        [{"key": "cap", "label": "Cap", "prompt": "What is the liability cap?", "library_mode": "all"}],
     )
-    compare = next(r for r in rows if r["row_kind"] == "compare")
-    assert compare["verdict"] in {"challenge", "negate"}
-    assert "Matter:" in (compare["field_value"] or "")
-    assert "Library:" in (compare["field_value"] or "")
+    rows = run_review_table(db, table, matter_file_ids=["file-1"])
+    assert "verdict" not in rows[0]  # no Library of this firm → plain extract
+    assert PLANTED in rows[0]["field_value"]
 
 
 def test_run_review_table_legacy_primary_is_one_matter_file(db: Session) -> None:
@@ -374,7 +490,15 @@ def test_review_tables_ui_skills_only_matter_primary() -> None:
     assert "Tool ·" not in ui
     assert "Skill ·" not in ui
     assert "matter_file_ids" in ui
-    assert "library_compare_by_file" in ui
+    # 0.5.3: per-file Library compare picker retired; Library is chosen per column.
+    assert "library_compare_by_file" not in ui
+    assert "Each selected Matter File becomes one source row" not in ui
+    assert "library_mode" in ui and "ColumnLibraryControl" in ui
+    assert "LibraryChecklist" in ui  # shared picker, not a new one
+    assert "Library Compare" in ui
+    assert "Highlight challenges in the matter file considering the selected Library" in ui
+    assert "ConfirmDeleteTile" in ui
+    assert "method: \"DELETE\"" in ui
     assert "isNoCiteValue" in ui or "review-no-cite" in ui
     assert "review-cite-cell" in ui
     assert "openCiteCell" in ui or "loadCitationSpan" in ui

@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api, csrfToken } from "./api";
+import { LibraryChecklist } from "./library-picker";
 import { AssistantMarkdown } from "./markdown";
 import { queryKeys } from "./query";
 import * as Icon from "./icons";
@@ -1701,19 +1702,11 @@ export function LegalAssistant({
                   <span>All</span>
                 </label>
                 <div className="la-library-divider" />
-                {libraryCollections.map((c) => {
-                  const checked = libraryKeys.includes(c.key);
-                  return (
-                    <label key={c.key} className="la-library-option">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleLibraryKey(c.key)}
-                      />
-                      <span>{c.name}</span>
-                    </label>
-                  );
-                })}
+                <LibraryChecklist
+                  collections={libraryCollections}
+                  selected={libraryKeys}
+                  onToggle={toggleLibraryKey}
+                />
               </div>
             ) : null}
           </div>

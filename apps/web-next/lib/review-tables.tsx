@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import React, { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Sheet,
@@ -27,6 +27,11 @@ import * as Icon from "./icons";
 import type { MatterRow } from "./recents";
 import { formatPlaceLabel } from "./file-meta";
 import { loadCitationSpan, pinLabel, type CitationPin } from "./citations";
+import { ConfirmDeleteTile } from "./confirm-delete-tile";
+import { LibraryChecklist, type LibraryOption } from "./library-picker";
+
+/** Per-column Library choice. Nothing selected by default (None). */
+type LibraryMode = "none" | "all" | "some";
 
 type ReviewColumn = {
   key: string;
@@ -36,6 +41,8 @@ type ReviewColumn = {
   prompt?: string;
   skill_id?: string;
   skill_slug?: string;
+  library_mode?: LibraryMode | string;
+  library_keys?: string[];
 };
 
 /** Cite pin on a review cell (API `pin`); dual Matter/Library fields on Compare. */
@@ -82,37 +89,6 @@ type LibraryCollection = {
   name: string;
 };
 
-type LibraryFileRow = {
-  id: string;
-  title?: string;
-  filename?: string;
-  collection_key?: string;
-  collection_name?: string;
-};
-
-/** Same keys as Legal Assistant — empty = Library off (fail-closed). */
-const LIBRARY_COLLECTION_KEYS = "donna.libraryCollectionKeys";
-const LIBRARY_COLLECTION_KEY = "donna.libraryCollectionKey";
-const LIBRARY_KEY_LEGACY = "donna.libraryRetrievalOn";
-
-function readLaLibraryKeys(): string[] {
-  try {
-    const rawMulti = (localStorage.getItem(LIBRARY_COLLECTION_KEYS) || "").trim();
-    if (rawMulti) {
-      const parsed = JSON.parse(rawMulti) as unknown;
-      if (Array.isArray(parsed)) {
-        return parsed.map((k) => String(k || "").trim()).filter(Boolean);
-      }
-    }
-    const single = (localStorage.getItem(LIBRARY_COLLECTION_KEY) || "").trim();
-    if (single && single !== "none") return [single];
-    if (localStorage.getItem(LIBRARY_KEY_LEGACY) === "1") return [];
-  } catch {
-    /* ignore */
-  }
-  return [];
-}
-
 type SkillRow = {
   id: string;
   slug: string;
@@ -143,9 +119,6 @@ function asSkillRows(value: unknown): SkillRow[] {
 function asList<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
-
-/** Stable empty list — never put a fresh `[]` in a useEffect dependency. */
-const EMPTY_LIBRARY_FILES: LibraryFileRow[] = [];
 
 function sameIdList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
@@ -201,7 +174,132 @@ const DEFAULT_REVIEW_COLUMNS: ReviewColumn[] = [
     type: "text",
     prompt: "Note legal or commercial risks.",
   },
+  {
+    key: "library_compare",
+    label: "Library Compare",
+    type: "text",
+    prompt: "Highlight challenges in the matter file considering the selected Library",
+  },
 ];
+
+function columnLibraryMode(col: ReviewColumn): LibraryMode {
+  const m = (col.library_mode || "").toString().trim().toLowerCase();
+  return m === "all" || m === "some" ? m : "none";
+}
+
+function columnLibraryKeys(col: ReviewColumn): string[] {
+  return Array.isArray(col.library_keys)
+    ? col.library_keys.map((k) => String(k || "").trim()).filter(Boolean)
+    : [];
+}
+
+function libraryButtonLabel(mode: LibraryMode, keys: string[], collections: LibraryOption[]): string {
+  if (mode === "all") return "Library: All";
+  if (mode === "some") {
+    const names = keys.map((k) => collections.find((c) => c.key === k)?.name || k);
+    return names.length ? `Library: ${names.join(", ")}` : "Library: Some (choose)";
+  }
+  return "Library: None";
+}
+
+/** Column Library button: All / None / Some; Some opens the shared Library checklist. */
+function ColumnLibraryControl({
+  label,
+  mode,
+  keys,
+  collections,
+  onChange,
+}: {
+  label: string;
+  mode: LibraryMode;
+  keys: string[];
+  collections: LibraryOption[];
+  onChange: (mode: LibraryMode, keys: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(ev: MouseEvent) {
+      const el = ref.current;
+      if (el && ev.target instanceof Node && !el.contains(ev.target)) setOpen(false);
+    }
+    function onEsc(ev: globalThis.KeyboardEvent) {
+      if (ev.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [open]);
+
+  function toggleKey(key: string) {
+    const next = keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key];
+    onChange("some", next);
+  }
+
+  return (
+    <div className="la-library-menu rt-library-menu" ref={ref}>
+      <button
+        type="button"
+        className="la-library-trigger flex h-9 w-auto max-w-[18rem] items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-sm text-[var(--fg)] shadow-sm"
+        aria-label={`Library for ${label}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span>{libraryButtonLabel(mode, keys, collections)}</span>
+        <Icon.Chevron className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
+      </button>
+      {open ? (
+        <div className="la-library-panel rt-library-panel" role="listbox" aria-label={`Libraries for ${label}`}>
+          <label className="la-library-option">
+            <input
+              type="radio"
+              name={`rt-lib-${label}`}
+              checked={mode === "all"}
+              onChange={() => {
+                onChange("all", []);
+                setOpen(false);
+              }}
+            />
+            <span>All</span>
+          </label>
+          <label className="la-library-option">
+            <input
+              type="radio"
+              name={`rt-lib-${label}`}
+              checked={mode === "none"}
+              onChange={() => {
+                onChange("none", []);
+                setOpen(false);
+              }}
+            />
+            <span>None</span>
+          </label>
+          <label className="la-library-option">
+            <input
+              type="radio"
+              name={`rt-lib-${label}`}
+              checked={mode === "some"}
+              onChange={() => onChange("some", keys)}
+            />
+            <span>Some</span>
+          </label>
+          {mode === "some" ? (
+            <>
+              <div className="la-library-divider" />
+              <LibraryChecklist collections={collections} selected={keys} onToggle={toggleKey} />
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function Err({ text }: { text: string }) {
   return text ? (
@@ -455,7 +553,9 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
   const [exportError, setExportError] = useState("");
 
   const [matterFileIds, setMatterFileIds] = useState<string[]>([]);
-  const [libraryCompareByFile, setLibraryCompareByFile] = useState<Record<string, string>>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const [editCols, setEditCols] = useState<ReviewColumn[]>([]);
   const [colsDirty, setColsDirty] = useState(false);
@@ -541,82 +641,24 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
   const matterFiles = matterId ? asList<MatterFile>(filesQuery.data) : [];
   const filesLoading = Boolean(matterId) && filesQuery.isPending;
 
-  const [laLibraryKeys, setLaLibraryKeys] = useState<string[]>(() =>
-    typeof window !== "undefined" ? readLaLibraryKeys() : [],
-  );
-  useEffect(() => {
-    const refresh = () => setLaLibraryKeys(readLaLibraryKeys());
-    refresh();
-    window.addEventListener("storage", refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.removeEventListener("storage", refresh);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [selected, matterId]);
-
   const libraryCollectionsQuery = useQuery({
     queryKey: queryKeys.libraries.collections,
     queryFn: async () => {
       const r = await api<{ collections: LibraryCollection[] }>("/libraries/collections");
       return asList<LibraryCollection>(r.collections);
     },
-    enabled: laLibraryKeys.length > 0,
   });
-  const libraryCollections = asList<LibraryCollection>(libraryCollectionsQuery.data);
-
-  const libraryFilesQuery = useQuery({
-    queryKey: ["review-tables", "la-library-files", laLibraryKeys.join("|")],
-    queryFn: async () => {
-      const cols = asList<LibraryCollection>(
-        libraryCollections.length > 0
-          ? libraryCollections
-          : (
-              await api<{ collections: LibraryCollection[] }>("/libraries/collections").catch(
-                () => ({ collections: [] as LibraryCollection[] }),
-              )
-            ).collections,
-      );
-      const rows: LibraryFileRow[] = [];
-      for (const key of laLibraryKeys) {
-        const coll = cols.find((c) => c.key === key);
-        let files: LibraryFileRow[] = [];
-        try {
-          const listed = await api<{ files?: LibraryFileRow[] }>(
-            `/libraries/collections/${encodeURIComponent(key)}/files`,
-          );
-          files = asList<LibraryFileRow>(listed.files);
-        } catch {
-          const items = await api<{ items: LibraryFileRow[] }>(
-            `/libraries/items?collection_key=${encodeURIComponent(key)}`,
-          ).catch(() => ({ items: [] as LibraryFileRow[] }));
-          files = asList<LibraryFileRow>(items.items);
-        }
-        for (const f of files) {
-          if (!f?.id) continue;
-          rows.push({
-            ...f,
-            collection_key: f.collection_key || key,
-            collection_name: f.collection_name || coll?.name || key,
-          });
-        }
-      }
-      const byId = new Map<string, LibraryFileRow>();
-      for (const r of rows) byId.set(r.id, r);
-      return Array.from(byId.values());
-    },
-    enabled: laLibraryKeys.length > 0,
-  });
-  // FIX-RT-185: memoize so Library-off / empty keys never feed a fresh `[]` into effects.
-  const libraryFiles = useMemo(() => {
-    if (!laLibraryKeys.length) return EMPTY_LIBRARY_FILES;
-    return asList<LibraryFileRow>(libraryFilesQuery.data);
-  }, [laLibraryKeys, libraryFilesQuery.data]);
+  const libraryOptions = useMemo<LibraryOption[]>(
+    () =>
+      asList<LibraryCollection>(libraryCollectionsQuery.data)
+        .filter((c) => c && c.key)
+        .map((c) => ({ key: c.key, name: (c.name || c.key).trim() })),
+    [libraryCollectionsQuery.data],
+  );
 
   useEffect(() => {
     if (!matterId) {
       setMatterFileIds((prev) => (prev.length === 0 ? prev : []));
-      setLibraryCompareByFile((prev) => (Object.keys(prev).length === 0 ? prev : {}));
       return;
     }
     if (!filesQuery.data) return;
@@ -628,25 +670,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
       const resolved = next.length ? next : ids.slice();
       return sameIdList(prev, resolved) ? prev : resolved;
     });
-    setLibraryCompareByFile((prev) => {
-      const libIds = new Set(libraryFiles.map((f) => f.id));
-      let changed = false;
-      const next: Record<string, string> = {};
-      for (const [mf, lib] of Object.entries(prev)) {
-        if (!idSet.has(mf)) {
-          changed = true;
-          continue;
-        }
-        if (lib && !libIds.has(lib)) {
-          changed = true;
-          continue;
-        }
-        next[mf] = lib;
-      }
-      if (!changed && Object.keys(next).length === Object.keys(prev).length) return prev;
-      return next;
-    });
-  }, [matterId, filesQuery.data, libraryFiles]);
+  }, [matterId, filesQuery.data]);
 
   const detailQuery = useQuery({
     queryKey: queryKeys.reviewTables.detail(selected),
@@ -674,6 +698,8 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     setExportError("");
     setColsError("");
     setColsNote("");
+    setConfirmDelete(false);
+    setDeleteError("");
     if (!selected) {
       setEditCols([]);
       setColsDirty(false);
@@ -697,7 +723,6 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     }
   }
 
-  const selectedMatter = matters.find((m) => m.id === matterId);
   const needle = filter.trim().toLowerCase();
   const visible = needle
     ? tables.filter((t) => (t.name || "").toLowerCase().includes(needle))
@@ -763,14 +788,6 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
 
   const skillOptions = useMemo(() => buildActionOptions(skills), [skills]);
 
-  const libraryPickOptions = useMemo(() => {
-    return libraryFiles.map((f) => {
-      const name = (f.filename || f.title || f.id).trim() || f.id;
-      const coll = (f.collection_name || f.collection_key || "Library").trim();
-      return { id: f.id, label: `${coll} · ${name}` };
-    });
-  }, [libraryFiles]);
-
   function setColAt(index: number, patch: Partial<ReviewColumn>) {
     setEditCols((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
     setColsDirty(true);
@@ -800,26 +817,32 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
       if (checked) return prev.includes(fileId) ? prev : [...prev, fileId];
       return prev.filter((id) => id !== fileId);
     });
-    if (!checked) {
-      setLibraryCompareByFile((prev) => {
-        if (!(fileId in prev)) return prev;
-        const next = { ...prev };
-        delete next[fileId];
-        return next;
-      });
-    }
   }
 
-  function setLibraryCompare(matterFileId: string, libraryItemId: string) {
-    setLibraryCompareByFile((prev) => {
-      const next = { ...prev };
-      if (!libraryItemId || libraryItemId === "__none__") {
-        delete next[matterFileId];
-      } else {
-        next[matterFileId] = libraryItemId;
+  async function onDelete() {
+    if (!selected) return;
+    const id = selected;
+    setDeletePending(true);
+    setDeleteError("");
+    try {
+      await api(`/review-tables/${id}`, { method: "DELETE" });
+      // Drop it from the list right away, then refetch so a reload agrees.
+      if (matterId) {
+        queryClient.setQueryData<ReviewTableRow[]>(queryKeys.matters.reviewTables(matterId), (prev) =>
+          Array.isArray(prev) ? prev.filter((t) => t.id !== id) : prev,
+        );
       }
-      return next;
-    });
+      queryClient.removeQueries({ queryKey: queryKeys.reviewTables.detail(id) });
+      setConfirmDelete(false);
+      setSelected("");
+      if (matterId) {
+        await queryClient.invalidateQueries({ queryKey: queryKeys.matters.reviewTables(matterId) });
+      }
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Could not delete this table");
+    } finally {
+      setDeletePending(false);
+    }
   }
 
   async function onCreate(e: FormEvent<HTMLFormElement>) {
@@ -865,6 +888,8 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
         label,
         type: col.type || "text",
         prompt: (col.prompt || "").trim(),
+        library_mode: columnLibraryMode(col),
+        library_keys: columnLibraryMode(col) === "some" ? columnLibraryKeys(col) : [],
       };
       if (col.skill_id?.trim()) entry.skill_id = col.skill_id.trim();
       return entry;
@@ -905,31 +930,23 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
     setRunError("");
     setRunNote("");
     try {
-      const compare: Record<string, string> = {};
-      for (const fid of matterFileIds) {
-        const lib = (libraryCompareByFile[fid] || "").trim();
-        if (lib) compare[fid] = lib;
-      }
-      const body = {
-        matter_file_ids: matterFileIds,
-        library_compare_by_file: compare,
-      };
+      const body = { matter_file_ids: matterFileIds };
       const r = await api<{
         rows?: unknown[];
         mode?: string;
         source_row_count?: number;
-        compare_row_count?: number;
+        library_cell_count?: number;
       }>(`/review-tables/${selected}/run`, {
         method: "POST",
         body: JSON.stringify(body),
       });
       const n = Array.isArray(r.rows) ? r.rows.length : 0;
       const sources = r.source_row_count ?? matterFileIds.length;
-      const compares = r.compare_row_count ?? Object.keys(compare).length;
+      const libCells = r.library_cell_count ?? 0;
       setRunNote(
         `Review finished · ${sources} Matter File${sources === 1 ? "" : "s"}` +
-          (compares ? ` · ${compares} Library compare${compares === 1 ? "" : "s"}` : "") +
-          ` · ${n} cell${n === 1 ? "" : "s"} (local extract; citations beat vibe)`,
+          ` · ${n} cell${n === 1 ? "" : "s"}` +
+          (libCells ? ` · ${libCells} checked against a Library` : ""),
       );
       await invalidateReviewLists();
     } catch (err) {
@@ -1009,11 +1026,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
             New table
           </Button>
           <p className="muted matters-count">
-            {loading
-              ? "Loading…"
-              : `${tables.length} table${tables.length === 1 ? "" : "s"} in ${
-                  selectedMatter?.title || "matter"
-                }`}
+            {loading ? "Loading…" : `${tables.length} table${tables.length === 1 ? "" : "s"}`}
           </p>
         </div>
         <label className="field">
@@ -1052,7 +1065,6 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
         ) : (
           <ul className="matter-list">
             {visible.map((t) => {
-              const n = tableColumns(t).length;
               return (
                 <li key={t.id}>
                   <button
@@ -1064,9 +1076,6 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                     }}
                   >
                     <span className="matter-card-title">{t.name || "Review"}</span>
-                    <span className="matter-card-meta">
-                      {n} column{n === 1 ? "" : "s"}
-                    </span>
                   </button>
                 </li>
               );
@@ -1082,8 +1091,8 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
             </Button>
             <p className="matter-card-title">New review table</p>
             <p className="muted">
-              Starts with columns for key facts and risks. After create, pick Matter Files, optional
-              Library compares, and Skills (or plain instructions) per column.
+              Starts with Extract, Risk and Library Compare columns. After create, pick Matter
+              Files, and for each column an instruction or Skill and which Libraries it reads.
             </p>
             <label className="field">
               Name
@@ -1102,8 +1111,7 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
           </form>
         ) : !selected ? (
           <p className="muted">
-            Select a review to choose Matter Files, optional Library compares, edit columns, and
-            run — or create a new one.
+            Select a review to choose Matter Files, edit columns, and run — or create a new one.
           </p>
         ) : detailLoading ? (
           <p className="muted" data-rt-state="detail-loading">
@@ -1150,8 +1158,29 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                   >
                     {runPending ? "Running…" : "Run review"}
                   </Button>
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    disabled={deletePending || confirmDelete}
+                    onClick={() => {
+                      setDeleteError("");
+                      setConfirmDelete(true);
+                    }}
+                    aria-label={`Delete ${detail.name || "Review"}`}
+                  >
+                    Delete
+                  </Button>
                 </div>
               </div>
+              {confirmDelete ? (
+                <ConfirmDeleteTile
+                  name={detail.name || "Review"}
+                  pending={deletePending}
+                  onConfirm={() => void onDelete()}
+                  onCancel={() => setConfirmDelete(false)}
+                />
+              ) : null}
+              <Err text={deleteError} />
               <Err text={exportError} />
               <Err text={runError} />
               {runNote ? <p className="muted">{runNote}</p> : null}
@@ -1161,9 +1190,9 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                   <div className="empty-state" data-rt-state="rows-empty">
                     <p className="empty-title">No rows yet</p>
                     <p className="muted">
-                      Choose Matter Files, optionally pick one Library document per file to Compare,
-                      save columns, then Run. Extraction is local and citation-backed — not a
-                      free-form vibe answer. Export anytime writes to Matter Outputs.
+                      Choose Matter Files, set each column&apos;s instruction and Library, save
+                      columns, then Run. Every answer cites a quote and its place. Export anytime
+                      writes to Matter Outputs.
                     </p>
                   </div>
                 ) : (
@@ -1269,20 +1298,10 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
               </div>
             ) : (
               <div className="stack review-file-picker">
-                <p className="muted review-file-hint">
-                  Each selected Matter File becomes one source row. Optionally pick ≤1 Library
-                  document per file for a Compare row (agree / challenge / negate with quotes on
-                  both sides). Library is a check only — not equal-weight enrich.
-                </p>
                 <ul className="plain-list review-file-list">
                   {matterFiles.map((f) => {
                     if (!f.id) return null;
                     const checked = matterFileIds.includes(f.id);
-                    const libVal = libraryCompareByFile[f.id] || "__none__";
-                    const libAllowed = new Set([
-                      "__none__",
-                      ...libraryPickOptions.map((o) => o.id).filter(Boolean),
-                    ]);
                     return (
                       <li key={f.id} className="stack review-matter-file-card">
                         <label className="row review-check">
@@ -1294,46 +1313,10 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                           />
                           <span>{f.filename || f.id}</span>
                         </label>
-                        {checked ? (
-                          <label className="field review-library-compare">
-                            Library compare{" "}
-                            <span className="matter-card-meta">(optional, ≤1)</span>
-                            <Select
-                              value={safeSelectValue(libVal, libAllowed) || "__none__"}
-                              onValueChange={(value) => setLibraryCompare(f.id, value)}
-                              disabled={libraryPickOptions.length === 0}
-                            >
-                              <SelectTrigger aria-label={`Library compare for ${f.filename || f.id}`}>
-                                <SelectValue
-                                  placeholder={
-                                    laLibraryKeys.length === 0
-                                      ? "Enable a Library on Legal Assistant"
-                                      : "None"
-                                  }
-                                />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="__none__">None</SelectItem>
-                                {libraryPickOptions.map((opt) =>
-                                  opt.id ? (
-                                    <SelectItem key={opt.id} value={opt.id}>
-                                      {opt.label}
-                                    </SelectItem>
-                                  ) : null,
-                                )}
-                              </SelectContent>
-                            </Select>
-                          </label>
-                        ) : null}
                       </li>
                     );
                   })}
                 </ul>
-                {laLibraryKeys.length === 0 ? (
-                  <p className="muted review-file-hint">
-                    Enable a Library on the Legal Assistant to offer Library compares here.
-                  </p>
-                ) : null}
               </div>
             )}
 
@@ -1424,6 +1407,18 @@ function ReviewTablesPaneInner({ matters: mattersProp }: { matters?: MatterRow[]
                               </SelectContent>
                             </Select>
                           </label>
+                          <div className="field">
+                            Library
+                            <ColumnLibraryControl
+                              label={columnLabel(col) || `Column ${index + 1}`}
+                              mode={columnLibraryMode(col)}
+                              keys={columnLibraryKeys(col)}
+                              collections={libraryOptions}
+                              onChange={(mode, keys) =>
+                                setColAt(index, { library_mode: mode, library_keys: mode === "some" ? keys : [] })
+                              }
+                            />
+                          </div>
                         </li>
                       ))}
                     </ul>

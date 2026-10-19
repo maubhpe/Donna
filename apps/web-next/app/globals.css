@@ -2037,6 +2037,12 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   margin: 0.25rem 0.35rem;
   background: var(--border);
 }
+/* Review Tables column Library button: same picker, opens downward under the column card. */
+.rt-library-menu { align-self: flex-start; }
+.rt-library-panel {
+  top: calc(100% + 0.35rem);
+  bottom: auto;
+}
 
 
 /* UC4: Settings Theme + Font size side by side (~40% each) */
