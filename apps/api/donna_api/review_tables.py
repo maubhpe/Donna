@@ -83,6 +83,16 @@ _MAX_MATTER_SENTENCES = 3000
 _MAX_LIBRARY_SENTENCES = 20000
 _MAX_LIBRARY_ITEMS = 500
 _MIN_PAIR_OVERLAP = 2
+FALLBACK_NOTE = "Matched by shared wording; no model was available for this column."
+MODEL_FAILED_NOTE = "Matched by shared wording; the model could not be reached for this column."
+UNCHECKED_NOTE = "The model's answer could not be matched to the sources, so nothing is shown."
+VERDICTS = ("agree", "challenge", "negate")
+# Bounds for what the model sees (characters). Keeps local models inside context.
+_MODEL_MATTER_CHARS = 12000
+_MODEL_LIBRARY_CHARS = 12000
+_MODEL_LIBRARY_DOCS = 8
+_MODEL_MIN_DOC_CHARS = 1500
+_MODEL_MAX_FINDINGS = 3
 _DUAL_VALUE = re.compile(r"^(agree|challenge|negate)\s+—\s+Matter:", re.I)
 
 
@@ -279,6 +289,7 @@ def _library_stub(item: LibraryItem, *, collection_name: str = "") -> Any:
         matter_id=None,
         _donna_kind="library",
         _library_text=(item.body_text or item.summary or item.title or ""),
+        _item=item,
     )
 
 
@@ -598,7 +609,7 @@ def _library_cell(
     matter_text: str,
     libs: list[Any],
 ) -> tuple[dict[str, Any], dict[str, Any], Any | None]:
-    """(matter_hit, library_hit, library_doc) for one cell on a column with Libraries."""
+    """Word-overlap fallback: (matter_hit, library_hit, library_doc). Used only with no model."""
     m_hit = extract_field(matter_text, question)
     if m_hit.get("verified"):
         guide = f"{question} {m_hit.get('answer') or ''}"
@@ -610,6 +621,247 @@ def _library_cell(
         return empty, dict(empty), None
     lib_text = str(getattr(lib, "_library_text", "") or "")
     return _hit_for(matter_text, m_sent), _hit_for(lib_text, l_sent), lib
+
+
+# --- Library page / location -------------------------------------------------------------
+
+
+def _library_pieces(db: Session, config: dict | None, lib: Any, cache: dict[str, list[tuple[str, str]]]) -> list[tuple[str, str]]:
+    """(locator, text) pieces for a Library document, from its stored bytes.
+
+    Library rows keep plain text only, so the page / slide / section is recovered by
+    re-reading the stored file through the same local ingest Matter Files use.
+    Text-only shelf entries (no stored file) have no pieces → name only.
+    """
+    lid = str(getattr(lib, "id", "") or "")
+    if lid in cache:
+        return cache[lid]
+    pieces: list[tuple[str, str]] = []
+    item = getattr(lib, "_item", None)
+    if item is not None and (getattr(item, "object_key", "") or "").strip():
+        try:
+            from donna_api.ingest.pipeline import ingest_bytes
+            from donna_api.library_store import read_library_item_bytes
+
+            data = read_library_item_bytes(db, config or {}, item)
+            if data:
+                result = ingest_bytes(item.filename or "library", item.mime or "", data)
+                pieces = [
+                    (str(c.locator or ""), str(c.text or ""))
+                    for c in result.chunks
+                    if (c.text or "").strip()
+                ]
+        except Exception:  # store down / parse error → cite the document name only
+            pieces = []
+    cache[lid] = pieces
+    return pieces
+
+
+def _library_place(lib: Any, quote: str, pieces: list[tuple[str, str]]) -> str:
+    """``Library · <shelf> · <file> · Page N`` when the stored file shows where; else no page."""
+    label = str(getattr(lib, "filename", "") or "Library document")
+    nq = normalize_ws(quote)
+    if nq:
+        for loc, text in pieces:
+            if loc and nq in normalize_ws(text):
+                return f"Library · {human_place_label(label, loc)}"
+    return human_place_label(label, "Library")
+
+
+# --- Model path ---------------------------------------------------------------------------
+
+
+def _review_model(db: Session, config: dict | None, org_id: str):
+    """Local model for Library columns, or None when none is configured.
+
+    Same resolution as the Specialist workers: an enabled reviewer Worker Agent with a
+    model (provider or inference.base_url), else the ``review`` task route. Empty
+    base_url never reaches a public host (gateway egress gate on every call).
+    """
+    from donna_api import llm
+    from donna_shared.egress import EgressDenied
+    from donna_shared.inference import InferenceNotConfigured
+
+    conf = config or {}
+    try:
+        from donna_api.orchestrate import available_workers
+
+        agent = available_workers(db, org_id).get("reviewer") if org_id else None
+    except Exception:
+        agent = None
+    inf_base = str((conf.get("inference") or {}).get("base_url") or "").strip()
+    if agent is not None and agent.model_name and (agent.provider_id or inf_base):
+        try:
+            base, key, model, fb_base, fb_key, fb_model = llm.provider_pair(db, conf, agent)
+        except Exception:
+            base = ""
+        if base:
+            def _call_agent(messages: list[dict]) -> str:
+                return llm.complete_chat(
+                    config=conf,
+                    base_url=base,
+                    api_key=key,
+                    model=model,
+                    messages=messages,
+                    fallback_base_url=fb_base,
+                    fallback_api_key=fb_key,
+                    fallback_model=fb_model,
+                    task_class="review",
+                )
+
+            return _call_agent
+    try:
+        route = llm.resolve_task_route(conf, "review")
+    except (InferenceNotConfigured, EgressDenied, Exception):
+        return None
+    if not route.base_url or not route.model_id:
+        return None
+
+    def _call_route(messages: list[dict]) -> str:
+        return llm.complete_chat(
+            config=conf,
+            base_url=route.base_url,
+            api_key=route.api_key,
+            model=route.model_id,
+            messages=messages,
+            task_class="review",
+        )
+
+    return _call_route
+
+
+def _truncate(text: str, limit: int) -> str:
+    body = text or ""
+    return body if len(body) <= limit else body[:limit].rstrip() + "\n[…truncated]"
+
+
+def _rank_libraries(matter_text: str, libs: list[Any]) -> list[Any]:
+    """Most relevant Library documents first (shared content words), bounded."""
+    mw = _content_words(matter_text[:_MODEL_MATTER_CHARS])
+    scored = [
+        (len(mw & _content_words(str(getattr(lib, "_library_text", "") or "")[:_MODEL_LIBRARY_CHARS])), i, lib)
+        for i, lib in enumerate(libs)
+    ]
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    return [lib for _, _, lib in scored[:_MODEL_LIBRARY_DOCS]]
+
+
+def _model_messages(question: str, matter_name: str, matter_text: str, docs: list[Any]) -> list[dict]:
+    per_doc = max(_MODEL_MIN_DOC_CHARS, _MODEL_LIBRARY_CHARS // max(1, len(docs)))
+    lib_blocks = []
+    for i, lib in enumerate(docs, start=1):
+        lib_blocks.append(
+            f"[L{i}] {getattr(lib, 'filename', '') or 'Library document'}\n"
+            f"{_truncate(str(getattr(lib, '_library_text', '') or ''), per_doc)}"
+        )
+    system = (
+        "You review a client's matter file against the firm's Library documents. "
+        "Answer only from the texts given. Every quote must be copied exactly, word for word, "
+        "from the text it names — never paraphrase inside a quote and never invent page numbers. "
+        "Reply with JSON only: {\"findings\": [{\"verdict\": \"agree|challenge|negate\", "
+        "\"finding\": \"one plain sentence\", \"matter_quote\": \"exact text from the matter file\", "
+        "\"library_doc\": \"L1\", \"library_quote\": \"exact text from that Library document\"}]}. "
+        f"At most {_MODEL_MAX_FINDINGS} findings, most important first. "
+        "If nothing in the Library bears on the matter file, reply {\"findings\": []}."
+    )
+    user = (
+        f"Instruction: {question}\n\n"
+        f"Matter file: {matter_name}\n{_truncate(matter_text, _MODEL_MATTER_CHARS)}\n\n"
+        "Library documents:\n" + "\n\n".join(lib_blocks)
+    )
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def _parse_findings(raw: str) -> list[dict[str, Any]] | None:
+    """Pull the findings list from a model reply; None when it is not usable JSON."""
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        text = text.split("\n", 1)[1] if "\n" in text else text
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+    items = data.get("findings") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return None
+    return [f for f in items if isinstance(f, dict)][: _MODEL_MAX_FINDINGS]
+
+
+def _verified_sentence_span(source: str, quote: str) -> str:
+    """Return the exact source text for a model quote, or "" if it is not really there."""
+    q = (quote or "").strip().strip("«»\"'“”")
+    if not q:
+        return ""
+    if q in source:
+        return q
+    if verify_span(source, q):
+        # Whitespace differs: rebuild the span from the source so the stored quote is exact.
+        words = q.split()
+        pattern = r"\s+".join(re.escape(w) for w in words)
+        m = re.search(pattern, source)
+        return m.group(0) if m else ""
+    return ""
+
+
+def _clean_finding(text: Any) -> str:
+    out = normalize_ws(str(text or "")).replace("«", "").replace("»", "")
+    out = out.replace(" — Matter:", " - Matter:").replace(" — Library:", " - Library:")
+    return out[:300]
+
+
+def _model_library_findings(
+    call,
+    question: str,
+    matter_name: str,
+    matter_text: str,
+    libs: list[Any],
+) -> tuple[list[dict[str, Any]] | None, bool]:
+    """(verified findings, model_ok). Findings keep only quotes found verbatim in their source."""
+    docs = _rank_libraries(matter_text, libs)
+    try:
+        raw = call(_model_messages(question, matter_name, matter_text, docs))
+    except Exception:
+        return None, False
+    parsed = _parse_findings(raw)
+    if parsed is None:
+        return [], True
+    out: list[dict[str, Any]] = []
+    for f in parsed:
+        verdict = str(f.get("verdict") or "").strip().lower()
+        m_quote = _verified_sentence_span(matter_text, str(f.get("matter_quote") or ""))
+        ref = str(f.get("library_doc") or "").strip().upper().lstrip("[").rstrip("]")
+        lib = None
+        if ref.startswith("L") and ref[1:].isdigit() and 1 <= int(ref[1:]) <= len(docs):
+            lib = docs[int(ref[1:]) - 1]
+        l_quote = ""
+        if lib is not None:
+            l_quote = _verified_sentence_span(str(getattr(lib, "_library_text", "") or ""), str(f.get("library_quote") or ""))
+        if lib is None or not l_quote:
+            # The model may have mislabelled the document: accept only an exact hit elsewhere.
+            q = str(f.get("library_quote") or "")
+            for cand in docs:
+                hit = _verified_sentence_span(str(getattr(cand, "_library_text", "") or ""), q)
+                if hit:
+                    lib, l_quote = cand, hit
+                    break
+        if not m_quote and not l_quote:
+            continue  # nothing checkable → dropped, never shown
+        if verdict not in VERDICTS:
+            verdict = "challenge"
+        out.append(
+            {
+                "verdict": verdict,
+                "finding": _clean_finding(f.get("finding")),
+                "matter_quote": m_quote,
+                "library_quote": l_quote,
+                "lib": lib if l_quote else None,
+            }
+        )
+    return out, True
 
 
 def run_review_table(
@@ -633,7 +885,7 @@ def run_review_table(
     ``library_compare_by_file`` (pre-0.5.3 per-file compare) is accepted and ignored.
     Legacy primary_file_id / file_ids still select Matter Files; correlate is ignored.
     """
-    del config, correlate_file_ids, correlate_mode, library_compare_by_file
+    del correlate_file_ids, correlate_mode, library_compare_by_file
     schema = parse_schema(table.schema_json)
     matter_files = _resolve_matter_files(
         db,
@@ -646,6 +898,8 @@ def run_review_table(
     org_id = (matter.org_id if matter is not None else "") or ""
     lib_cache: dict[tuple, list[Any]] = {}
     col_libs = {col["key"]: _library_items_for_column(db, org_id, col, lib_cache) for col in schema}
+    model_call = _review_model(db, config, org_id) if any(col_libs.values()) else None
+    pieces_cache: dict[str, list[tuple[str, str]]] = {}
 
     db.query(ReviewRow).filter(ReviewRow.table_id == table.id).delete()
     out: list[dict] = []
@@ -690,39 +944,109 @@ def run_review_table(
                 )
                 continue
 
-            m_hit, l_hit, lib = _library_cell(question, text, libs)
-            ch, c_start, c_end = _locate_quote(chunks, m_hit.get("quote") or "")
-            matter_place = _cite_place(fname, ch)
-            library_place = (
-                human_place_label(lib.filename, "Library") if lib is not None else "Selected Library"
-            )
-            compared = compare_matter_library(
-                m_hit,
-                l_hit,
-                matter_place=matter_place,
-                library_place=library_place,
-            )
-            value = compared["answer"]
-            m_quote = str(compared.get("matter_quote") or "")
-            l_quote = str(compared.get("library_quote") or "")
+            ch_pin: Chunk | None = None
+            c_start = c_end = None
+            note = ""
+            findings: list[dict[str, Any]] | None = None
+            if model_call is not None:
+                findings, model_ok = _model_library_findings(model_call, question, fname, text, libs)
+                if not model_ok:
+                    findings = None
+                    note = MODEL_FAILED_NOTE
+            if findings is None:
+                # No model (or it could not be reached): shared-wording fallback, said plainly.
+                note = note or FALLBACK_NOTE
+                m_hit, l_hit, lib = _library_cell(question, text, libs)
+                compared = compare_matter_library(
+                    m_hit, l_hit, matter_place="", library_place=""
+                )
+                findings = []
+                if compared.get("verdict"):
+                    findings.append(
+                        {
+                            "verdict": compared["verdict"],
+                            "finding": "",
+                            "matter_quote": str(compared.get("matter_quote") or ""),
+                            "library_quote": str(compared.get("library_quote") or ""),
+                            "lib": lib if compared.get("library_quote") else None,
+                        }
+                    )
+            elif not findings:
+                note = UNCHECKED_NOTE
+
+            parts: list[str] = []
+            pin_findings: list[dict[str, Any]] = []
+            for f in findings:
+                m_quote = f["matter_quote"]
+                l_quote = f["library_quote"]
+                lib = f.get("lib")
+                ch, s0, e0 = _locate_quote(chunks, m_quote)
+                m_place = _cite_place(fname, ch)
+                if lib is not None and l_quote:
+                    l_place = _library_place(lib, l_quote, _library_pieces(db, config, lib, pieces_cache))
+                else:
+                    l_place = "Selected Library"
+                part = f"{f['verdict']} — " + (
+                    f"Matter: «{m_quote}» ({m_place})" if m_quote else f"Matter: (no cite) ({m_place})"
+                ) + " — " + (
+                    f"Library: «{l_quote}» ({l_place})" if l_quote else f"Library: (no cite) ({l_place})"
+                )
+                if f.get("finding"):
+                    part += f" — {f['finding']}"
+                parts.append(part)
+                pin_findings.append(
+                    {
+                        "verdict": f["verdict"],
+                        "finding": f.get("finding") or "",
+                        "matter_quote": m_quote,
+                        "matter_place": m_place,
+                        "library_quote": l_quote,
+                        "library_place": l_place,
+                        "library_item_id": lib.id if lib is not None and l_quote else None,
+                    }
+                )
+                if len(pin_findings) == 1:
+                    ch_pin, c_start, c_end = ch, s0, e0
+
+            if parts:
+                value = "\n".join(parts)
+                if note:
+                    value += f" — {note}"
+                first = pin_findings[0]
+            else:
+                value = NOT_FOUND
+                first = {
+                    "verdict": None,
+                    "matter_quote": "",
+                    "matter_place": source_locator,
+                    "library_quote": "",
+                    "library_place": "Selected Library",
+                    "library_item_id": None,
+                }
+            m_quote = first["matter_quote"]
+            l_quote = first["library_quote"]
             pin = {
                 "file_id": matter_file.id,
-                "locator": matter_place,
+                "locator": first["matter_place"],
                 "filename": fname,
-                "chunk_id": ch.id if ch is not None and m_quote else None,
-                "ordinal": (ch.ordinal or 0) if ch is not None and m_quote else 0,
+                "chunk_id": ch_pin.id if ch_pin is not None and m_quote else None,
+                "ordinal": (ch_pin.ordinal or 0) if ch_pin is not None and m_quote else 0,
                 "start": c_start if m_quote else None,
                 "end": c_end if m_quote else None,
                 "snippet": m_quote or l_quote or "",
                 "quote": m_quote or l_quote or "",
                 "href": f"/v1/files/{matter_file.id}/span",
-                "verdict": compared.get("verdict"),
+                "verdict": first["verdict"],
                 "matter_quote": m_quote,
                 "library_quote": l_quote,
-                "matter_place": matter_place,
-                "library_place": library_place,
+                "matter_place": first["matter_place"],
+                "library_place": first["library_place"],
+                "findings": pin_findings,
+                "answered_by": "model" if (model_call is not None and note not in (FALLBACK_NOTE, MODEL_FAILED_NOTE)) else "shared_wording",
             }
-            lib_id = lib.id if (lib is not None and l_quote) else None
+            if note:
+                pin["note"] = note
+            lib_id = first.get("library_item_id")
             if lib_id:
                 pin["library_item_id"] = lib_id
             _append_cell(
@@ -738,7 +1062,7 @@ def run_review_table(
                 pin=pin,
                 cite_file_id=matter_file.id if m_quote else None,
                 library_item_id=lib_id,
-                verdict=compared.get("verdict"),
+                verdict=first["verdict"],
             )
 
     return out

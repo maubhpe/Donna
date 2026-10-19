@@ -18,12 +18,13 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 | `inference` | OpenAI-compatible `base_url` (empty by default), models, telemetry off, optional `routes` (cw-3 task-class) |
 | `auth` | Session/CSRF secrets, cookie flags, OIDC hook fields |
 | `egress` | `network_mode: private`, `allow_public_endpoints: false`, fail-closed `allowlist` |
+| `skills` | Optional. `licence_approvals`: Skill ids allowed to import despite a licence that needs the user's yes (GPL, changed LGPL, MPL, EPL, SSPL-class, unknown/missing). Default `[]`. Combined with the Admin settings row `skills.licence_approvals`. AGPL is never allowed. |
 | `sidecar` | Optional. `allowlist` of local binaries for `run_sidecar` (default `[docling]`; **empty list = deny all**). `timeout_sec` optional. No shell string; network off. |
 
 ## Private defaults
 
 - `inference.base_url` starts empty. There is no public OpenAI URL in the example or in code.
-- `inference.routes` (optional) maps task classes (`chat`, `plan`, `embed`, `draft`, …) to a model id or `{model, base_url, api_key}`. All destinations still pass fail-closed egress after loopback rewrite.
+- `inference.routes` (optional) maps task classes (`chat`, `plan`, `embed`, `draft`, …) to a model id or `{model, base_url, api_key}`. `review` is used by Review Tables Library columns (unless a reviewer Worker Agent has its own model). All destinations still pass fail-closed egress after loopback rewrite.
 - Installers do not auto-pull Ollama weights.
 - `egress.allow_public_endpoints` is false and `egress.network_mode` is `private`.
 - Private mode is an **allowlist that fails closed**. A destination that is not on `egress.allowlist` is denied. This is not a public-host denylist.
