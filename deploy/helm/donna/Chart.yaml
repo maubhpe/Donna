@@ -2,8 +2,8 @@ apiVersion: v2
 name: donna
 description: Donna local-first legal work platform (PCAI import framework chart)
 type: application
-version: 0.3.0
-appVersion: "0.3.0"
+version: 0.4.0
+appVersion: "0.4.0"
 keywords:
   - legal
   - private

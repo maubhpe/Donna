@@ -85,6 +85,13 @@ fi
 python3 "${ROOT}/deploy/seed_secrets.py" --config "${CONFIG_PATH}"
 ENV_FILE="$(dirname "${CONFIG_PATH}")/compose.env"
 python3 "${ROOT}/deploy/render_env.py" --config "${CONFIG_PATH}" --out "${ENV_FILE}"
+# Single version source: docs/internal/VERSION. Fail before build on any drift.
+python3 "${ROOT}/deploy/version_sync.py" --check
+DONNA_VERSION="$(tr -d '[:space:]' < "${ROOT}/docs/internal/VERSION")"
+CFG_TAG="$(grep -E '^PCAI__IMAGE_TAG=' "${ENV_FILE}" | cut -d= -f2-)"
+if [[ -n "${CFG_TAG}" && "${CFG_TAG}" != "${DONNA_VERSION}" ]]; then
+  echo "Note: ${CONFIG_PATH} pcai.image_tag=${CFG_TAG} overrides Donna ${DONNA_VERSION}; images will be tagged ${CFG_TAG}."
+fi
 
 read_cfg() {
   python3 - "${CONFIG_PATH}" "$1" << 'PY'

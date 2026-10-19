@@ -10,9 +10,9 @@ This page describes Donna **as it runs today** with Docker Compose (`deploy/comp
 flowchart TB
   subgraph DONNA["Donna (built from this repo)"]
     direction LR
-    WEB["web<br/>donna-web:0.1.0<br/>Next.js UI"]
-    API["api<br/>donna-api:0.1.0<br/>FastAPI control plane<br/>+ in-process model routing"]
-    WRK["worker<br/>donna-worker:0.1.0<br/>ingest / embed / runs"]
+    WEB["web<br/>donna-web:VERSION<br/>Next.js UI"]
+    API["api<br/>donna-api:VERSION<br/>FastAPI control plane<br/>+ in-process model routing"]
+    WRK["worker<br/>donna-worker:VERSION<br/>ingest / embed / runs"]
   end
   subgraph SUPPORT["Supporting containers (upstream images)"]
     direction LR
@@ -50,11 +50,15 @@ flowchart TB
 
 | Service | Image (default tag) | Built from | What it does |
 | --- | --- | --- | --- |
-| `web` | `donna-web:0.1.0` | `deploy/Dockerfile.web` (`node:22-bookworm-slim`) | Next.js App Router UI (`apps/web-next`). Talks only to `api`. Published on host loopback `:3000`. |
-| `api` | `donna-api:0.1.0` | `deploy/Dockerfile.api` (`python:3.12-slim-bookworm`) | FastAPI control plane (`apps/api`): auth, matters, Library, retrieval, citations, policy, egress gate, Legal Assistant runs, in-process model routing. `/health` and `/ready`. Published on host loopback `:8080`. |
-| `worker` | `donna-worker:0.1.0` | `deploy/Dockerfile.worker` (`python:3.12-slim-bookworm`) | Background jobs (`apps/worker`): ingest, embed, queued runs. ARQ on Redis. |
+| `web` | `donna-web:VERSION` | `deploy/Dockerfile.web` (`node:22-bookworm-slim`) | Next.js App Router UI (`apps/web-next`). Talks only to `api`. Published on host loopback `:3000`. |
+| `api` | `donna-api:VERSION` | `deploy/Dockerfile.api` (`python:3.12-slim-bookworm`) | FastAPI control plane (`apps/api`): auth, matters, Library, retrieval, citations, policy, egress gate, Legal Assistant runs, in-process model routing. `/health` and `/ready`. Published on host loopback `:8080`. |
+| `worker` | `donna-worker:VERSION` | `deploy/Dockerfile.worker` (`python:3.12-slim-bookworm`) | Background jobs (`apps/worker`): ingest, embed, queued runs. ARQ on Redis. |
 
-Image tags come from `${PCAI__IMAGE_TAG:-0.1.0}`. (Release tagging elsewhere may differ; this page records the Compose default.)
+`VERSION` is Donna's single version number, kept in [`docs/internal/VERSION`](internal/VERSION) (changelog: [`docs/internal/CHANGELOG.md`](internal/CHANGELOG.md)). Image tags come from `pcai.image_tag` in `donna.yaml` (rendered to `PCAI__IMAGE_TAG`), falling back to the same version as the Compose default.
+
+### Version source
+
+Every version-bearing spot is stamped from `docs/internal/VERSION`: Compose defaults (`compose.yml`, `compose.pull.yml`, `update-3-donna.yaml`), Helm `Chart.yaml` / `values.yaml` / `values-pcai.yaml`, `config/donna.yaml.example`, `apps/web-next/package.json` (+ lockfile), the Office and Word add-in manifests (Word uses a four-part `MAJOR.MINOR.PATCH.0`), and `donna_shared/version.py`, which the api and web FastAPI apps import. `python3 deploy/version_sync.py --write` stamps them; `--check` (run by `install-docker.sh`, `update-docker.sh`, and `apps/api/tests/test_version_sync.py`) fails on any drift. An existing `donna.yaml` keeps its own `pcai.image_tag`; the installer prints a note when it differs.
 
 ### Supporting containers (4, upstream images)
 

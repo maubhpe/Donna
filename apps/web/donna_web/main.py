@@ -10,6 +10,7 @@ import httpx
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from donna_shared.version import __version__
 from donna_shared.config import ConfigError, load_config
 
 APP_NAME = "donna-web"
@@ -116,7 +117,7 @@ def _layout(title: str, body: str, path: str = "/", user: dict | None = None, mo
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Donna Web", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Donna Web", version=__version__, docs_url=None, redoc_url=None)
 
     def api_url() -> str:
         return _api_internal_url(load_config())

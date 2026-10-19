@@ -139,7 +139,7 @@ pcai:
   namespace: donna
   image_registry: ""
   image_pull_policy: IfNotPresent
-  image_tag: "0.1.0"
+  image_tag: "0.4.0"
   istio:
     enabled: false
     gateway: ""

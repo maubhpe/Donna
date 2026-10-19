@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from donna_shared.version import __version__
 from donna_shared.config import ConfigError, load_config
 from donna_shared.egress import EgressDenied, assert_allowed
 from donna_shared.inference import InferenceNotConfigured
@@ -98,7 +99,7 @@ def _mount_v1(app: FastAPI) -> None:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Donna API", version="0.1.0", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="Donna API", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
 
     try:
         cfg = load_config()
