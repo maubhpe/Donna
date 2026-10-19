@@ -105,11 +105,17 @@ Donna (the product) and the team building it never do these without the user nam
 
 ## Licences
 
-Block AGPL. Unchanged LGPL libraries used as separate dependencies are OK. Changing LGPL code or copying it into Donna needs the user's yes. GPL, MPL, EPL, SSPL-class and unknown SPDX get a warning and wait for yes/no.
+Donna itself stays Apache-2.0. Code and imported Skills follow one rule:
 
-MIT, BSD and Apache-2.0 need no stop (keep NOTICE and copyright). Donna itself stays Apache-2.0.
+- **Pass, no stop:** MIT, Apache-2.0, BSD (2-Clause, 3-Clause, 3-Clause-Clear, 0BSD), Boost (BSL-1.0), and unchanged LGPL used as a separate dependency. Keep NOTICE and copyright.
+- **Always blocked:** AGPL, any variant. No approval lifts it.
+- **Blocked until approved:** GPL; LGPL that was modified or copied in; MPL; EPL; BSD-4-Clause; SSPL-class (SSPL, BUSL / Business Source, Elastic, Commons Clause, including "Apache-2.0 WITH Commons Clause"); proprietary; unknown or missing SPDX. For code this is the user's yes on record; for an imported Skill it is an Admin approving that Skill.
 
-Imported Skills follow the same licence rule as all other code: AGPL is blocked, the warn list above waits for yes/no, and the rest need no stop.
+### Skill licence check
+
+- A Skill (or its pack manifest) declares its licence in `license`. LGPL counts as unchanged only when the Skill also declares `license_modified: false`; if the field is missing, Donna treats the LGPL as changed.
+- An Admin approves one Skill by adding an entry `<skill id>|<licence>|<license_modified>` to the `skills.licence_approvals` setting (Administration settings or `donna.yaml`). `<licence>` is the SPDX expression (`NOASSERTION` when missing); `<license_modified>` is `true`, `false` or `unset`. If the Skill id, licence or `license_modified` changes, the entry no longer matches and the Skill needs approval again. Old entries that list only a Skill id approve nothing.
+- Admins see the licence name and the exact entry to add. Users see plain words only: "This Skill can't be added yet. Its terms of use need an Administrator's approval first." (or, for AGPL, "This Skill can't be added. Its terms of use aren't allowed in Donna.").
 
 ## Reviewer checks
 

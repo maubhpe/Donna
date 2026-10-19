@@ -42,6 +42,8 @@ Public web is allowed for published sources. Do not upload local files to the pu
 - To bump: edit `docs/internal/VERSION`, run `python3 deploy/version_sync.py --write`, then `python3 deploy/version_sync.py` to confirm every spot agrees.
 - Documenter adds the new entry at the top of `docs/internal/CHANGELOG.md` in the same cut: version, date, the cut's locked Description, and what a System Admin or Admin can now do.
 - Past releases are not tagged in git.
+- A hotfix to the latest release's install/update scripts may land as a Fixed line under that release, with no version bump.
+- Routing: PM runs only big new multi-ticket cuts. Fixes, hotfixes and small follow-ups go CoS → Developer / Documenter / Reviewer directly. Reviewer PASS or WARN is still required before CoS pushes.
 
 ## Talk path
 
