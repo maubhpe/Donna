@@ -27,7 +27,7 @@ Roles and who sees what: [product-rules.md](product-rules.md#roles-and-who-sees-
 | **file type · size** | Short human file label on lists (e.g. `DOCX · 240 KB`). Not raw MIME. | User | raw MIME (`application/vnd…`), bare byte counts |
 | **place** / **quote location** | Where a quote sits in the source (e.g. `nda.pdf · Page 2`, Section, Slide, Library). With **Debug Off**, no File/Library/Thread IDs. Cite anchors and IDs stay System-internal / Debug On. | User | pin, span; File/Library/Thread IDs (Debug Off) |
 | **Workflow chip** | Legal Assistant composer chip listing saved workflows; inserts "Run the <name> Workflow for this matter" and runs that workflow on **Send**. | User | auto-run on pick |
-| **Instructions (ad-hoc)** | Plain-text instructions on one Workflows stage, saved with the workflow and carried into that stage's run. | User | prompt, system prompt |
+| **Instructions (ad-hoc)** | Plain-text instructions on one Workflows stage. On a Review stage they become the question asked of the Matter Files (answers come back with quote + place). On Ingest, Research, Draft and Produce stages they are kept as a note and don't change what the stage does. | User | prompt, system prompt |
 | **LA Debug** | Legal Assistant composer **Debug: On/Off** chrome (extra run detail). Not a composer chip; not Administration → Debug. | User (chrome) | one "Debug" for both |
 | **Admin Debug** | Administration → Debug (runs, request/tools sandbox, local invoke helpers). Admin-only plumbing OK here. | Admin | one "Debug" for both |
 
