@@ -157,7 +157,7 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
 
 
 def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter: Any, actor: Any) -> list[dict]:
-    from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_stub
+    from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_table
     from donna_api.skills_exec import SkillDenied, assert_skill_runnable
 
     try:
@@ -185,7 +185,7 @@ def execute_workflow_steps(db: Session, config: dict, workflow: Workflow, matter
             )
             db.add(table)
             db.flush()
-            rows = run_review_stub(db, table)
+            rows = run_review_table(db, table, config)
             results.append(
                 {"kind": "tabular_review", "table_id": table.id, "rows": rows, "instructions": instructions}
             )

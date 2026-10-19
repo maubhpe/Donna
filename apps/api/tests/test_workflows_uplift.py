@@ -163,9 +163,8 @@ def test_worker_path_feeds_instructions(db: Session, monkeypatch: pytest.MonkeyP
     w = Workflow(id="wf-j", org_id="org-1", name="J", enabled=True, definition=_def(steps))
     db.add(w)
     db.commit()
-    # Pre-existing: jobs imports run_review_stub, which review_tables does not define
-    # (worker path out of scope for T1). Supply it so the instructions feed is checked.
-    monkeypatch.setattr(rt, "run_review_stub", lambda _db, _t: [], raising=False)
+    # T1b: jobs now calls the real run_review_table (no Matter Files here → no rows).
+    assert not hasattr(rt, "run_review_stub")
     results = jobs.execute_workflow_steps(db, {}, w, db.get(Matter, "matter-1"), _actor())
     assert results[0]["instructions"] == "List each risk."
     table = db.get(ReviewTable, results[0]["table_id"])
