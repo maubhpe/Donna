@@ -33,6 +33,14 @@ Public web is allowed for published sources. Do not upload local files to the pu
 - User local work: branch `mauro/<short-name>` off current `main`, commit locally, do not push. Hand the branch to the workbench as a bundle/patch or by asking CoS to take the files. Then Reviewer → CoS push `main`.
 - After push: user and runtime checkouts `git pull` on `main`.
 
+## Versioning
+
+- Donna has one version number, in `docs/internal/VERSION`. Nothing else is edited by hand.
+- Each time a cut lands on `main`, CoS raises the minor version by one (0.4.0 → 0.5.0). One cut can contain several commits or PRs; it is still one bump.
+- To bump: edit `docs/internal/VERSION`, run `python3 deploy/version_sync.py --write`, then `python3 deploy/version_sync.py` to confirm every spot agrees.
+- Documenter adds the new entry at the top of `docs/internal/CHANGELOG.md` in the same cut: version, date, and what a System Admin or Admin can now do.
+- Past releases are not tagged in git.
+
 ## Talk path
 
 User talks only to CoS.
@@ -125,7 +133,7 @@ For each cut, name the parts the Description introduces or reuses — plain Engl
 
 | Audience | Files | Who commits on workbench |
 |---|---|---|
-| User-facing | `README.md`, `docs/internal/product-ui.md` (User surfaces), changelog | Documenter |
+| User-facing | `README.md`, `docs/internal/product-ui.md` (User surfaces), changelog (`docs/internal/CHANGELOG.md`) | Documenter |
 | Admin-facing (docs) | Admin sections in `docs/internal/product-ui.md`, `docs/internal/update-status.md` | Documenter |
 | System Admin (host/deploy) | `docs/install-*.md` | Documenter |
 | Developer / architect | `docs/architecture.md`, `docs/api-surfaces.md`, `docs/configuration.md` | Developer, in the same ticket that changes the wiring |
