@@ -336,7 +336,8 @@ def _assert_stages(factory, model: StubModel, net, results: list[dict], reply: s
     # Reply: what each stage did, in User language, no System jargon.
     assert "Saved to Matter Outputs: governing-law-advice.md." in reply
     assert "Saved to Matter Outputs: governing-law-note.docx." in reply
-    assert "Web access is off" in reply
+    assert "Couldn't search: web access is off." in reply
+    assert "Searched the Matter Files." in reply
     assert "Skill “Old Pack” is turned off" in reply
     assert "4. Review — reviewed 1 Matter File." in reply
     assert "It names Victoria" in reply
@@ -689,7 +690,7 @@ def test_research_with_no_tools_and_no_text_says_it_found_nothing(factory, net, 
     wid = _save_like_screen(factory)
     reply = _api_run(factory, monkeypatch, wid, library_keys=["precedents"])["reply"]
     assert _line(reply, 2).startswith(
-        "2. Research — done. It did not search the Matter Files or the chosen Libraries, and found nothing to report."
+        "2. Research — done. It didn't search the Matter Files or the chosen Libraries, and found nothing to report."
     )
 
 
@@ -709,7 +710,7 @@ def test_research_searched_but_no_text_says_found_nothing(factory, net, monkeypa
     monkeypatch.setattr(llm, "complete_chat_tools", SearchSilent())
     wid = _save_like_screen(factory)
     reply = _api_run(factory, monkeypatch, wid)["reply"]
-    assert _line(reply, 2).startswith("2. Research — done. It searched the Matter Files and found nothing to report.")
+    assert _line(reply, 2).startswith("2. Research — done. Searched the Matter Files. It found nothing to report.")
 
 
 def test_draft_tools_but_no_save_says_model_did_not_try(factory, net, monkeypatch) -> None:
@@ -849,3 +850,187 @@ def test_model_down_before_any_tool_is_not_run_not_partway(factory, net, monkeyp
     wid = _save_like_screen(factory)
     reply = _api_run(factory, monkeypatch, wid)["reply"]
     assert _line(reply, 3) == f"3. Draft — not run. {ws.MODEL_FAILED_TEXT}"
+
+
+# =====================================================================================
+# 0.5.6 WORKFLOW REPLY WORDING — the reply says only what actually happened.
+# =====================================================================================
+
+
+class ResearchScript(StubModel):
+    """Research makes exactly the scripted tool calls, then answers `text`; other stages as StubModel."""
+
+    def __init__(self, calls: list[dict], text: str = ""):
+        super().__init__()
+        self.script = calls
+        self.text = text
+
+    def __call__(self, *, messages, tools=None, **kw):
+        if self._stage(messages) == "research":
+            offered = sorted({t["function"]["name"] for t in (tools or [])})
+            self.calls.append({"stage": "research", "messages": [dict(m) for m in messages], "tools": offered})
+            if not any(m.get("role") == "tool" for m in messages):
+                return {"content": "", "tool_calls": [
+                    {"id": f"s{i}", "name": c["name"], "arguments": c.get("arguments") or {}}
+                    for i, c in enumerate(self.script)
+                ]}
+            return {"content": self.text, "tool_calls": []}
+        return super().__call__(messages=messages, tools=tools, **kw)
+
+
+def _add_matter_files(factory, n: int) -> None:
+    s = factory()
+    try:
+        for i in range(n):
+            s.add(M.File(id=f"file-x{i}", org_id="org-1", matter_id="matter-1", filename=f"extra-{i}.txt",
+                         mime="text/plain", content_hash=f"h{i}", object_key=f"k{i}", created_by="user-1"))
+        s.commit()
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_research_only_listed_files_says_so(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    _add_matter_files(factory, 3)  # 4 Matter Files in all
+    monkeypatch.setattr(llm, "complete_chat_tools", ResearchScript([{"name": "list_files"}], "There are four files."))
+    wid = _save_like_screen(factory)
+    out = _api_run(factory, monkeypatch, wid) if path == "api" else _worker_run(factory, monkeypatch, wid, "run-ls")
+    line = _line(out["reply"], 2)
+    assert line.startswith("2. Research — done. Listed 4 Matter Files but didn't search them. There are four files.")
+    assert "Searched" not in line and "searched the" not in line.lower().replace("didn't search them", "")
+    assert not JARGON.search(out["reply"])
+
+
+def test_research_search_that_did_not_work_is_not_called_searched(factory, net, monkeypatch) -> None:
+    from donna_api import llm
+    from donna_api.sandbox import Sandbox, ToolResult
+
+    monkeypatch.setattr(Sandbox, "vault_search", lambda self, **_kw: ToolResult(ok=False, error="index unavailable"))
+    monkeypatch.setattr(llm, "complete_chat_tools",
+                        ResearchScript([{"name": "vault_search", "arguments": {"query": "governing law"}}]))
+    wid = _save_like_screen(factory)
+    line = _line(_api_run(factory, monkeypatch, wid)["reply"], 2)
+    assert "Searched" not in line
+    assert "It didn't search the Matter Files, and found nothing to report." in line
+    assert "Couldn't search the Matter Files: it did not work." in line
+    assert "index unavailable" not in line
+
+
+def test_research_refused_web_call_says_web_is_off(factory, net, monkeypatch) -> None:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat_tools",
+                        ResearchScript([{"name": "web_search", "arguments": {"query": "Victoria law"}}], "Nothing new."))
+    wid = _save_like_screen(factory)
+    line = _line(_api_run(factory, monkeypatch, wid)["reply"], 2)
+    assert line.startswith("2. Research — done. It answered without searching the Matter Files: Nothing new.")
+    assert "Couldn't search: web access is off." in line
+    assert "Searched" not in line
+    assert list(net) == []
+
+
+def test_research_turned_off_search_says_turned_off(factory, net, monkeypatch) -> None:
+    from donna_api import llm
+
+    s = factory()
+    s.get(M.Skill, "sys-vault_search").enabled = False  # Admin turned Matter search off
+    s.get(M.Skill, "sys-grep_files").enabled = False
+    s.commit()
+    s.close()
+    stub = ResearchScript([{"name": "vault_search", "arguments": {"query": "law"}},
+                           {"name": "read_file", "arguments": {"file_id": "file-1"}}], "The clause names Victoria.")
+    monkeypatch.setattr(llm, "complete_chat_tools", stub)
+    wid = _save_like_screen(factory)
+    line = _line(_api_run(factory, monkeypatch, wid)["reply"], 2)
+    assert "vault_search" not in stub.for_stage("research")[0]["tools"]
+    # The read worked, the search was refused: say exactly that.
+    assert line.startswith("2. Research — done. Read the Matter Files. The clause names Victoria.")
+    assert "Couldn't search the Matter Files: it is turned off for this stage." in line
+    assert "Searched" not in line
+
+
+def test_research_search_that_worked_names_libraries(factory, model, net, monkeypatch) -> None:
+    _approve_library(factory)
+    wid = _save_like_screen(factory)
+    reply = _api_run(factory, monkeypatch, wid, library_keys=["precedents"])["reply"]
+    assert _line(reply, 2).startswith("2. Research — done. Searched the Matter Files and the chosen Libraries.")
+
+
+# --- heading: "completed" only when every stage succeeded ---------------------------------
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_heading_completed_only_when_every_stage_succeeded(factory, model, net, monkeypatch, path) -> None:
+    wid = _save_like_screen(factory)
+    out = _api_run(factory, monkeypatch, wid) if path == "api" else _worker_run(factory, monkeypatch, wid, "run-ok")
+    assert out["reply"].startswith("Workflow **Governing law** completed.\n")
+    problems = out["run"]["problems"] if path == "api" else out["problems"]
+    assert problems is False
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+@pytest.mark.parametrize("case", ["no_model", "partway"])
+def test_heading_finished_with_problems_when_a_stage_failed(factory, net, monkeypatch, path, case) -> None:
+    from donna_api import llm
+
+    if case == "partway":
+        monkeypatch.setattr(llm, "complete_chat_tools", DraftDiesAfterSaving())
+        cfg = None
+    else:
+        cfg = {"inference": {"base_url": ""}, "paths": {"data": str(factory.data_dir)}}
+    wid = _save_like_screen(factory)
+    if path == "api":
+        from donna_api.routers import workflows as wf
+
+        s = factory()
+        try:
+            matter = s.get(M.Matter, "matter-1")
+            monkeypatch.setattr(wf, "_get_matter", lambda _db, _actor, _mid: matter)
+            out = wf.run_workflow(wid, wf.RunIn(matter_id="matter-1"), db=s, actor=_Actor(),
+                                  config=cfg or _config(factory))
+        finally:
+            s.close()
+        problems = out["run"]["problems"]
+    else:
+        jobs = importlib.import_module("donna_api.jobs")
+        s = factory()
+        s.add(M.WorkflowRun(id="run-p", workflow_id=wid, matter_id="matter-1", status="queued",
+                            result_json=json.dumps({"actor_id": "user-1"})))
+        s.commit()
+        s.close()
+        monkeypatch.setattr(jobs, "_session", lambda: factory())
+        out = jobs.process_workflow_run("run-p", config=cfg or _config(factory))
+        problems = out["problems"]
+    assert out["reply"].startswith("Workflow **Governing law** finished with problems.\n")
+    assert "completed" not in out["reply"].splitlines()[0]
+    assert problems is True
+    # Both Run surfaces show the server reply as-is.
+    assert _ui_message(out | {"run": out.get("run") or {}}, "Governing law")["content"] == out["reply"]
+
+
+def test_web_helper_heading_and_fallback_follow_stage_results() -> None:
+    """workflow-run.ts (chip + Workflows screen): heading and fallback text, no server reply."""
+    ok = {"run": {"status": "completed"}, "results": [
+        {"kind": "research", "name": "Research", "status": "done"},
+        {"kind": "tabular_review", "name": "Review", "rows": []},
+    ]}
+    msg = _ui_message(ok, "W")
+    assert msg["content"].startswith("Workflow **W** completed.")
+    assert "1. Research — done" in msg["content"] and "2. Review — done" in msg["content"]
+
+    bad = {"run": {"status": "completed"}, "results": [
+        {"kind": "research", "name": "Research", "status": "done"},
+        {"kind": "draft", "name": "Draft", "status": "failed", "error": "x"},
+        {"kind": "skill", "slug": "s", "denied": "off"},
+    ]}
+    msg = _ui_message(bad, "W")
+    assert msg["content"].startswith("Workflow **W** finished with problems.")
+    assert "completed" not in msg["content"]
+    assert "2. Draft — didn't finish" in msg["content"] and "3. Skill — didn't finish" in msg["content"]
+
+    flagged = {"run": {"status": "completed", "problems": True}, "results": []}
+    assert _ui_message(flagged, "W")["content"].startswith("Workflow **W** finished with problems.")
+    review_err = {"results": [{"kind": "tabular_review", "error": "bad schema"}]}
+    assert "finished with problems" in _ui_message(review_err, "W")["content"]

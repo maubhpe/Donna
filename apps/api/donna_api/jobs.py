@@ -147,12 +147,14 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
         run.status = "completed"
         run.result_json = json.dumps(results, default=str)
         db.commit()
-        from donna_api.workflow_stages import run_reply
+        from donna_api.workflow_stages import HEAD_PROBLEMS, run_heading, run_reply
 
         return {
             "ok": True,
             "run_id": run_id,
             "results": results,
+            # Some stage failed → the reply heading says "finished with problems".
+            "problems": run_heading(results) == HEAD_PROBLEMS,
             "reply": run_reply(workflow.name, run.status, results),
         }
     except Exception as exc:

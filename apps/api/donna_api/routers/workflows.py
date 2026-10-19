@@ -14,7 +14,15 @@ from donna_api.models import ReviewTable, Skill, Workflow, WorkflowRun
 from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_table
 from donna_api.routers.matters import _get_matter
 from donna_api.skills_exec import SkillDenied, assert_skill_runnable
-from donna_api.workflow_stages import MODEL_STAGE_KINDS, plain_text, run_model_stage, run_reply, stage_note
+from donna_api.workflow_stages import (
+    HEAD_PROBLEMS,
+    MODEL_STAGE_KINDS,
+    plain_text,
+    run_heading,
+    run_model_stage,
+    run_reply,
+    stage_note,
+)
 from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, resolve_tool
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
@@ -477,7 +485,8 @@ def run_workflow(
     audit(db, actor.id, actor.org_id, "workflow.run", "workflow", w.id)
     db.commit()
     return {
-        "run": {"id": run.id, "status": run.status},
+        # `problems`: some stage failed (reply heading says "finished with problems").
+        "run": {"id": run.id, "status": run.status, "problems": run_heading(results) == HEAD_PROBLEMS},
         "results": results,
         "reply": run_reply(w.name, run.status, results),
     }

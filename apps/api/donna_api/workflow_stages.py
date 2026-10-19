@@ -104,7 +104,25 @@ NO_FILE_TEXT = {
     "refused": "No file was saved because saving files is turned off for this stage.",
     "failed": "No file was saved because saving the file did not work.",
 }
-WEB_OFF_TEXT = "Web access is off, so it used only the Matter Files and chosen Libraries."
+WEB_OFF_TEXT = "Couldn't search: web access is off."
+WEB_PICKED_OFF_TEXT = "Web access is off, so the picked web tool was not used."
+# 0.5.6: what a Research call actually did (plain verbs; never the tool id).
+SEARCH_TOOLS = frozenset({"vault_search", "grep_files"})
+READ_OK_TOOLS = frozenset({"read_file", "ocr_document", "cite"})
+COULD_NOT = {
+    "vault_search": "search the Matter Files",
+    "grep_files": "search the Matter Files",
+    "read_file": "read a file",
+    "ocr_document": "read a scanned document",
+    "cite": "quote a source",
+    "list_files": "list the Matter Files",
+    "inspect_pdf_form": "read a PDF form",
+    "render_pdf_page": "show a PDF page",
+    "run_sidecar": "convert a file",
+}
+# Run heading: "completed" only when every stage succeeded.
+HEAD_OK = "completed"
+HEAD_PROBLEMS = "finished with problems"
 
 # Plain labels for tools when a reply must mention one (never the tool id).
 TOOL_LABEL = {
@@ -431,16 +449,28 @@ def run_model_stage(
     agent = _stage_agent(db, org_id, kind)
     # Every tool call the loop actually runs: (canonical name, ok).
     ran: list[tuple[str, bool]] = []
+    # What each call actually did, for the reply (0.5.6): tool, ok, files listed.
+    tool_runs: list[dict] = []
 
     def invoke_tool(name: str, **kw):
         canon = resolve_tool(name) or name
         if not may_write and canon in OUTPUT_TOOLS:
             # Belt and braces: never offered to Research, and refused if called anyway.
             ran.append((canon, False))
+            tool_runs.append({"tool": canon, "ok": False, "refused": True})
             return ToolResult(ok=False, error=READ_ONLY_REFUSAL)
         res = box.invoke(name, **kw)
-        ok = bool(getattr(res, "ok", True)) if not isinstance(res, dict) else not res.get("error")
+        if isinstance(res, dict):
+            ok, data = not res.get("error"), res
+        else:
+            ok, data = bool(getattr(res, "ok", True)), (getattr(res, "data", None) or {})
         ran.append((canon, ok))
+        entry: dict = {"tool": canon, "ok": ok}
+        if canon == "list_files" and ok and isinstance(data, dict):
+            files = [f for f in (data.get("files") or []) if isinstance(f, dict)]
+            entry["matter_files"] = sum(1 for f in files if f.get("source", "matter") == "matter")
+            entry["library_files"] = sum(1 for f in files if f.get("source") == "library")
+        tool_runs.append(entry)
         return res
 
     state = LoopState(messages=messages)
@@ -464,6 +494,7 @@ def run_model_stage(
         elif ev.get("type") == "tool_denied" and resolve_tool(name) not in row["tools_refused"]:
             row["tools_refused"].append(resolve_tool(name))
     row["tool_calls"] = sum(1 for ev in state.events if ev.get("type") in {"tool", "tool_denied"})
+    row["tool_runs"] = tool_runs
     # Files saved by this stage (also when it stopped partway: they are real Matter Outputs).
     try:
         db.flush()
@@ -507,6 +538,72 @@ def run_model_stage(
     return row
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _web_bits(row: dict, runs: list[dict]) -> list[str]:
+    """Web line: a web call was refused or failed, or a picked web tool was off and never tried."""
+    web_runs = [r for r in runs if r.get("tool") in ADMIN_GATED_TOOLS]
+    if row.get("web_refused"):
+        called = any(t in ADMIN_GATED_TOOLS for t in row.get("tools_refused") or []) or any(
+            not r.get("ok") for r in web_runs
+        )
+        return [WEB_OFF_TEXT if called else WEB_PICKED_OFF_TEXT]
+    if web_runs and not any(r.get("ok") for r in web_runs):
+        return ["Couldn't search the web: it did not work."]
+    return []
+
+
+def _research_bits(row: dict, summary: str) -> list[str]:
+    """What Research actually did: searched / read only when that call succeeded."""
+    runs = [r for r in row.get("tool_runs") or [] if isinstance(r, dict)]
+    ok_tools = {r["tool"] for r in runs if r.get("ok")}
+    searched = bool(ok_tools & SEARCH_TOOLS)
+    read = bool(ok_tools & READ_OK_TOOLS)
+    web_ok = bool(ok_tools & ADMIN_GATED_TOOLS)
+    lists = [r for r in runs if r.get("tool") == "list_files" and r.get("ok")]
+    libs = bool(row.get("library_keys"))
+    actions: list[str] = []
+    if searched or read:
+        verb = "Searched and read" if searched and read else ("Searched" if searched else "Read")
+        where = "the Matter Files and the chosen Libraries" if (libs and searched) else "the Matter Files"
+        actions.append(f"{verb} {where}")
+    elif lists:
+        n = max(int(r.get("matter_files") or 0) for r in lists)
+        lib_n = max(int(r.get("library_files") or 0) for r in lists)
+        listed = _plural(n, "Matter File")
+        if lib_n:
+            listed += f" and {_plural(lib_n, 'Library file')}"
+        actions.append(f"Listed {listed} but didn't search {'it' if n + lib_n == 1 else 'them'}")
+    if web_ok:
+        actions.append("searched the web" if actions else "Searched the web")
+    bits: list[str] = []
+    not_libs = " or the chosen Libraries" if libs else ""
+    if actions:
+        bits.append(", and ".join(actions) + ".")
+        bits.append(summary if summary else "It found nothing to report.")
+    elif summary:
+        bits.append(f"It answered without searching the Matter Files{not_libs}: {summary}")
+    else:
+        bits.append(f"It didn't search the Matter Files{not_libs}, and found nothing to report.")
+    # Calls that were refused or did not work, said plainly (once per kind of call).
+    bits.extend(_web_bits(row, runs))
+    refused = set(row.get("tools_refused") or [])
+    worked = {COULD_NOT.get(t, "use a tool") for t in ok_tools}
+    said: set[str] = set()
+    for t in [*(row.get("tools_refused") or []), *[r["tool"] for r in runs if not r.get("ok")]]:
+        if t in ADMIN_GATED_TOOLS or t in OUTPUT_TOOLS:
+            continue  # web said above; writes covered by the read-only line
+        what = COULD_NOT.get(t, "use a tool")
+        if what in said or what in worked:
+            continue  # said once; or a later call of the same kind worked
+        said.add(what)
+        why = "it is turned off for this stage" if t in refused else "it did not work"
+        bits.append(f"Couldn't {what}: {why}.")
+    return bits
+
+
 def stage_note(row: dict) -> str:
     """What a finished model stage hands to the next stage."""
     if row.get("status") != "done":
@@ -546,17 +643,7 @@ def stage_line(i: int, row: dict) -> str:
         bits: list[str] = []
         summary = plain_text(_clean(row.get("text"), _MAX_SUMMARY))
         if kind == "research":
-            no_tools = not row.get("tools_used")  # nothing actually read
-            libs = " and the chosen Libraries" if row.get("library_keys") else ""
-            not_libs = " or the chosen Libraries" if row.get("library_keys") else ""
-            if no_tools and summary:
-                bits.append(f"It answered without searching the Matter Files{not_libs}: {summary}")
-            elif no_tools:
-                bits.append(f"It did not search the Matter Files{not_libs}, and found nothing to report.")
-            elif summary:
-                bits.append(summary)
-            else:
-                bits.append(f"It searched the Matter Files{libs} and found nothing to report.")
+            bits.extend(_research_bits(row, summary))
         elif summary:
             bits.append(summary)
         if saved:
@@ -565,8 +652,8 @@ def stage_line(i: int, row: dict) -> str:
             bits.append(NO_FILE_TEXT.get(str(row.get("no_file_reason") or ""), "No file was saved."))
         if kind == "research" and row.get("read_only_refused"):
             bits.append(READ_ONLY_TEXT)
-        if row.get("web_refused"):
-            bits.append(WEB_OFF_TEXT)
+        if kind != "research":
+            bits.extend(_web_bits(row, [r for r in row.get("tool_runs") or [] if isinstance(r, dict)]))
         for label in row.get("skills_refused") or []:
             bits.append(f"Skill “{plain_text(label)}” is turned off, so it was not used.")
         for t in row.get("bound_tools_off") or []:
@@ -585,7 +672,23 @@ def stage_line(i: int, row: dict) -> str:
     return f"{i}. {name} — recorded."
 
 
+def stage_failed(row: dict) -> bool:
+    """True when a stage did not do its job (not run, stopped partway, or refused)."""
+    kind = str(row.get("kind") or "")
+    if kind in MODEL_STAGE_KINDS:
+        return row.get("status") != "done"
+    if kind == "tabular_review":
+        return bool(row.get("error"))
+    return bool(row.get("denied")) or row.get("ok") is False
+
+
+def run_heading(results: list[dict]) -> str:
+    """"completed" only when every stage succeeded; otherwise "finished with problems"."""
+    return HEAD_PROBLEMS if any(stage_failed(r) for r in results or []) else HEAD_OK
+
+
 def run_reply(workflow_name: str, status: str, results: list[dict]) -> str:
-    head = f"Workflow **{plain_text(workflow_name)}** {status}."
+    # `status` is the stored run status; the heading reflects what each stage did.
+    head = f"Workflow **{plain_text(workflow_name)}** {run_heading(results)}."
     lines = [stage_line(i + 1, r) for i, r in enumerate(results)]
     return "\n".join([head, "", *lines]) if lines else head
