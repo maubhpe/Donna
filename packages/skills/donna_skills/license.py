@@ -2,18 +2,23 @@
 
 Follows the Licences section of docs/internal/product-rules.md:
 
-- MIT, BSD (any BSD-n-Clause), Apache-2.0 → allowed, no stop.
+- MIT, Apache-2.0, BSD (2-Clause, 3-Clause, 3-Clause-Clear, 0BSD), Boost (BSL-1.0)
+  → allowed, no stop.
 - AGPL (any variant) → always blocked; an Admin approval does not lift it.
 - Needs the user's yes ("warn" class) → blocked until an Admin approves that Skill:
-  GPL, MPL, EPL, SSPL-class (SSPL, BUSL/BSL, Elastic, Commons Clause), proprietary,
-  unknown or missing SPDX, and LGPL that was modified or copied into the Skill.
+  GPL, MPL, EPL, SSPL-class (SSPL, BUSL — Business Source, *not* BSL-1.0 Boost —,
+  Elastic, Commons Clause), BSD-4-Clause (advertising clause), proprietary, unknown or
+  missing SPDX, and LGPL that was modified or copied into the Skill.
 - LGPL used unchanged as a separate dependency → allowed. The Skill (or its pack
   manifest) must say so with ``license_modified: false``; if that key is absent
   Donna cannot tell, so LGPL is treated as modified (warn).
 
-Approval is per Skill (by Skill id/slug); see ``approved_skill_slugs`` callers in the
-API (Administration settings key ``skills.licence_approvals`` or donna.yaml
-``skills.licence_approvals``).
+Approval is an exact entry ``"<skill id>|<licence>|<license_modified>"`` (see
+``approval_entry``) in ``skills.licence_approvals`` (Administration settings key or
+donna.yaml). ``<licence>`` is the normalised SPDX expression (``NOASSERTION`` when
+missing) and ``<license_modified>`` is ``true`` / ``false`` / ``unset``. If the Skill id,
+licence or license_modified changes, the old entry no longer matches and the Skill needs
+approval again. Legacy bare Skill-id entries approve nothing.
 """
 
 from __future__ import annotations
@@ -33,8 +38,8 @@ ALLOWED_SPDX = frozenset(
         "BSD-2-Clause",
         "BSD-3-Clause",
         "BSD-3-Clause-Clear",
-        "BSD-4-Clause",
         "0BSD",
+        "BSL-1.0",  # Boost Software License 1.0 (NOT BUSL-1.1 Business Source)
     }
 )
 
@@ -60,8 +65,15 @@ _ALIASES: dict[str, str] = {
     "NEW BSD": "BSD-3-Clause",
     "REVISED BSD": "BSD-3-Clause",
     "BSD-3-CLAUSE-CLEAR": "BSD-3-Clause-Clear",
-    "BSD-4-CLAUSE": "BSD-4-Clause",
     "0BSD": "0BSD",
+    "ZERO-CLAUSE BSD": "0BSD",
+    "BSD-0-CLAUSE": "0BSD",
+    "BSL-1.0": "BSL-1.0",
+    "BOOST": "BSL-1.0",
+    "BOOST-1.0": "BSL-1.0",
+    "BOOST SOFTWARE LICENSE": "BSL-1.0",
+    "BOOST SOFTWARE LICENSE 1.0": "BSL-1.0",
+    "BOOST SOFTWARE LICENSE - VERSION 1.0": "BSL-1.0",
     "BSD": "BSD-3-Clause",
 }
 
@@ -78,13 +90,12 @@ _WARN_PREFIXES = (
     "SSPL",
     "SERVER SIDE PUBLIC",
     "BUSL",
-    "BSL-1",  # Business Source License (not BSL-1.0 Boost — see below)
+    "BSL-1",  # "BSL-1.1" etc. = Business Source; BSL-1.0 (Boost) is caught by the allowlist first
     "BUSINESS SOURCE",
     "ELASTIC",
     "COMMONS-CLAUSE",
     "COMMONS CLAUSE",
 )
-# Boost Software License is permissive but not on the product allowlist → unknown (warn).
 
 _MODIFIED_KEYS = ("license_modified", "licence_modified", "license-modified", "licence-modified")
 
@@ -166,8 +177,6 @@ def _classify_one(term: str, modified: bool | None) -> tuple[str, str]:
     if key.startswith(_LGPL_PREFIXES):
         # Unchanged LGPL used as a separate dependency needs no stop.
         return (ALLOWED if modified is False else WARN), term
-    if key.startswith("BSL-1.0") or key.startswith("BOOST"):
-        return WARN, term  # not on the allowlist → unknown
     if key.startswith(_WARN_PREFIXES):
         return WARN, term
     return WARN, term  # unknown / proprietary / anything else
@@ -181,6 +190,9 @@ def classify_license(raw: Any, *, modified: bool | None = None) -> tuple[str, st
     text = _clean(raw)
     if not text:
         return WARN, ""
+    # Commons Clause restricts (it is not an SPDX exception) even when written "X WITH Commons-Clause".
+    if re.search(r"COMMONS[\s-]*CLAUSE", text, re.I):
+        return WARN, text
     # "X WITH some-exception": an exception only adds permissions → judge X.
     text_eval = re.sub(r"\s+WITH\s+[^\s()]+", "", text, flags=re.I)
     if text_eval != text:
@@ -209,11 +221,44 @@ def extract_license_field(meta: dict[str, Any] | None) -> Any:
     return None
 
 
-def normalize_approvals(raw: Any) -> frozenset[str]:
-    """Approval list from config or the Admin settings store (list, JSON list, or comma text)."""
+MODIFIED_TOKENS = {True: "true", False: "false", None: "unset"}
+_OPS = {"AND", "OR", "WITH"}
+
+
+def canonical_licence_expr(raw: Any) -> str:
+    """Normalised SPDX expression for approval keys. Missing → ``NOASSERTION``.
+
+    Known ids get their canonical spelling (``apache 2.0`` → ``Apache-2.0``), operators are
+    upper-cased, whitespace is collapsed. Matching is case-insensitive.
+    """
+    text = _clean(raw)
+    if not text:
+        return "NOASSERTION"
+    whole = normalize_spdx(text)
+    if whole:
+        return whole
+    out: list[str] = []
+    for tok in re.findall(r"\(|\)|[^\s()]+", text):
+        up = tok.upper()
+        if up in _OPS:
+            out.append(up)
+        elif tok in "()":
+            out.append(tok)
+        else:
+            out.append(normalize_spdx(tok) or tok)
+    return " ".join(out).replace("( ", "(").replace(" )", ")")
+
+
+def approval_entry(skill_slug: str, raw_licence: Any, modified: bool | None) -> str:
+    """Exact approval entry an Admin adds: ``<skill id>|<licence>|<true|false|unset>``."""
+    slug = (skill_slug or "").strip().lower() or "<skill id>"
+    return f"{slug}|{canonical_licence_expr(raw_licence)}|{MODIFIED_TOKENS[modified]}"
+
+
+def _approval_items(raw: Any) -> list[str]:
     items: Iterable[Any]
     if raw is None:
-        return frozenset()
+        return []
     if isinstance(raw, str):
         s = raw.strip()
         if s.startswith("["):
@@ -229,8 +274,38 @@ def normalize_approvals(raw: Any) -> frozenset[str]:
     elif isinstance(raw, (list, tuple, set, frozenset)):
         items = raw
     else:
-        return frozenset()
-    return frozenset(str(x).strip().lower() for x in items if str(x or "").strip())
+        return []
+    return [str(x).strip() for x in items if str(x or "").strip()]
+
+
+def _approval_key(entry: str) -> str | None:
+    parts = [p.strip() for p in entry.split("|")]
+    if len(parts) != 3 or not parts[0]:
+        return None
+    mod = parts[2].lower()
+    if mod not in MODIFIED_TOKENS.values():
+        return None
+    return f"{parts[0].lower()}|{canonical_licence_expr(parts[1]).lower()}|{mod}"
+
+
+def normalize_approvals(raw: Any) -> frozenset[str]:
+    """Approval keys from config or the Admin settings store (list, JSON list, or comma text).
+
+    Each entry must be ``<skill id>|<licence>|<true|false|unset>``; returned lower-cased and
+    normalised for matching. Legacy bare Skill ids (and malformed entries) are dropped.
+    """
+    return frozenset(k for k in (_approval_key(e) for e in _approval_items(raw)) if k)
+
+
+def legacy_approval_entries(raw: Any) -> frozenset[str]:
+    """Bare Skill-id entries (old format) — they approve nothing; reported to the Admin."""
+    return frozenset(e.lower() for e in _approval_items(raw) if "|" not in e)
+
+
+def is_approved(approvals: Iterable[str] | None, skill_slug: str, raw_licence: Any, modified: bool | None) -> bool:
+    if not skill_slug or not approvals:
+        return False
+    return approval_entry(skill_slug, raw_licence, modified).lower() in set(approvals)
 
 
 def assert_allowed_license(
@@ -243,15 +318,18 @@ def assert_allowed_license(
 ) -> str:
     """Fail closed per product licence rules. Returns the licence label to store.
 
-    ``approved`` = an Admin approved this Skill by id (lifts warn class, never AGPL).
+    ``approved`` = an exact approval entry matched (lifts warn class, never AGPL).
     """
     text = _clean(raw)
     klass, label = classify_license(text, modified=modified)
     slug = (skill_slug or "").strip()
     who = f"Skill '{slug}'" if slug else source
+    entry = approval_entry(slug, text, modified)
     approve_hint = (
-        f"To approve, an Admin adds '{slug or '<skill id>'}' to skills.licence_approvals "
-        "(Administration settings or donna.yaml) and imports again."
+        f'To approve, an Admin adds "{entry}" to skills.licence_approvals '
+        "(Administration settings or donna.yaml) and imports again. The approval covers only "
+        "this Skill id, licence and license_modified value; if any of them changes it must be "
+        "approved again."
     )
     if klass == ALLOWED:
         return label or text
@@ -278,4 +356,6 @@ def assert_allowed_license(
         )
     else:
         msg = f"{who} is licensed {text!r}, which needs the user's yes before import. {approve_hint}"
-    raise LicenseDenied(msg, klass=WARN, spdx=text, skill=slug)
+    exc = LicenseDenied(msg, klass=WARN, spdx=text, skill=slug)
+    exc.approval_entry = entry
+    raise exc

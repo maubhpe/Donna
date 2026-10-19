@@ -18,7 +18,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 | `inference` | OpenAI-compatible `base_url` (empty by default), models, telemetry off, optional `routes` (cw-3 task-class) |
 | `auth` | Session/CSRF secrets, cookie flags, OIDC hook fields |
 | `egress` | `network_mode: private`, `allow_public_endpoints: false`, fail-closed `allowlist` |
-| `skills` | Optional. `licence_approvals`: Skill ids allowed to import despite a licence that needs the user's yes (GPL, changed LGPL, MPL, EPL, SSPL-class, unknown/missing). Default `[]`. Combined with the Admin settings row `skills.licence_approvals`. AGPL is never allowed. |
+| `skills` | Optional. `licence_approvals`: exact approval entries `"<skill id>|<licence>|<license_modified>"` for Skills whose licence needs the user's yes (GPL, changed LGPL, MPL, EPL, SSPL-class incl. BUSL, BSD-4-Clause, proprietary, unknown/missing). `<licence>` is the normalised SPDX expression (`NOASSERTION` if missing); `<license_modified>` is `true`, `false` or `unset`. Example `["my-skill|GPL-3.0-only|unset"]`. If the Skill id, licence or license_modified changes, approve again. Bare Skill ids (old format) approve nothing. Default `[]`. Combined with the Admin settings row `skills.licence_approvals`. AGPL is never allowed. |
 | `sidecar` | Optional. `allowlist` of local binaries for `run_sidecar` (default `[docling]`; **empty list = deny all**). `timeout_sec` optional. No shell string; network off. |
 
 ## Private defaults

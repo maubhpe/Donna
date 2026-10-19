@@ -19,6 +19,7 @@ from donna_skills.license import (
     LicenseDenied,
     assert_allowed_license,
     extract_license_field,
+    is_approved,
     parse_modified_flag,
 )
 
@@ -224,7 +225,8 @@ def validate_import_license(
 ) -> str:
     """Apply the product licence rule to a Skill (licence from Skill or pack manifest).
 
-    ``approvals`` = Skill ids/slugs an Admin approved (lifts the warn class, never AGPL).
+    ``approvals`` = normalised approval keys ``<skill id>|<licence>|<true|false|unset>``
+    (see ``license.normalize_approvals``); lifts the warn class, never AGPL.
     LGPL passes only when the Skill or pack manifest says ``license_modified: false``.
     """
     merged = apply_pack_license(skill, pack_meta)
@@ -233,7 +235,7 @@ def validate_import_license(
     modified = parse_modified_flag(merged.get("meta") or {})
     if modified is None:
         modified = parse_modified_flag(pack_meta or {})
-    approved = bool(slug) and slug.lower() in (approvals or frozenset())
+    approved = is_approved(approvals, slug, merged.get("license"), modified)
     return assert_allowed_license(
         merged.get("license"),
         source=source,

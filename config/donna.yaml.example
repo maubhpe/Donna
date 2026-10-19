@@ -148,10 +148,15 @@ egress:
     - "svc.cluster.local"
 
 # Skill import licences (docs/internal/product-rules.md › Licences).
-# MIT / BSD / Apache-2.0 import with no stop; AGPL is always refused.
-# GPL, MPL, EPL, SSPL-class, unknown/missing SPDX and modified LGPL wait for a yes:
-# list the Skill ids an Admin approved here (or set the Administration settings key
-# skills.licence_approvals). Approval never lifts AGPL. Default: none approved.
+# MIT / Apache-2.0 / BSD (not BSD-4-Clause) / 0BSD / Boost (BSL-1.0) import with no stop;
+# AGPL is always refused. GPL, MPL, EPL, SSPL-class (incl. BUSL Business Source), BSD-4-Clause,
+# proprietary, unknown/missing licence and changed LGPL wait for a yes.
+# Each approval is one exact entry "<skill id>|<licence>|<license_modified>", where
+# <license_modified> is true, false or unset (the Skill's license_modified value). The Admin
+# refusal message shows the entry to copy. If the id, licence or license_modified changes,
+# approve again. Bare Skill ids (old format) approve nothing. Also settable as the
+# Administration settings key skills.licence_approvals (the two lists are combined).
+# Example:  licence_approvals: ["my-skill|GPL-3.0-only|unset"]
 skills:
   licence_approvals: []
 

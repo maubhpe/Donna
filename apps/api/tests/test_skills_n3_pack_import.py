@@ -67,9 +67,11 @@ def test_normalize_spdx_aliases():
     assert normalize_spdx("bsd-3-clause") == "BSD-3-Clause"
     assert normalize_spdx("") is None
     assert normalize_spdx("Proprietary") == ""
-    # product-rules: MIT, BSD (any BSD-n-Clause) and Apache-2.0 need no stop.
+    # product-rules: MIT, BSD and Apache-2.0 need no stop.
     assert {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"} <= ALLOWED_SPDX
-    assert all(x == "MIT" or x.startswith("Apache") or "BSD" in x for x in ALLOWED_SPDX)
+    # PM: Boost (BSL-1.0) and 0BSD pass; BSD-4-Clause needs approval.
+    assert all(x in {"MIT", "BSL-1.0"} or x.startswith("Apache") or "BSD" in x for x in ALLOWED_SPDX)
+    assert {"BSL-1.0", "0BSD"} <= ALLOWED_SPDX and "BSD-4-Clause" not in ALLOWED_SPDX
 
 
 def test_accept_mit_skill_markdown():

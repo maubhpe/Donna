@@ -387,22 +387,34 @@ def _upsert_imported_skill(
 LICENCE_APPROVALS_KEY = "skills.licence_approvals"
 
 
-def licence_approvals(db: Session, config: dict | None) -> frozenset[str]:
-    """Skill ids an Admin approved despite a licence that needs a yes (never AGPL).
-
-    Union of donna.yaml ``skills.licence_approvals`` (list) and the Administration
-    settings row ``skills.licence_approvals`` (JSON list or comma text, written via
-    ``PUT /v1/admin/settings``). Both default empty.
-    """
-    from donna_skills.license import normalize_approvals
-
+def _raw_licence_approvals(db: Session, config: dict | None) -> tuple[object, object]:
     from donna_api.models import SystemSetting
 
     conf_skills = (config or {}).get("skills") or {}
-    from_config = normalize_approvals(conf_skills.get("licence_approvals") if isinstance(conf_skills, dict) else None)
+    from_config = conf_skills.get("licence_approvals") if isinstance(conf_skills, dict) else None
     row = db.get(SystemSetting, LICENCE_APPROVALS_KEY)
-    from_db = normalize_approvals(row.value if row is not None else None)
-    return from_config | from_db
+    return from_config, (row.value if row is not None else None)
+
+
+def licence_approvals(db: Session, config: dict | None) -> frozenset[str]:
+    """Approval keys ``<skill id>|<licence>|<true|false|unset>`` (never lifts AGPL).
+
+    Union of donna.yaml ``skills.licence_approvals`` (list) and the Administration
+    settings row ``skills.licence_approvals`` (JSON list or comma text, written via
+    ``PUT /v1/admin/settings``). Both default empty. Legacy bare Skill ids approve nothing.
+    """
+    from donna_skills.license import normalize_approvals
+
+    from_config, from_db = _raw_licence_approvals(db, config)
+    return normalize_approvals(from_config) | normalize_approvals(from_db)
+
+
+def legacy_licence_approvals(db: Session, config: dict | None) -> frozenset[str]:
+    """Old bare Skill-id entries still listed (they no longer approve anything)."""
+    from donna_skills.license import legacy_approval_entries
+
+    from_config, from_db = _raw_licence_approvals(db, config)
+    return legacy_approval_entries(from_config) | legacy_approval_entries(from_db)
 
 
 @router.post("/skills/import")
@@ -417,8 +429,10 @@ def import_skill(
     Accepts a single SKILL.md, multi-document markdown pack, or folder-like `files`.
     MIT / BSD / Apache-2.0 (and unchanged LGPL with ``license_modified: false``) import.
     AGPL is always refused. GPL, MPL, EPL, SSPL-class, modified/unstated LGPL and
-    unknown or missing SPDX are refused until an Admin approves that Skill id in
-    ``skills.licence_approvals`` (Administration settings or donna.yaml).
+    unknown or missing SPDX are refused until an Admin adds the exact entry
+    ``<skill id>|<licence>|<true|false|unset>`` to ``skills.licence_approvals``
+    (Administration settings or donna.yaml). A changed id, licence or license_modified
+    needs approval again.
     Admins see the licence in the error; Users get plain language only.
     """
     try:
@@ -454,6 +468,11 @@ def import_skill(
     except LicenseDenied as exc:
         # Admin-facing text may name the licence; Users get plain language only.
         detail = str(exc) if actor.has("app_admin") else exc.user_message
+        if actor.has("app_admin") and exc.skill and exc.skill.lower() in legacy_licence_approvals(db, config):
+            detail += (
+                f" The old entry '{exc.skill.lower()}' (Skill id only) no longer approves anything; "
+                "replace it with the entry above."
+            )
         audit(db, actor.id, actor.org_id, f"skill.import.licence_{exc.klass}", "skill")
         db.commit()
         raise HTTPException(status_code=400, detail=detail) from exc
