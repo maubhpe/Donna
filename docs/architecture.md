@@ -161,7 +161,7 @@ Lawyers chat with **Legal Assistant** (default Chat Agent instructions). LA plan
 
 ## Phases on disk
 
-Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Office/PDF read from Matter and Library; produce/fill (Office + PDF AcroForm) → Matter Outputs only (Library never written); Admin Skills / Models / System Tools; **Chat Agent / Worker Agent** name/instructions under **User → Settings** (no Agents admin door); composer chips (see `docs/internal/product-ui.md`); Review Tables; Workflows canvas; Word add-in path; Admin-gated egress off until named.
+Historical labels P0–P3 remain in older notes. Shipped product: local auth + matter vault + cited Legal Assistant chat; Office/PDF read from Matter and Library; produce/fill (Office + PDF AcroForm) → Matter Outputs only (Library never written); Admin Skills / Models / System Tools; **Chat Agent / Worker Agent** name/instructions under **User → Settings** (no Agents admin door); composer chips (see [product rules](internal/product-rules.md)); Review Tables; Workflows canvas; Word add-in path; Admin-gated egress off until named.
 
 ## Constitution tools (A / B)
 

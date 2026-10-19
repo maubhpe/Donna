@@ -14,7 +14,7 @@
   xsi:type="TaskPaneApp">
 
   <Id>a3f1c8e2-4b7d-4e19-9f06-7c2d1b8a4e31</Id>
-  <Version>0.5.0.0</Version>
+  <Version>0.5.1.0</Version>
   <ProviderName>Donna</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Donna"/>
