@@ -12,7 +12,8 @@ Cut: WORKFLOW REPLY WORDING (branch `workflow-reply-wording`). Audience: User.
 
 - **Honest Research line.** A Research stage now says it searched or read the files only when that actually worked: "Searched the Matter Files.", "Read the Matter Files." or "Searched and read the Matter Files." If it only listed them, it says so, for example "Listed 3 Matter Files but didn't search them."
 - **Says what went wrong.** When a step didn't work, the line says so plainly, for example "Couldn't search the Matter Files: it is turned off for this stage." or "Couldn't search: web access is off."
-- **Honest heading.** A workflow run now reads "completed" only when every stage finished. If any stage didn't finish, it reads "finished with problems". This is the same for the **Workflow** chip and **Run** on the Workflows screen.
+- **Honest heading.** A workflow run now reads "completed" only when every stage did what was asked. It reads "finished with problems" if a stage didn't finish, a Skill or Tool you picked was turned off, a line says "Couldn't …", Research only listed the files, or Draft or Produce saved no file. This is the same for the **Workflow** chip and **Run** on the Workflows screen.
+- **Fallback list.** If Donna can't show the usual reply, you see a short list instead, with "— done" or "— didn't finish" after each stage.
 - **Testing note.** This was tested with a stand-in model only; no run on a live model has been verified yet.
 
 ## 0.5.5 (2026-10-19)
