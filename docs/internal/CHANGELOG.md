@@ -6,6 +6,15 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.6 (2026-10-19)
+
+Cut: WORKFLOW REPLY WORDING (branch `workflow-reply-wording`). Audience: User.
+
+- **Honest Research line.** A Research stage now says it searched or read the files only when that actually worked: "Searched the Matter Files.", "Read the Matter Files." or "Searched and read the Matter Files." If it only listed them, it says so, for example "Listed 3 Matter Files but didn't search them."
+- **Says what went wrong.** When a step didn't work, the line says so plainly, for example "Couldn't search the Matter Files: it is turned off for this stage." or "Couldn't search: web access is off."
+- **Honest heading.** A workflow run now reads "completed" only when every stage finished. If any stage didn't finish, it reads "finished with problems". This is the same for the **Workflow** chip and **Run** on the Workflows screen.
+- **Testing note.** This was tested with a stand-in model only; no run on a live model has been verified yet.
+
 ## 0.5.5 (2026-10-19)
 
 Cut: WORKFLOW STAGE INSTRUCTIONS (branch `workflow-stage-run`). Audience: User.
