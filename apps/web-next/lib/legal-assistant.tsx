@@ -10,7 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { api, csrfToken } from "./api";
+import { api } from "./api";
+import { normalizeArtifact } from "./artifacts";
+import { DownloadChips } from "./download-chips";
 import { LibraryChecklist } from "./library-picker";
 import { AssistantMarkdown } from "./markdown";
 import { queryKeys } from "./query";
@@ -18,6 +20,7 @@ import * as Icon from "./icons";
 import { lastOpenMatter, type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ArtifactChip, type ChatEvent, type CitationPin } from "./stream";
 import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
+import { workflowRunMessage, type WorkflowRunResponse } from "./workflow-run";
 import { FillSheet, PreviewSheet, type MatterFileRow } from "./preview-fill";
 import { loadLaFunctionParams, promptActions, type PromptAction } from "./la-function-params";
 
@@ -102,77 +105,6 @@ const WORKER_LABELS: Record<string, string> = {
   chief_of_staff: "Coordinate",
 };
 
-
-function normalizeArtifact(raw: ArtifactChip | null | undefined): ArtifactChip | null {
-  if (!raw || typeof raw !== "object") return null;
-  const id = String(raw.id || raw.output_id || "").trim();
-  const filename = String(raw.filename || "").trim() || "download";
-  let download = String(raw.download_url || raw.url || "").trim();
-  if (!download && id) download = `/v1/outputs/${id}/download`;
-  if (!download) return null;
-  return {
-    id,
-    filename,
-    mime: raw.mime || "",
-    download_url: download,
-    byte_size: raw.byte_size,
-    format: raw.format,
-  };
-}
-
-async function downloadArtifact(art: ArtifactChip) {
-  const href = art.download_url || art.url;
-  if (!href) throw new Error("missing download url");
-  const res = await fetch(href, { credentials: "include", headers: { "X-CSRF-Token": csrfToken() } });
-  const buf = await res.arrayBuffer();
-  if (!res.ok) {
-    const text = new TextDecoder().decode(buf);
-    let detail = res.statusText || "download failed";
-    try {
-      const data = JSON.parse(text) as { detail?: unknown };
-      if (typeof data.detail === "string") detail = data.detail;
-    } catch {
-      if (text.trim()) detail = text.slice(0, 200);
-    }
-    throw new Error(detail);
-  }
-  const cd = res.headers.get("Content-Disposition") || "";
-  const m = /filename="([^"]+)"/i.exec(cd);
-  const filename = m?.[1] || art.filename || "download";
-  const blob = new Blob([buf], { type: art.mime || "application/octet-stream" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-function DownloadChips({ artifacts }: { artifacts?: ArtifactChip[] }) {
-  const chips = (artifacts || []).map(normalizeArtifact).filter(Boolean) as ArtifactChip[];
-  if (!chips.length) return null;
-  return (
-    <div className="chat-downloads" aria-label="Downloads">
-      {chips.map((art, i) => (
-        <button
-          key={`${art.id || art.download_url || art.filename}-${i}`}
-          type="button"
-          className="chat-download-chip"
-          title={`Download ${art.filename}`}
-          onClick={() => {
-            void downloadArtifact(art).catch((err) => {
-              console.error(err);
-            });
-          }}
-        >
-          {art.filename}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function stepLabel(s: PlanStep): string {
   if (s.label?.trim()) return s.label.trim();
@@ -1236,30 +1168,13 @@ export function LegalAssistant({
     setDraft("");
     setMessages((m) => [...m, { id: `local-wf-${Date.now()}`, role: "user", content: text }]);
     try {
-      const r = await api<{
-        run?: { id?: string; status?: string };
-        results?: Array<Record<string, unknown>>;
-        reply?: string;
-      }>(`/workflows/${id}/run`, {
+      const r = await api<WorkflowRunResponse>(`/workflows/${id}/run`, {
         method: "POST",
         // Research may read the Libraries chosen under Use Library (none = Matter Files only).
         body: JSON.stringify({ matter_id: matterId, library_keys: libraryKeys }),
       });
-      const status = r.run?.status || "completed";
-      const results = Array.isArray(r.results) ? r.results : [];
-      // Server reply is plain User language (what each stage did); fallback keeps the old list.
-      const body =
-        (typeof r.reply === "string" && r.reply.trim()) ||
-        [
-          `Workflow **${wf.name}** ${status}.`,
-          "",
-          ...results.map((step, i) => `${i + 1}. ${String(step.name || step.kind || "Stage")} — done`),
-        ].join("\n");
-      // Files Draft / Produce saved to Matter Outputs show as download chips.
-      const artifacts = results
-        .flatMap((step) => (Array.isArray(step.outputs) ? (step.outputs as ArtifactChip[]) : []))
-        .map((a) => normalizeArtifact(a))
-        .filter((a): a is ArtifactChip => Boolean(a));
+      // Plain per-stage reply + download chips (same as the Workflows screen Run).
+      const { content: body, artifacts } = workflowRunMessage(r, wf.name);
       setMessages((m) => [
         ...m,
         { id: `wf-result-${Date.now()}`, role: "assistant", content: body, artifacts },

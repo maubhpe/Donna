@@ -28,6 +28,9 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDeleteTile } from "./confirm-delete-tile";
+import { DownloadChips } from "./download-chips";
+import { AssistantMarkdown } from "./markdown";
+import { workflowRunMessage, type WorkflowRunMessage, type WorkflowRunResponse } from "./workflow-run";
 import { api } from "./api";
 import { queryKeys } from "./query";
 import type { MatterRow } from "./recents";
@@ -481,6 +484,8 @@ function WorkflowCanvasBody({
   const [runPending, setRunPending] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  // Last Run on this screen: same plain per-stage reply + download chips as the Workflow chip.
+  const [runMessage, setRunMessage] = useState<WorkflowRunMessage | null>(null);
   const [seedKey, setSeedKey] = useState(0);
 
   useEffect(() => {
@@ -489,6 +494,7 @@ function WorkflowCanvasBody({
     setDirty(false);
     setError("");
     setNote("");
+    setRunMessage(null);
     setSelectedNodeId("");
     setSeedKey((k) => k + 1);
   }, [detail.id, detail.name, detail.enabled, detail.graph, detail.steps]);
@@ -628,18 +634,14 @@ function WorkflowCanvasBody({
       return;
     }
     setRunPending(true);
+    setRunMessage(null);
     try {
-      const r = await api<{
-        run?: { id?: string; status?: string };
-        results?: unknown[];
-      }>(`/workflows/${detail.id}/run`, {
+      // Matter Files only here (no Library picker on this screen); Use Library lives on the chip.
+      const r = await api<WorkflowRunResponse>(`/workflows/${detail.id}/run`, {
         method: "POST",
         body: JSON.stringify({ matter_id: matterId }),
       });
-      const status = r.run?.status || "completed";
-      const id = r.run?.id ? ` · ${r.run.id}` : "";
-      const n = Array.isArray(r.results) ? r.results.length : 0;
-      setNote(`Run ${status}${id} · ${n} result${n === 1 ? "" : "s"}`);
+      setRunMessage(workflowRunMessage(r, name.trim() || detail.name));
     } catch (err) {
       setError(err instanceof Error ? err.message : "run failed");
     } finally {
@@ -740,6 +742,12 @@ function WorkflowCanvasBody({
       />
       <Err text={error} />
       {note ? <p className="muted">{note}</p> : null}
+      {runMessage ? (
+        <div className="wf-run-reply" role="status" aria-label="Workflow run result">
+          <AssistantMarkdown content={runMessage.content} />
+          <DownloadChips artifacts={runMessage.artifacts} />
+        </div>
+      ) : null}
     </div>
   );
 }

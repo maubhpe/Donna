@@ -453,3 +453,399 @@ def test_plain_text_scrubs_system_jargon() -> None:
     out = ws.plain_text(raw)
     assert not JARGON.search(out), out
     assert "Matter search" in out and "open a web page" in out and "Matter Files" in out
+
+
+# =====================================================================================
+# 0.5.5 T1b — gaps against Done-when 1 (Documenter): Workflows screen Run reply, worker
+# Use Library, no-tool-call replies, Research read-only, partway failures.
+# All built from the workflow the Workflows screen saves (_save_like_screen).
+# =====================================================================================
+
+WEB = REPO / "apps" / "web-next"
+LIB_TEXT = "Governed by the law of New South Wales."
+
+
+def _approve_library(factory) -> None:
+    """A Library item is searchable only once a human approved it onto the shelf."""
+    s = factory()
+    try:
+        s.get(M.LibraryItem, "lib-1").approved_by = "user-1"
+        s.commit()
+    finally:
+        s.close()
+
+
+def _api_run(factory, monkeypatch, wid: str, **body) -> dict:
+    from donna_api.routers import workflows as wf
+
+    s = factory()
+    try:
+        matter = s.get(M.Matter, "matter-1")
+        monkeypatch.setattr(wf, "_get_matter", lambda _db, _actor, _mid: matter)
+        return wf.run_workflow(
+            wid, wf.RunIn(matter_id="matter-1", **body), db=s, actor=_Actor(), config=_config(factory)
+        )
+    finally:
+        s.close()
+
+
+def _worker_run(factory, monkeypatch, wid: str, run_id: str, payload: dict | None = None) -> dict:
+    jobs = importlib.import_module("donna_api.jobs")
+    s = factory()
+    s.add(M.WorkflowRun(id=run_id, workflow_id=wid, matter_id="matter-1", status="queued",
+                        result_json=json.dumps(payload or {"actor_id": "user-1"})))
+    s.commit()
+    s.close()
+    monkeypatch.setattr(jobs, "_session", lambda: factory())
+    return jobs.process_workflow_run(run_id, config=_config(factory))
+
+
+def _line(reply: str, n: int) -> str:
+    return next(x for x in reply.splitlines() if x.startswith(f"{n}. "))
+
+
+def _patch_binds(factory, wid: str, binds: dict[str, dict]) -> None:
+    """Re-save from the screen with extra Tool / Skill picks on some stages."""
+    from donna_api.routers import workflows as wf
+
+    s = factory()
+    try:
+        graph = wf.get_workflow(wid, db=s, actor=_Actor())["workflow"]["graph"]
+        for n in graph["nodes"]:
+            n["data"] = {**n["data"], **binds.get(n["id"], {})}
+        wf.patch_workflow(wid, wf.WorkflowPatch.model_validate({"graph": graph}), db=s, actor=_Actor())
+    finally:
+        s.close()
+
+
+# --- 1. Workflows screen Run shows the same reply + chips as the Workflow chip ------------
+
+
+def _node_eval(script: str) -> dict:
+    """Transpile lib/workflow-run.ts + lib/artifacts.ts (TypeScript in web-next) and run them."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    node = shutil.which("node")
+    ts = WEB / "node_modules" / "typescript"
+    if not node or not ts.exists():
+        pytest.skip("node / typescript not installed for web-next")
+    with tempfile.TemporaryDirectory() as tmp:
+        build = (
+            "const ts=require(process.argv[1]);const fs=require('fs');const p=require('path');"
+            "for (const f of ['workflow-run','artifacts']){"
+            "const src=fs.readFileSync(p.join(process.argv[2],'lib',f+'.ts'),'utf8');"
+            "const out=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}});"
+            "fs.writeFileSync(p.join(process.argv[3],f+'.js'),out.outputText);}"
+        )
+        subprocess.run([node, "-e", build, str(ts), str(WEB), tmp], check=True, capture_output=True)
+        out = subprocess.run(
+            [node, "-e", script], cwd=tmp, check=True, capture_output=True, text=True
+        ).stdout
+    return json.loads(out)
+
+
+def _ui_message(resp: dict, name: str) -> dict:
+    payload = json.dumps(resp, default=str)
+    script = (
+        "const {workflowRunMessage}=require('./workflow-run.js');"
+        f"const r={payload};"
+        f"process.stdout.write(JSON.stringify(workflowRunMessage(r,{json.dumps(name)})));"
+    )
+    return _node_eval(script)
+
+
+def test_screen_run_and_chip_show_same_plain_reply_and_chips(factory, model, net, monkeypatch) -> None:
+    """Item 1: both Run surfaces render the server reply + Matter Output chips; no run id."""
+    wid = _save_like_screen(factory)
+    out = _api_run(factory, monkeypatch, wid)
+    msg = _ui_message(out, "Governing law")
+    assert msg["content"] == out["reply"]
+    assert out["run"]["id"] not in msg["content"]
+    assert "Run completed" not in msg["content"] and "results" not in msg["content"]
+    assert not JARGON.search(msg["content"])
+    assert [a["filename"] for a in msg["artifacts"]] == ["governing-law-advice.md", "governing-law-note.docx"]
+    assert all(a["download_url"].endswith("/download") for a in msg["artifacts"])
+    # Fallback (no server reply) still uses stage names, never kind ids or the run id.
+    fallback = _ui_message({"run": out["run"], "results": [{"kind": "tabular_review"}]}, "Governing law")
+    assert "tabular" not in fallback["content"] and out["run"]["id"] not in fallback["content"]
+    assert "1. Review — done" in fallback["content"]
+
+
+def test_screen_and_chip_share_one_run_renderer_source() -> None:
+    """Item 1 (source check): Workflows screen Run uses the chip's renderer; no Library picker."""
+    pane = (WEB / "lib" / "workflows-pane.tsx").read_text()
+    chip = (WEB / "lib" / "legal-assistant.tsx").read_text()
+    for src in (pane, chip):
+        assert 'from "./workflow-run"' in src and "workflowRunMessage(r," in src
+        assert 'from "./download-chips"' in src and "<DownloadChips artifacts=" in src
+        assert "<AssistantMarkdown content=" in src
+    # Old note with the internal run id + result count is gone.
+    assert "r.run.id" not in pane and "r.run?.id ?" not in pane
+    assert "result${n" not in pane and "Run ${status}" not in pane
+    # No new Library picker on the Workflows screen; it runs on Matter Files only.
+    assert "library-picker" not in pane and "LibraryChecklist" not in pane and "library_keys" not in pane
+    run_block = pane[pane.index("async function onRun()"):pane.index("return (", pane.index("async function onRun()"))]
+    assert "JSON.stringify({ matter_id: matterId })" in run_block
+
+
+# --- 2. Worker carries Use Library choices ------------------------------------------------
+
+
+def test_background_run_carries_use_library_into_research(factory, model, net, monkeypatch) -> None:
+    """Item 2: run queued with library_keys → worker Research reads that Library too."""
+    jobs = importlib.import_module("donna_api.jobs")
+    _approve_library(factory)
+    wid = _save_like_screen(factory)
+    monkeypatch.setattr(jobs, "enqueue_workflow_run", lambda _rid: False)  # no Redis: DB drain
+    queued = _api_run(factory, monkeypatch, wid, library_keys=["precedents"], background=True)
+    assert queued["run"]["status"] == "queued" and queued["results"] == []
+    assert queued["run"]["id"] not in queued["reply"] and not JARGON.search(queued["reply"])
+    assert model.calls == []  # nothing ran in the request
+
+    s = factory()
+    try:
+        row = s.get(M.WorkflowRun, queued["run"]["id"])
+        assert json.loads(row.result_json) == {"actor_id": "user-1", "library_keys": ["precedents"]}
+    finally:
+        s.close()
+    monkeypatch.setattr(jobs, "_session", lambda: factory())
+    out = jobs.process_workflow_run(queued["run"]["id"], config=_config(factory))
+    assert out["ok"] is True, out
+
+    research = model.for_stage("research")
+    system = research[0]["messages"][0]["content"]
+    assert "Precedents" in system or "precedents" in system  # chosen Library named in the prompt
+    tool_msgs = json.dumps([m for m in research[1]["messages"] if m.get("role") == "tool"])
+    assert LIB_TEXT in tool_msgs  # Library text reached Research ...
+    assert CLAUSE in tool_msgs  # ... as well as the Matter File
+    by = {r["kind"]: r for r in out["results"]}
+    assert by["research"]["library_keys"] == ["precedents"]
+    assert by["research"]["status"] == "done"
+    # Library bytes untouched.
+    s = factory()
+    try:
+        assert s.get(M.LibraryItem, "lib-1").body_text == LIB_TEXT
+    finally:
+        s.close()
+
+
+def test_background_run_without_library_reads_matter_files_only(factory, model, net, monkeypatch) -> None:
+    _approve_library(factory)
+    wid = _save_like_screen(factory)
+    out = _worker_run(factory, monkeypatch, wid, "run-nolib")
+    assert out["ok"] is True, out
+    tool_msgs = json.dumps([m for m in model.for_stage("research")[1]["messages"] if m.get("role") == "tool"])
+    assert CLAUSE in tool_msgs and LIB_TEXT not in tool_msgs
+
+
+# --- 3. No tool calls: plain why / what -------------------------------------------------
+
+
+class TextOnlyModel(StubModel):
+    """The local model answers every stage in prose and never calls a tool."""
+
+    def __init__(self, text: dict[str, str]):
+        super().__init__()
+        self.text = text
+
+    def __call__(self, *, messages, tools=None, **_kw):
+        stage = self._stage(messages)
+        self.calls.append({"stage": stage, "messages": list(messages), "tools": []})
+        return {"content": self.text.get(stage, ""), "tool_calls": []}
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_no_tool_calls_say_why_no_file_and_what_research_did(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    stub = TextOnlyModel({"research": "The clause names Victoria.", "draft": "Here is a short note.", "produce": ""})
+    monkeypatch.setattr(llm, "complete_chat_tools", stub)
+    wid = _save_like_screen(factory)
+    out = _api_run(factory, monkeypatch, wid) if path == "api" else _worker_run(factory, monkeypatch, wid, "run-t")
+    reply = out["reply"]
+    assert _line(reply, 2) == (
+        "2. Research — done. It answered without searching the Matter Files: The clause names Victoria. "
+        "Skill “Old Pack” is turned off, so it was not used."
+    )
+    assert ws.NO_FILE_TEXT["no_tools"] in _line(reply, 3)
+    assert "Here is a short note." in _line(reply, 3)
+    assert _line(reply, 5) == "5. Produce — done. " + ws.NO_FILE_TEXT["no_tools"]
+    by = {r["kind"]: r for r in out["results"]}
+    assert by["draft"]["no_file_reason"] == "no_tools" and by["draft"]["tool_calls"] == 0
+    assert not JARGON.search(reply)
+    s = factory()
+    try:
+        assert s.query(M.Output).count() == 0
+    finally:
+        s.close()
+
+
+def test_research_with_no_tools_and_no_text_says_it_found_nothing(factory, net, monkeypatch) -> None:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat_tools", TextOnlyModel({}))
+    wid = _save_like_screen(factory)
+    reply = _api_run(factory, monkeypatch, wid, library_keys=["precedents"])["reply"]
+    assert _line(reply, 2).startswith(
+        "2. Research — done. It did not search the Matter Files or the chosen Libraries, and found nothing to report."
+    )
+
+
+def test_research_searched_but_no_text_says_found_nothing(factory, net, monkeypatch) -> None:
+    from donna_api import llm
+
+    class SearchSilent(StubModel):
+        def __call__(self, *, messages, tools=None, **kw):
+            if self._stage(messages) == "research":
+                self.calls.append({"stage": "research", "messages": list(messages), "tools": []})
+                if not any(m.get("role") == "tool" for m in messages):
+                    return {"content": "", "tool_calls": [{"id": "r1", "name": "vault_search",
+                                                           "arguments": {"query": "zebra"}}]}
+                return {"content": "", "tool_calls": []}
+            return super().__call__(messages=messages, tools=tools, **kw)
+
+    monkeypatch.setattr(llm, "complete_chat_tools", SearchSilent())
+    wid = _save_like_screen(factory)
+    reply = _api_run(factory, monkeypatch, wid)["reply"]
+    assert _line(reply, 2).startswith("2. Research — done. It searched the Matter Files and found nothing to report.")
+
+
+def test_draft_tools_but_no_save_says_model_did_not_try(factory, net, monkeypatch) -> None:
+    from donna_api import llm
+
+    class ReadOnlyDraft(StubModel):
+        def __call__(self, *, messages, tools=None, **kw):
+            if self._stage(messages) == "draft":
+                self.calls.append({"stage": "draft", "messages": list(messages), "tools": []})
+                if not any(m.get("role") == "tool" for m in messages):
+                    return {"content": "", "tool_calls": [{"id": "d1", "name": "list_files", "arguments": {}}]}
+                return {"content": "I read the files.", "tool_calls": []}
+            return super().__call__(messages=messages, tools=tools, **kw)
+
+    monkeypatch.setattr(llm, "complete_chat_tools", ReadOnlyDraft())
+    wid = _save_like_screen(factory)
+    reply = _api_run(factory, monkeypatch, wid)["reply"]
+    assert ws.NO_FILE_TEXT["not_tried"] in _line(reply, 3)
+
+
+# --- 4. Research stays read-only even with a write tool picked ---------------------------
+
+
+class ResearchTriesToWrite(StubModel):
+    def __call__(self, *, messages, tools=None, **kw):
+        if self._stage(messages) == "research":
+            offered = sorted({t["function"]["name"] for t in (tools or [])})
+            self.calls.append({"stage": "research", "messages": [dict(m) for m in messages], "tools": offered})
+            if not any(m.get("role") == "tool" for m in messages):
+                return {"content": "", "tool_calls": [
+                    {"id": "r1", "name": "vault_search", "arguments": {"query": "governing law"}},
+                    {"id": "r2", "name": "write_output", "arguments": {"filename": "research.md", "content": "x"}},
+                    {"id": "r3", "name": "produce_office", "arguments": {
+                        "format": "docx", "filename": "research.docx", "title": "R", "content": "x"}},
+                ]}
+            return {"content": f"Found: “{CLAUSE}”", "tool_calls": []}
+        return super().__call__(messages=messages, tools=tools, **kw)
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_research_stays_read_only_with_write_tool_picked(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    stub = ResearchTriesToWrite()
+    monkeypatch.setattr(llm, "complete_chat_tools", stub)
+    wid = _save_like_screen(factory)
+    _patch_binds(factory, wid, {"n-research": {"tools": ["write_output", "produce_office", "fill_pdf_form"]}})
+    out = _api_run(factory, monkeypatch, wid) if path == "api" else _worker_run(factory, monkeypatch, wid, "run-ro")
+
+    offered = stub.for_stage("research")[0]["tools"]
+    assert not ws.OUTPUT_TOOLS & set(offered), offered
+    system = stub.for_stage("research")[0]["messages"][0]["content"]
+    assert "Tools picked for this stage" not in system  # write picks not advertised
+    by = {r["kind"]: r for r in out["results"]}
+    assert by["research"]["outputs"] == []
+    assert {"write_output", "produce_office"} <= set(by["research"]["tools_refused"])
+    assert ws.READ_ONLY_TEXT in _line(out["reply"], 2)
+    # Only Draft and Produce saved Matter Outputs.
+    s = factory()
+    try:
+        names = sorted(o.filename for o in s.query(M.Output).filter_by(matter_id="matter-1"))
+    finally:
+        s.close()
+    assert names == ["governing-law-advice.md", "governing-law-note.docx"]
+    assert not JARGON.search(out["reply"])
+
+
+def test_research_write_call_refused_even_if_gate_lets_it_through(factory, monkeypatch) -> None:
+    """Belt and braces: the stage's own tool wrapper refuses writes on Research."""
+    from donna_api import llm
+    from donna_harness import loop as hl
+
+    stub = ResearchTriesToWrite()
+    monkeypatch.setattr(llm, "complete_chat_tools", stub)
+    monkeypatch.setattr(hl, "assert_tool_name", lambda name, _slugs: hl.canonical_tool(name))
+    s = factory()
+    try:
+        matter = s.get(M.Matter, "matter-1")
+        row = ws.run_model_stage(
+            s, _config(factory), matter=matter, org_id="org-1", actor=_Actor(), actor_id="user-1",
+            workflow_name="W", step={"kind": "research", "name": "Research"},
+            tools=["write_output"], skills=[], instructions="Find it.", notes=[],
+        )
+        assert row["outputs"] == [] and row["read_only_refused"] is True
+        assert s.query(M.Output).count() == 0
+        tool_msgs = json.dumps([m for m in stub.for_stage("research")[1]["messages"] if m.get("role") == "tool"])
+        assert "Research only reads" in tool_msgs
+    finally:
+        s.close()
+
+
+# --- 5. Partway failure lists files already saved ---------------------------------------
+
+
+class DraftDiesAfterSaving(StubModel):
+    def __call__(self, *, messages, tools=None, **kw):
+        if self._stage(messages) == "draft" and any(m.get("role") == "tool" for m in messages):
+            self.calls.append({"stage": "draft", "messages": list(messages), "tools": []})
+            raise RuntimeError("connection reset by local model")
+        return super().__call__(messages=messages, tools=tools, **kw)
+
+
+@pytest.mark.parametrize("path", ["api", "worker"])
+def test_stage_that_fails_partway_lists_files_it_saved(factory, net, monkeypatch, path) -> None:
+    from donna_api import llm
+
+    monkeypatch.setattr(llm, "complete_chat_tools", DraftDiesAfterSaving())
+    wid = _save_like_screen(factory)
+    out = _api_run(factory, monkeypatch, wid) if path == "api" else _worker_run(factory, monkeypatch, wid, "run-pw")
+    by = {r["kind"]: r for r in out["results"]}
+    assert by["draft"]["status"] == "failed" and by["draft"]["error"] == ws.PARTWAY_TEXT
+    assert [o["filename"] for o in by["draft"]["outputs"]] == ["governing-law-advice.md"]
+    assert _line(out["reply"], 3) == (
+        f"3. Draft — stopped partway. {ws.PARTWAY_TEXT} "
+        "Saved to Matter Outputs before it stopped: governing-law-advice.md."
+    )
+    assert "connection reset" not in out["reply"] and not JARGON.search(out["reply"])
+    # The saved file is a real Matter Output after the run, and later stages heard about it.
+    s = factory()
+    try:
+        assert s.query(M.Output).filter_by(filename="governing-law-advice.md").count() == 1
+    finally:
+        s.close()
+    assert by["produce"]["status"] == "done"
+    if path == "api":
+        msg = _ui_message(out, "Governing law")
+        assert "governing-law-advice.md" in [a["filename"] for a in msg["artifacts"]]
+
+
+def test_model_down_before_any_tool_is_not_run_not_partway(factory, net, monkeypatch) -> None:
+    from donna_api import llm
+
+    def down(**_kw):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(llm, "complete_chat_tools", down)
+    wid = _save_like_screen(factory)
+    reply = _api_run(factory, monkeypatch, wid)["reply"]
+    assert _line(reply, 3) == f"3. Draft — not run. {ws.MODEL_FAILED_TEXT}"

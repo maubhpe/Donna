@@ -14,7 +14,7 @@ from donna_api.models import ReviewTable, Skill, Workflow, WorkflowRun
 from donna_api.review_tables import ReviewSchemaError, parse_schema, run_review_table
 from donna_api.routers.matters import _get_matter
 from donna_api.skills_exec import SkillDenied, assert_skill_runnable
-from donna_api.workflow_stages import MODEL_STAGE_KINDS, run_model_stage, run_reply, stage_note
+from donna_api.workflow_stages import MODEL_STAGE_KINDS, plain_text, run_model_stage, run_reply, stage_note
 from donna_harness.policy import CLOSED_TOOLS, FORBIDDEN_TOOLS, resolve_tool
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
@@ -43,6 +43,9 @@ class RunIn(BaseModel):
     matter_id: str
     # Libraries chosen for this run (Legal Assistant "Use Library"); Research may read them.
     library_keys: list[str] = Field(default_factory=list)
+    # Queue the run for the background worker instead of running it now. The Use Library
+    # choices above travel with the queued run.
+    background: bool = False
 
 
 # Per-stage ad-hoc instructions are stored on the canvas node / step (JSON definition).
@@ -352,6 +355,20 @@ def run_workflow(
     if not w.enabled:
         raise HTTPException(status_code=400, detail="workflow disabled")
     matter = _get_matter(db, actor, body.matter_id)
+    if body.background:
+        from donna_api.jobs import enqueue_workflow_run, queue_workflow_run
+
+        queued = queue_workflow_run(
+            db, w, matter.id, actor_id=actor.id, library_keys=list(body.library_keys or [])
+        )
+        audit(db, actor.id, actor.org_id, "workflow.queue", "workflow", w.id)
+        db.commit()
+        enqueue_workflow_run(queued.id)  # False → the DB drain picks the queued row up
+        return {
+            "run": {"id": queued.id, "status": "queued"},
+            "results": [],
+            "reply": f"Workflow **{plain_text(w.name)}** has started. Each stage will report when it finishes.",
+        }
     try:
         definition = json.loads(w.definition or "{}")
     except json.JSONDecodeError:

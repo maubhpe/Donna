@@ -119,6 +119,8 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
             payload = json.loads(run.result_json or "{}")
         except json.JSONDecodeError:
             payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
         workflow = db.get(Workflow, run.workflow_id)
         if workflow is None:
             run.status = "failed"
@@ -137,7 +139,8 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
             run.result_json = "matter missing"
             db.commit()
             return {"ok": False, "error": "matter missing", "run_id": run_id}
-        library_keys = [str(k) for k in (payload.get("library_keys") or []) if str(k or "").strip()]
+        # Use Library choices made when the run was queued (see queue_workflow_run).
+        library_keys = _payload_library_keys(payload)
         results = execute_workflow_steps(
             db, config, workflow, matter, actor, actor_id=actor_id, library_keys=library_keys
         )
@@ -166,6 +169,45 @@ def process_workflow_run(run_id: str, config: dict | None = None) -> dict[str, A
         db.close()
 
 
+def _payload_library_keys(payload: dict) -> list[str]:
+    from donna_api.library_context import normalize_library_keys
+
+    raw = payload.get("library_keys") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    keys, _ids = normalize_library_keys(
+        str(payload.get("library_key") or ""), library_keys=[str(k) for k in raw if k is not None]
+    )
+    return keys
+
+
+def queue_workflow_run(
+    db: Session,
+    workflow: Workflow,
+    matter_id: str,
+    *,
+    actor_id: str,
+    library_keys: list[str] | None = None,
+) -> WorkflowRun:
+    """Create a queued WorkflowRun that carries who started it and the Use Library choices.
+
+    The worker reads this payload when it claims the run, so background Research reads
+    the chosen Libraries as well as the Matter Files (same as the API run).
+    """
+    from donna_api.library_context import normalize_library_keys
+
+    keys, _ids = normalize_library_keys(library_keys=list(library_keys or []))
+    run = WorkflowRun(
+        workflow_id=workflow.id,
+        matter_id=matter_id,
+        status="queued",
+        result_json=json.dumps({"actor_id": actor_id, "library_keys": keys}),
+    )
+    db.add(run)
+    db.flush()
+    return run
+
+
 def execute_workflow_steps(
     db: Session,
     config: dict,
@@ -186,6 +228,10 @@ def execute_workflow_steps(
     except json.JSONDecodeError:
         definition = {"steps": []}
     steps = sorted(definition.get("steps") or [], key=lambda s: int(s.get("order") or 0))
+    if not steps and isinstance(definition.get("graph"), dict):
+        from donna_api.routers.workflows import _steps_from_graph
+
+        steps = _steps_from_graph(definition.get("graph"))
     results: list[dict] = []
     notes: list[str] = []
     for step in steps:

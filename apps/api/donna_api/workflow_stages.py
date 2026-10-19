@@ -8,8 +8,13 @@ instructions plus the Tool / Skill picked on that stage:
   offered only when an Admin has turned it on (System Tools skill On + connector
   enabled with an endpoint); otherwise it is never advertised and any request for
   it is refused before a network call.
+- Research is read-only: a write tool picked on a Research stage is never offered
+  and any call to one is refused (only Draft and Produce save Matter Outputs).
 - Draft and Produce may also write; files land as Matter Outputs through the
   existing sandbox write lane. Library bytes are never written.
+- The reply says plainly when the model made no tool calls (why no file was saved,
+  or what Research did / that it found nothing), and a stage that stops partway
+  still lists every file it already saved.
 - No model configured → the stage fails in plain words; nothing is invented.
 
 Ingest and Review are not run here (Ingest stays record-only; Review keeps its
@@ -38,6 +43,8 @@ READ_TOOLS = ("list_files", "read_file", "vault_search", "grep_files", "cite")
 WRITE_TOOLS = ("write_output", "produce_office")
 WEB_TOOLS = ("web_search", "fetch_url")
 OUTPUT_TOOLS = frozenset({"write_output", "edit_output", "produce_office", "fill_pdf_form"})
+# Only these stages may save Matter Outputs (Research stays read-only).
+WRITE_STAGE_KINDS = frozenset({"draft", "produce"})
 
 STAGE_BASE_TOOLS: dict[str, tuple[str, ...]] = {
     "research": READ_TOOLS,
@@ -85,6 +92,18 @@ NO_MODEL_TEXT = (
     "Administration → Models."
 )
 MODEL_FAILED_TEXT = "The model could not be reached, so this stage did not run."
+PARTWAY_TEXT = "The model stopped responding partway, so this stage did not finish."
+READ_ONLY_TEXT = (
+    "Research only reads, so it did not save a file. Use a Draft or Produce stage to save one."
+)
+READ_ONLY_REFUSAL = "Research only reads the files; saving is done by a Draft or Produce stage."
+# Why Draft / Produce saved nothing (plain words; keyed by row["no_file_reason"]).
+NO_FILE_TEXT = {
+    "no_tools": "No file was saved because the model only answered in text and did not use any tool.",
+    "not_tried": "No file was saved because the model did not try to save one.",
+    "refused": "No file was saved because saving files is turned off for this stage.",
+    "failed": "No file was saved because saving the file did not work.",
+}
 WEB_OFF_TEXT = "Web access is off, so it used only the Matter Files and chosen Libraries."
 
 # Plain labels for tools when a reply must mention one (never the tool id).
@@ -162,6 +181,9 @@ def stage_tools(
     wanted: list[str] = []
     for t in (*STAGE_BASE_TOOLS.get(kind, READ_TOOLS), *bound_tools):
         canon = resolve_tool(t)
+        if kind not in WRITE_STAGE_KINDS and canon in OUTPUT_TOOLS:
+            # Research is read-only even when a write tool is picked on it.
+            continue
         if canon and canon not in wanted:
             wanted.append(canon)
     if kind == "research":
@@ -351,7 +373,7 @@ def run_model_stage(
 ) -> dict:
     """Run one Research / Draft / Produce stage. Returns a result row (no exceptions)."""
     from donna_api.models import Output
-    from donna_api.sandbox import Sandbox, enabled_slugs
+    from donna_api.sandbox import Sandbox, ToolResult, enabled_slugs
     from donna_harness.loop import LoopState, run_tool_loop
     from donna_shared.egress import EgressDenied
     from donna_shared.inference import InferenceNotConfigured
@@ -361,6 +383,8 @@ def run_model_stage(
     db_slugs = enabled_slugs(db)
     offered, stage_slugs, tools_off = stage_tools(db, org_id, kind, tools, db_slugs)
     skill_rows, skills_refused = _stage_skills(db, actor, config, actor_id, skills)
+    may_write = kind in WRITE_STAGE_KINDS
+    picked_write = [] if may_write else [t for t in (resolve_tool(x) for x in tools) if t in OUTPUT_TOOLS]
     row: dict = {
         "kind": kind,
         "name": step.get("name") or STAGE_LABEL.get(kind, kind),
@@ -377,6 +401,8 @@ def run_model_stage(
         + [{"slug": label, "denied": "turned off"} for label in skills_refused],
         "outputs": [],
         "text": "",
+        "tool_calls": 0,
+        "library_keys": lib_keys,
     }
     messages = build_stage_messages(
         db,
@@ -403,44 +429,80 @@ def run_model_stage(
     )
     before = {o.id for o in db.query(Output.id).filter(Output.matter_id == matter.id)}
     agent = _stage_agent(db, org_id, kind)
+    # Every tool call the loop actually runs: (canonical name, ok).
+    ran: list[tuple[str, bool]] = []
+
+    def invoke_tool(name: str, **kw):
+        canon = resolve_tool(name) or name
+        if not may_write and canon in OUTPUT_TOOLS:
+            # Belt and braces: never offered to Research, and refused if called anyway.
+            ran.append((canon, False))
+            return ToolResult(ok=False, error=READ_ONLY_REFUSAL)
+        res = box.invoke(name, **kw)
+        ok = bool(getattr(res, "ok", True)) if not isinstance(res, dict) else not res.get("error")
+        ran.append((canon, ok))
+        return res
+
+    state = LoopState(messages=messages)
+    failure = ""
     try:
-        state = run_tool_loop(
+        run_tool_loop(
             invoke_llm=_model_caller(db, config, agent),
-            invoke_tool=lambda name, **kw: box.invoke(name, **kw),
-            state=LoopState(messages=messages),
+            invoke_tool=invoke_tool,
+            state=state,
             enabled_slugs=stage_slugs,
             require_approve_writes=False,
         )
     except InferenceNotConfigured:
-        row.update(status="failed", ok=False, error=NO_MODEL_TEXT)
-        return row
+        failure = NO_MODEL_TEXT
     except (EgressDenied, ToolDenied, Exception):
-        row.update(status="failed", ok=False, error=MODEL_FAILED_TEXT)
-        return row
-    db.flush()
+        failure = PARTWAY_TEXT if (ran or state.events) else MODEL_FAILED_TEXT
     for ev in state.events:
         name = str(ev.get("name") or "")
         if ev.get("type") == "tool" and name not in row["tools_used"]:
             row["tools_used"].append(name)
         elif ev.get("type") == "tool_denied" and resolve_tool(name) not in row["tools_refused"]:
             row["tools_refused"].append(resolve_tool(name))
-    new_outputs = (
-        db.query(Output)
-        .filter(Output.matter_id == matter.id)
-        .order_by(Output.created_at)
-        .all()
-    )
+    row["tool_calls"] = sum(1 for ev in state.events if ev.get("type") in {"tool", "tool_denied"})
+    # Files saved by this stage (also when it stopped partway: they are real Matter Outputs).
+    try:
+        db.flush()
+        new_outputs = (
+            db.query(Output)
+            .filter(Output.matter_id == matter.id)
+            .order_by(Output.created_at)
+            .all()
+        )
+    except Exception:
+        new_outputs = []
     for o in new_outputs:
         if o.id in before:
             continue
         row["outputs"].append(
             {"output_id": o.id, "id": o.id, "filename": o.filename, "download_url": f"/v1/outputs/{o.id}/download"}
         )
-    row["text"] = _clean(state.text, 8000)
+    row["text"] = _clean(state.text, 8000) if not failure else ""
     row["web_refused"] = any(t in ADMIN_GATED_TOOLS for t in row["tools_refused"]) or any(
         t in ADMIN_GATED_TOOLS for t in tools_off
     )
     row["bound_tools_off"] = tools_off
+    row["read_only_refused"] = bool(picked_write) or any(
+        t in OUTPUT_TOOLS for t in row["tools_refused"]
+    ) or any(not ok and t in OUTPUT_TOOLS for t, ok in ran)
+    if may_write and not row["outputs"]:
+        tried = [(t, ok) for t, ok in ran if t in OUTPUT_TOOLS]
+        if row["tool_calls"] == 0:
+            reason = "no_tools"
+        elif any(t in OUTPUT_TOOLS for t in row["tools_refused"]):
+            reason = "refused"
+        elif tried:
+            reason = "failed"
+        else:
+            reason = "not_tried"
+        row["no_file_reason"] = reason
+    if failure:
+        row.update(status="failed", ok=False, error=failure)
+        return row
     row.update(status="done", ok=True)
     return row
 
@@ -448,6 +510,11 @@ def run_model_stage(
 def stage_note(row: dict) -> str:
     """What a finished model stage hands to the next stage."""
     if row.get("status") != "done":
+        if row.get("outputs"):
+            return (
+                f"{STAGE_LABEL.get(row.get('kind', ''), 'Stage')} — {row.get('name')} stopped partway. "
+                "Saved Matter Outputs: " + ", ".join(o["filename"] for o in row["outputs"])
+            )
         return ""
     parts = [f"{STAGE_LABEL.get(row.get('kind', ''), 'Stage')} — {row.get('name')}: {row.get('text') or '(no text)'}"]
     if row.get("outputs"):
@@ -465,16 +532,39 @@ def stage_line(i: int, row: dict) -> str:
     kind = str(row.get("kind") or "")
     name = plain_text(str(row.get("name") or KIND_LABEL.get(kind) or "Stage"))
     if kind in MODEL_STAGE_KINDS:
+        saved = [plain_text(str(o.get("filename") or "")) for o in row.get("outputs") or []]
         if row.get("status") != "done":
-            return f"{i}. {name} — not run. {row.get('error') or MODEL_FAILED_TEXT}"
+            error = row.get("error") or MODEL_FAILED_TEXT
+            if saved:
+                return (
+                    f"{i}. {name} — stopped partway. {error} "
+                    f"Saved to Matter Outputs before it stopped: {', '.join(saved)}."
+                )
+            if error == PARTWAY_TEXT:
+                return f"{i}. {name} — stopped partway. {error} No file was saved."
+            return f"{i}. {name} — not run. {error}"
         bits: list[str] = []
         summary = plain_text(_clean(row.get("text"), _MAX_SUMMARY))
-        if summary:
+        if kind == "research":
+            no_tools = not row.get("tools_used")  # nothing actually read
+            libs = " and the chosen Libraries" if row.get("library_keys") else ""
+            not_libs = " or the chosen Libraries" if row.get("library_keys") else ""
+            if no_tools and summary:
+                bits.append(f"It answered without searching the Matter Files{not_libs}: {summary}")
+            elif no_tools:
+                bits.append(f"It did not search the Matter Files{not_libs}, and found nothing to report.")
+            elif summary:
+                bits.append(summary)
+            else:
+                bits.append(f"It searched the Matter Files{libs} and found nothing to report.")
+        elif summary:
             bits.append(summary)
-        if row.get("outputs"):
-            bits.append("Saved to Matter Outputs: " + ", ".join(o["filename"] for o in row["outputs"]) + ".")
-        elif kind in {"draft", "produce"}:
-            bits.append("No file was saved.")
+        if saved:
+            bits.append("Saved to Matter Outputs: " + ", ".join(saved) + ".")
+        elif kind in WRITE_STAGE_KINDS:
+            bits.append(NO_FILE_TEXT.get(str(row.get("no_file_reason") or ""), "No file was saved."))
+        if kind == "research" and row.get("read_only_refused"):
+            bits.append(READ_ONLY_TEXT)
         if row.get("web_refused"):
             bits.append(WEB_OFF_TEXT)
         for label in row.get("skills_refused") or []:

@@ -950,6 +950,14 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   overflow: hidden;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
 }
+/* Workflows screen Run result: same plain reply + download chips as the Workflow chip. */
+.wf-run-reply {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.6rem 0.8rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
 .wf-canvas { width: 100%; height: 100%; }
 /* UC5: actual React Flow root + pane fill shell (not only outer chrome) */
 .wf-canvas-shell .react-flow,
