@@ -99,6 +99,22 @@ def get_bytes(target: StoreTarget, config: dict, object_key: str) -> bytes:
         ) from exc
 
 
+
+def delete_objects(target: StoreTarget, config: dict, object_keys: list[str]) -> int:
+    """Best-effort removal of stored bytes after their DB rows are gone. Returns count removed."""
+    keys = [k for k in object_keys if k]
+    if not keys or not target.endpoint:
+        return 0
+    client = _client(target, config)
+    removed = 0
+    for i in range(0, len(keys), 1000):
+        batch = keys[i : i + 1000]
+        resp = client.delete_objects(
+            Bucket=target.bucket, Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True}
+        )
+        removed += len(batch) - len(resp.get("Errors") or [])
+    return removed
+
 def signed_get(target: StoreTarget, config: dict, object_key: str, seconds: int = 300) -> str:
     try:
         client = _client(target, config)

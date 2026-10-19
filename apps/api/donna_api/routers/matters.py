@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
+from donna_api.deletes import purge_matter, remove_matter_objects
 from donna_api.deps import Actor, get_actor
 from donna_api.journal import list_runs
 from donna_api.models import (
@@ -186,8 +187,9 @@ def delete_matter(matter_id: str, db: Session = Depends(get_db), actor: Actor = 
     m = _get_matter(db, actor, matter_id)
     if not (actor.has("app_admin") or m.owner_id == actor.id):
         raise HTTPException(status_code=403, detail="only owner or app_admin can delete")
-    db.delete(m)
+    keys = purge_matter(db, m)
     db.commit()
+    remove_matter_objects(db, actor.org_id, keys)
     return {"ok": True}
 
 

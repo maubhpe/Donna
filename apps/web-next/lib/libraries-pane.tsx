@@ -10,6 +10,7 @@ import { api } from "./api";
 import { queryKeys } from "./query";
 import type { Pane } from "./panes";
 import { formatBytes, formatTypeSize } from "./file-meta";
+import { ConfirmDeleteTile } from "@/lib/confirm-delete-tile";
 
 type LibraryCollection = {
   id: string;
@@ -63,6 +64,7 @@ export function LibrariesPane({
   const queryClient = useQueryClient();
   const [openKey, setOpenKey] = useState("");
   const [error, setError] = useState("");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -173,12 +175,12 @@ export function LibrariesPane({
   }
 
   async function onDeleteCollection() {
-    if (!open) return;
-    if (!window.confirm(`Delete library "${open.name}" and its items?`)) return;
+    if (!open || !confirmDeleteOpen) return;
     setPending(true);
     setError("");
     try {
       await api(`/libraries/collections/${open.key}`, { method: "DELETE" });
+      setConfirmDeleteOpen(false);
       setOpenKey("");
       clearPendingFiles();
       setUploadTitle("");
@@ -321,10 +323,18 @@ export function LibrariesPane({
           <Button variant="secondary" type="button" disabled={pending} onClick={() => void onSaveCollection()}>
             Modify
           </Button>
-          <Button variant="destructive" type="button" disabled={pending} onClick={() => void onDeleteCollection()}>
+          <Button variant="destructive" type="button" disabled={pending} onClick={() => setConfirmDeleteOpen(true)}>
             Delete library
           </Button>
         </div>
+        {confirmDeleteOpen ? (
+          <ConfirmDeleteTile
+            name={open.name}
+            pending={pending}
+            onConfirm={() => void onDeleteCollection()}
+            onCancel={() => setConfirmDeleteOpen(false)}
+          />
+        ) : null}
         <Err text={displayError} />
         <div className="libraries-files-section">
           <div className="row matters-toolbar">

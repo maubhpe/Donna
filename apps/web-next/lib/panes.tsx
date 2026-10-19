@@ -34,6 +34,7 @@ import { Pencil } from "./icons";
 import { filterMatters, recentsFor, touchRecent, type MatterRow } from "./recents";
 import { MatterCollectionCard } from "./matter/collection-card";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
+import { ConfirmDeleteTile } from "@/lib/confirm-delete-tile";
 
 export type Pane =
   | "home"
@@ -423,27 +424,12 @@ function MattersPane({
       </div>
       <Err text={actionError} />
       {confirmDelete ? (
-        <Card className="matter-confirm border-none shadow-soft" role="alertdialog" aria-label="Confirm delete">
-          <CardContent className="flex flex-col gap-2 p-0 pt-0">
-          <p className="empty-title" style={{ fontSize: "1.05rem" }}>
-            Delete {confirmDelete.title}?
-          </p>
-          <p className="muted">This cannot be undone.</p>
-          <div className="row matters-toolbar">
-            <Button variant="destructive" type="button" disabled={deletePending} onClick={() => void doDelete()}>
-              {deletePending ? "Deleting…" : "Delete"}
-            </Button>
-            <Button
-              variant="secondary"
-              type="button"
-              disabled={deletePending}
-              onClick={() => setConfirmDelete(null)}
-            >
-              Cancel
-            </Button>
-          </div>
-          </CardContent>
-        </Card>
+        <ConfirmDeleteTile
+          name={confirmDelete.title}
+          pending={deletePending}
+          onConfirm={() => void doDelete()}
+          onCancel={() => setConfirmDelete(null)}
+        />
       ) : null}
       {matters.length === 0 ? (
         <div className="empty-state">

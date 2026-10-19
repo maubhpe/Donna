@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from donna_api.audit import audit
 from donna_api.db import get_db
+from donna_api.deletes import purge_collection, remove_library_objects
 from donna_api.deps import Actor, get_actor, settings_dep
 from donna_api.ingest import text_from_bytes
 from donna_api.library_store import persist_library_item_bytes, read_library_item_bytes, store_configured
@@ -227,25 +228,20 @@ def delete_collection(
 ) -> dict:
     _require_lawyer(actor)
     row = _get_org_collection(db, actor, key)
-    items = (
-        db.query(LibraryItem)
-        .filter(LibraryItem.org_id == actor.org_id, LibraryItem.collection_id == row.id)
-        .all()
-    )
-    for it in items:
-        db.delete(it)
-    db.delete(row)
+    row_id = row.id
+    n_items, keys = purge_collection(db, row)
     audit(
         db,
         actor.id,
         actor.org_id,
         "library.collection.delete",
         "library_collection",
-        row.id,
-        detail=f"key={key};items={len(items)}",
+        row_id,
+        detail=f"key={key};items={n_items}",
     )
     db.commit()
-    return {"ok": True, "deleted_key": key, "deleted_items": len(items)}
+    remove_library_objects(db, actor.org_id, keys)
+    return {"ok": True, "deleted_key": key, "deleted_items": n_items}
 
 
 @router.post("/libraries/collections/{key}/files")

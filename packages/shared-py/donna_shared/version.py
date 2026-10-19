@@ -4,4 +4,4 @@ Do not edit by hand. Change docs/internal/VERSION, then run
 `python3 deploy/version_sync.py --write`. `--check` fails on any mismatch.
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
