@@ -30,8 +30,6 @@ node_modules/
 *.tgz
 apps/web/.next/
 apps/web/out/
-apps/web-next/.next/
-apps/web-next/out/
 
 # OS / editors
 .DS_Store

@@ -18,7 +18,7 @@ COPY packages/skills /app/packages/skills
 COPY packages/tools /app/packages/tools
 COPY packages/connectors /app/packages/connectors
 COPY apps/api /app/apps/api
-COPY apps/office /app/apps/office
+COPY apps/web/office /app/apps/web/office
 COPY config/donna.yaml.example /app/config/donna.yaml.example
 
 RUN pip install --no-cache-dir -r /app/apps/api/requirements.txt

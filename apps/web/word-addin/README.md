@@ -17,7 +17,7 @@ There is no Microsoft Graph client. There is no fetch to arbitrary URLs. Graph, 
 2. Render the manifest placeholders from config (no network):
 
    ```bash
-   python3 apps/word-addin/render_manifest.py --config config/donna.yaml
+   python3 apps/web/word-addin/render_manifest.py --config config/donna.yaml
    ```
 
    That writes `manifest.rendered.xml` next to `manifest.xml`. The committed `manifest.xml` keeps `{{app.public_url}}` placeholders on purpose (no hardcoded hosts).

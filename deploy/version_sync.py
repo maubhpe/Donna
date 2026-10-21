@@ -38,12 +38,12 @@ SPOTS: tuple[Spot, ...] = (
     Spot("deploy/compose.yml", rf"(\$\{{APP__IMAGE_TAG:-)({V})(\}})", 3),
     Spot("deploy/update-3-donna.yaml", rf"(\$\{{APP__IMAGE_TAG:-)({V})(\}})", 3),
     Spot("deploy/compose.pull.yml", rf"(:-donna-(?:web|api|worker):)({V})(\}})", 3),
-    Spot("apps/web-next/package.json", rf'(^  "version": ")({V})(")', 1),
-    Spot("apps/web-next/package-lock.json", rf'(^  "version": ")({V})(")', 1),
-    Spot("apps/web-next/package-lock.json", rf'(^      "name": "donna-web-next",\n      "version": ")({V})(")', 1),
+    Spot("apps/web/package.json", rf'(^  "version": ")({V})(")', 1),
+    Spot("apps/web/package-lock.json", rf'(^  "version": ")({V})(")', 1),
+    Spot("apps/web/package-lock.json", rf'(^      "name": "donna-web-next",\n      "version": ")({V})(")', 1),
     Spot("packages/shared-py/donna_shared/version.py", rf'(^__version__ = ")({V})(")', 1),
-    Spot("apps/office/manifest.xml", rf"(<Version>)({V})(</Version>)", 1),
-    Spot("apps/word-addin/manifest.xml", rf"(<Version>)({V}\.0)(</Version>)", 1, four_part=True),
+    Spot("apps/web/office/manifest.xml", rf"(<Version>)({V})(</Version>)", 1),
+    Spot("apps/web/word-addin/manifest.xml", rf"(<Version>)({V}\.0)(</Version>)", 1, four_part=True),
 )
 
 

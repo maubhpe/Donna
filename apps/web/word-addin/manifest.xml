@@ -2,7 +2,7 @@
 <!--
   Donna Word add-in scaffold (P3). Not required for web v1.
   URLs are placeholders from config/donna.yaml — no hardcoded hosts.
-  Substitute {{app.public_url}} (and related) with apps/word-addin/render_manifest.py.
+  Substitute {{app.public_url}} (and related) with apps/web/word-addin/render_manifest.py.
   This add-in talks only to the Donna API (same-origin or config public_url).
   No Microsoft Graph. No public model vendor hosts.
 -->
@@ -14,7 +14,7 @@
   xsi:type="TaskPaneApp">
 
   <Id>a3f1c8e2-4b7d-4e19-9f06-7c2d1b8a4e31</Id>
-  <Version>0.5.8.0</Version>
+  <Version>0.5.9.0</Version>
   <ProviderName>Donna</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Donna"/>

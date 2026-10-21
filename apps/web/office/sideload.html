@@ -11,7 +11,7 @@
     <p class="faint">The add-in talks only to the local Donna API (from config, default loopback). No Graph. No Microsoft 365 cloud calls.</p>
     <ol class="faint">
       <li>Start the Donna API so it listens on the configured bind (default 127.0.0.1) and api_port (default 8080).</li>
-      <li>Download <a href="manifest.xml">/office/manifest.xml</a> (generated from config) or use the static copy in apps/office/manifest.xml.</li>
+      <li>Download <a href="manifest.xml">/office/manifest.xml</a> (generated from config) or use the static copy in apps/web/office/manifest.xml.</li>
       <li>In Word: File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs. Add a local catalog folder that contains the manifest, check Show in Menu, restart Word.</li>
       <li>Insert → My Add-ins → Shared Folder → Donna.</li>
     </ol>

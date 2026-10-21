@@ -36,10 +36,10 @@ _STATIC_NAMES = {
 def _office_dir() -> Path:
     here = Path(__file__).resolve()
     candidates = [
-        here.parents[4] / "apps" / "office",
-        here.parents[3] / "office",
-        Path("/app/apps/office"),
-        Path.cwd() / "apps" / "office",
+        here.parents[4] / "apps" / "web" / "office",
+        here.parents[3] / "web" / "office",
+        Path("/app/apps/web/office"),
+        Path.cwd() / "apps" / "web" / "office",
     ]
     for path in candidates:
         if path.is_dir():
