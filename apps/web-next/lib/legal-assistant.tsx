@@ -20,6 +20,7 @@ import * as Icon from "./icons";
 import { lastOpenMatter, type MatterRow, touchRecent } from "./recents";
 import { streamChat, type ArtifactChip, type ChatEvent, type CitationPin } from "./stream";
 import { WorkerTimeline, itemsFromWorkerEvents } from "./worker-timeline";
+import { chipMenuKey } from "./chip-keys";
 import { workflowRunMessage, type WorkflowRunResponse } from "./workflow-run";
 import { FillSheet, PreviewSheet, type MatterFileRow } from "./preview-fill";
 import { loadLaFunctionParams, promptActions, type PromptAction } from "./la-function-params";
@@ -1581,7 +1582,7 @@ export function LegalAssistant({
       <form className="chat-composer" onSubmit={onSubmit}>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
           <Select
-            key={promptsSelectKey}
+            key={chipMenuKey("prompts", promptsSelectKey)}
             disabled={!canCompose || !matterId}
             onValueChange={(value) => {
               setPromptsSelectKey((k) => k + 1);
@@ -1605,7 +1606,7 @@ export function LegalAssistant({
             </SelectContent>
           </Select>
           <Select
-            key={playbookSelectKey}
+            key={chipMenuKey("playbook", playbookSelectKey)}
             disabled={!canCompose || !matterId || pending}
             onValueChange={(value) => void onPickPlaybook(value)}
           >
@@ -1621,7 +1622,7 @@ export function LegalAssistant({
             </SelectContent>
           </Select>
           <Select
-            key={workflowSelectKey}
+            key={chipMenuKey("workflow", workflowSelectKey)}
             disabled={!canCompose || !matterId || pending}
             onValueChange={(value) => onPickWorkflow(value)}
           >
