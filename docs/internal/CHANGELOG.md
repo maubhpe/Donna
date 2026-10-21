@@ -6,6 +6,13 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.7 (2026-10-21)
+
+Cut: LA-TOPBAR-RESTORE (branch `la-topbar-restore`). Audience: User.
+
+- **Matter picker and New chat are back at the top.** In the Legal Assistant, the **Matter** picker and **New chat** sit in the bar at the top of the pane again, not in the composer.
+- **The composer starts with its chips.** The composer's own row holds the five chips, in this order: **Prompts**, **Playbook**, **Workflow**, **Use Library**, **Fill PDF Form**.
+
 ## 0.5.6 (2026-10-19)
 
 Cut: WORKFLOW REPLY WORDING (branch `workflow-reply-wording`). Audience: User.

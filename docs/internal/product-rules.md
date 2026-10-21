@@ -59,7 +59,7 @@ Visible composer chips, in this order (five chips since 0.5.4, WORKFLOWS UPLIFT,
 4. **Use Library**
 5. **Fill PDF Form**
 
-This is the only place in the repo that lists the chips. Other docs link here. Controls such as the Matter picker, New chat, the model picker, Debug On/Off and (+) upload are composer chrome, not chips.
+This is the only place in the repo that lists the chips. Other docs link here. The Matter picker and New chat belong to the bar at the top of the Legal Assistant pane, not to the composer. The chips are the composer's own row. Controls such as the model picker, Debug On/Off and (+) upload are composer chrome, not chips.
 
 ## Screens
 
