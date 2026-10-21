@@ -19,7 +19,7 @@ x-app-env: &app-env
   PATHS__DATA: ${PATHS__DATA:-/var/lib/donna}
   PATHS__CONFIG: ${PATHS__CONFIG:-/etc/donna}
   PATHS__LOGS: ${PATHS__LOGS:-/var/log/donna}
-  PATHS__SKILLS: ${PATHS__SKILLS:-./skills}
+  PATHS__SKILLS: ${PATHS__SKILLS:-./packages/skills/firm-skills}
   PATHS__TOOLS: ${PATHS__TOOLS:-./packages/tools/donna_tools/packs}
   PATHS__TMP: ${PATHS__TMP:-/var/tmp/donna}
   POSTGRES__HOST: ${POSTGRES__HOST:-postgres}
@@ -78,7 +78,7 @@ x-app-env: &app-env
 
 services:
   web:
-    image: donna-web:${APP__IMAGE_TAG:-0.5.7}
+    image: donna-web:${APP__IMAGE_TAG:-0.5.8}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
@@ -99,7 +99,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: donna-api:${APP__IMAGE_TAG:-0.5.7}
+    image: donna-api:${APP__IMAGE_TAG:-0.5.8}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.api
@@ -131,7 +131,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: donna-worker:${APP__IMAGE_TAG:-0.5.7}
+    image: donna-worker:${APP__IMAGE_TAG:-0.5.8}
     build:
       context: ..
       dockerfile: deploy/Dockerfile.worker

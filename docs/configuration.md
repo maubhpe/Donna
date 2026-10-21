@@ -10,7 +10,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 | Group | Purpose |
 | --- | --- |
 | `app` | Name, bind address, web/api hosts and ports, public URL, log flags, Docker `image_tag` (empty = Donna version; `APP__IMAGE_TAG`) |
-| `paths` | Data, config, logs, skills (firm), tools (System Tool packs), tmp, volume names |
+| `paths` | Data, config, logs, skills (firm), tools (System Tool packs), tmp, volume names. `paths.skills` (env `PATHS__SKILLS`) defaults to `./packages/skills/firm-skills` since 0.5.8; the old default `./skills` (also `skills`, `/app/skills`, or the repo-root `skills` folder written in full) is read as the new folder, so existing installs need no edit; a custom path is used as given. |
 | `postgres` | Host, ports, database, role, password, sslmode |
 | `redis` | Host, ports, db, password, optional `dsn` (in-cluster ARQ queue; never a public Redis) |
 | `s3` | MinIO/S3 endpoint parts, keys, path-style, TLS. **Two lanes on one endpoint today:** Matter vault + Outputs use `bucket` / prefix (`{matter_id}/…` and `{matter_id}/outputs/…`); Library shelf/templates use `library_bucket` / `library_prefix` (empty `library_bucket` → same bucket + Library prefix only). Filled/new Office files never write to the Library lane. |

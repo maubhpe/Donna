@@ -1,7 +1,7 @@
 """System Tool disk packs (Administration → System Tools).
 
 Packs live under ``donna_tools/packs/*/SKILL.md``. Firm Skills stay under
-repo-root ``skills/`` and are loaded via ``donna_skills``.
+``packages/skills/firm-skills/`` and are loaded via ``donna_skills``.
 """
 
 from __future__ import annotations

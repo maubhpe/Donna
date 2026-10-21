@@ -13,10 +13,10 @@ RUN apt-get update \
 
 COPY packages/shared-py /app/packages/shared-py
 COPY packages/harness /app/packages/harness
+# Includes the Firm Skills packs (packages/skills/firm-skills; repo-root skills/ before 0.5.8).
 COPY packages/skills /app/packages/skills
 COPY packages/tools /app/packages/tools
 COPY packages/connectors /app/packages/connectors
-COPY skills /app/skills
 COPY apps/api /app/apps/api
 COPY apps/office /app/apps/office
 COPY config/donna.yaml.example /app/config/donna.yaml.example
