@@ -55,8 +55,7 @@ deploy/compose.override.yml
 .donna-team/
 
 # Tests are never committed (REPO-TIDY 0.5.8): the repo holds finished work only. The suite
-# lives on the team box at /workspace/donna-tests (see README.txt there). Files already
-# tracked stay tracked (packages/shared-py/tests/test_gateway.py); new ones are ignored.
+# lives on the team box at /workspace/donna-tests (see README.txt there).
 /eval/
 **/tests/
 **/__tests__/
