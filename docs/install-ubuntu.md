@@ -74,9 +74,11 @@ npm run build
 npm run start
 ```
 
-`npm run start` runs `next start --hostname 127.0.0.1 --port 3001`, so the
-native web app listens on loopback port 3001 (the port is set in
-`apps/web/package.json`, not by `app.web_port`). It sends `/v1/` requests to
+`npm run start` runs `next start --hostname 127.0.0.1 --port ${PORT:-3000}`,
+so the native web app listens on loopback port `PORT`, default 3000, which
+matches the default `app.web_port`. If you changed `app.web_port`, start it
+with `PORT=<web_port> npm run start`. (`npm run dev` is for development only
+and still uses port 3001.) It sends `/v1/` requests to
 the API at `DONNA_API_ORIGIN`, default `http://127.0.0.1:8080`; this is read
 when you run `npm run build`, so set it before building if your API listens
 elsewhere. Only loopback or private addresses are accepted.
