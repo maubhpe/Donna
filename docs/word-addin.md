@@ -17,7 +17,7 @@ loopback `127.0.0.1:8080`). There are no Microsoft Graph calls, no Microsoft
 
 | Path | Role |
 | --- | --- |
-| `apps/office/manifest.xml` | Static manifest matching the example config loopback |
+| `apps/web/office/manifest.xml` | Static manifest matching the example config loopback |
 | `GET /office/manifest.xml` | Manifest generated from live `app.bind` / `app.api_port` |
 | `GET /office/taskpane.html` | Task pane (served by the API) |
 | `GET /office/config.json` | `{ api_origin }` from config; Graph flags false |
@@ -27,8 +27,8 @@ manifest from the running API rather than the static file.
 
 ## Sideload (trusted catalog)
 
-1. Copy `manifest.xml` into a folder, for example `apps/office/catalog`.
-   `apps/office/sideload.ps1` does that copy.
+1. Copy `manifest.xml` into a folder, for example `apps/web/office/catalog`.
+   `apps/web/office/sideload.ps1` does that copy.
 2. Word → **File** → **Options** → **Trust Center** → **Trust Center
    Settings** → **Trusted Add-in Catalogs**.
 3. Add the catalog folder. Check **Show in Menu**. OK.

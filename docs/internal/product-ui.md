@@ -35,4 +35,4 @@ python -m donna_api
 curl -sS http://127.0.0.1:8080/health
 ```
 
-Next.js UI defaults to loopback (see `apps/web-next`). Native listen defaults to `127.0.0.1` via `app.bind`.
+Next.js UI defaults to loopback (see `apps/web`). Native listen defaults to `127.0.0.1` via `app.bind`.

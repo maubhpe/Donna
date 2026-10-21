@@ -49,7 +49,7 @@ docker compose -f deploy/compose.yml config
 
 ## Open the UI
 
-After a healthy stack, open **http://127.0.0.1:3000** (or `APP__BIND` / `APP__WEB_PORT`). The `web` image is Next.js from `apps/web-next` — no separate Node process on the host.
+After a healthy stack, open **http://127.0.0.1:3000** (or `APP__BIND` / `APP__WEB_PORT`). The `web` image is Next.js from `apps/web` — no separate Node process on the host.
 
 ## LAN publish overlay (optional)
 

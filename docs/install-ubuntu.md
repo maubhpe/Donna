@@ -57,18 +57,32 @@ that is not the native default. Host publish stays `app.bind`.
 
 ```bash
 export DONNA_CONFIG=/etc/donna/donna.yaml
-export PYTHONPATH=packages/shared-py:packages/harness:packages/skills:packages/connectors:apps/api
+export PYTHONPATH=packages/shared-py:packages/harness:packages/skills:packages/tools:packages/connectors:apps/api
 python3 -m donna_api
 
-export PYTHONPATH=packages/shared-py:apps/web
-python3 -m donna_web
-
-export PYTHONPATH=packages/shared-py:packages/harness:packages/skills:packages/connectors:apps/api:apps/worker
+export PYTHONPATH=packages/shared-py:packages/harness:packages/skills:packages/tools:packages/connectors:apps/api:apps/worker
 python3 -m donna_worker
 ```
 
-Systemd unit sketches can wrap those three commands. Ports still come from
-config (`APP__API_PORT`, `APP__WEB_PORT`).
+The web app is the Next.js app in `apps/web`. It needs Node.js (the Docker
+image uses Node 22). Build it once, then start it:
+
+```bash
+cd apps/web
+npm ci
+npm run build
+npm run start
+```
+
+`npm run start` runs `next start --hostname 127.0.0.1 --port 3001`, so the
+native web app listens on loopback port 3001 (the port is set in
+`apps/web/package.json`, not by `app.web_port`). It sends `/v1/` requests to
+the API at `DONNA_API_ORIGIN`, default `http://127.0.0.1:8080`; this is read
+when you run `npm run build`, so set it before building if your API listens
+elsewhere. Only loopback or private addresses are accepted.
+
+Systemd unit sketches can wrap the API, worker and web commands. The API port
+still comes from config (`APP__API_PORT`).
 
 ## Docker-on-Ubuntu
 

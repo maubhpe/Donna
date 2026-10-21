@@ -6,6 +6,15 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.9 (2026-10-21)
+
+Cut: WEB FOLDER (branch `web-folder`). Audience: System Admin.
+
+- **One web folder.** The web app moved from `apps/web-next` to `apps/web`. The Office add-in moved from `apps/office` to `apps/web/office`, and the Word add-in from `apps/word-addin` to `apps/web/word-addin`. The Docker images and Compose files already use the new folders, so a Docker install needs nothing new.
+- **Old Python web screen removed.** The legacy Python web screen (started with `python3 -m donna_web`) is gone. The Next.js app is the only web app.
+- **Starting the web app on a native install.** From `apps/web`, run `npm ci`, then `npm run build`, then `npm run start`. It listens on `127.0.0.1:3001`. See [install-ubuntu.md](../install-ubuntu.md).
+- **Word add-in files.** The static manifest and `sideload.ps1` are now in `apps/web/office`; the sideload catalog folder is `apps/web/office/catalog`.
+
 ## 0.5.8 (2026-10-21)
 
 Cut: REPO-TIDY (branch `repo-tidy`). Audience: System Admin.

@@ -7,5 +7,5 @@ Rules: [`TEAM.md`](TEAM.md) §Standards → Reuse.
 | Name | Purpose | Location |
 |------|---------|----------|
 | System Tools vs Skills packages | System Tool disk packs vs firm Skills loader | `packages/tools/donna_tools/packs/` + `packages/skills/firm-skills/` via `packages/skills` |
-| User file type · size / place labels | Shared human meta for lists + citation place (Debug Off scrub) | `apps/web-next/lib/file-meta.ts` |
+| User file type · size / place labels | Shared human meta for lists + citation place (Debug Off scrub) | `apps/web/lib/file-meta.ts` |
 
