@@ -45,7 +45,7 @@ PYEOF
 ) || exit 1
 
 HOST=${LISTEN% *}
-PORT_N=${LISTEN#* }
+PORT_N=${LISTEN##* }
 
 if [ -x "$WEB/node_modules/.bin/next" ]; then
   NEXT="$WEB/node_modules/.bin/next"
