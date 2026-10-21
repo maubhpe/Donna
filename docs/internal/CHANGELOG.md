@@ -11,6 +11,7 @@ This file is also the cut log: cuts from before numbered versions are listed at 
 Cut: LA-TOPBAR-RESTORE (branch `la-topbar-restore`). Audience: User.
 
 - **Matter picker and New chat are back at the top.** In the Legal Assistant, the **Matter** picker and **New chat** sit in the bar at the top of the pane again, not in the composer.
+- **Quotes must point to a real passage.** A quote now counts as Research reading the files only when it points to a real passage in a Matter File or a Library file. If it doesn't, the Research line says "Couldn't quote a source: the passage wasn't found in the Matter Files." and the heading reads "finished with problems".
 - **The composer starts with its chips.** The composer's own row holds the five chips, in this order: **Prompts**, **Playbook**, **Workflow**, **Use Library**, **Fill PDF Form**.
 
 ## 0.5.6 (2026-10-19)
