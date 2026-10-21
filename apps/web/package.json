@@ -2,11 +2,11 @@
   "name": "donna-web-next",
   "version": "0.5.9",
   "private": true,
-  "description": "Donna App Router UI. Compose builds and serves this image on port 3000; optional local Node uses 3001.",
+  "description": "Donna App Router UI. Compose builds and serves this image on port 3000; local `npm run start` uses PORT (default 3000, the app.web_port default); `npm run dev` uses 3001.",
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3001",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1 --port 3001"
+    "start": "next start --hostname 127.0.0.1 --port ${PORT:-3000}"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.1.14",

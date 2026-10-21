@@ -4,7 +4,7 @@ App Router UI for Donna. After Docker install, open **http://127.0.0.1:3000** (o
 
 ## Optional local Node (contributors)
 
-From this directory, after installing packages: package scripts bind **127.0.0.1:3001** for local `dev` / `start`.
+From this directory, after installing packages: `npm run start` binds **127.0.0.1** on `PORT` (default **3000**, matching `app.web_port`); `npm run dev` binds **127.0.0.1:3001**.
 
 Browser calls same-origin `/v1/`. `next.config.mjs` rewrites that prefix to `DONNA_API_ORIGIN` when allowed:
 
