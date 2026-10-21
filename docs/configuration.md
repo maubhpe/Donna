@@ -32,6 +32,7 @@ Donna has one config file per **instance**. Application code loads `DONNA_CONFIG
 - Compose publishes host ports on `app.bind` (default loopback).
 - Object storage default is local MinIO (`s3.driver: minio`). That is S3-compatible storage, not AWS.
 - Native API/web listen on `app.bind` (default `127.0.0.1`), overlay `APP__BIND` or `DONNA_CONTAINER_BIND`. Native never defaults to `0.0.0.0`.
+- Native web (`apps/web`, `npm run start` → `scripts/start-native.sh`) takes its host from the same `listen_host` as the API and its port from `APP__WEB_PORT`, then `PORT`, then `app.web_port`; it finds `donna.yaml` the API's way (`DONNA_CONFIG`, else `config/donna.yaml` under the repo root). No usable config → `127.0.0.1:3000`, as the API falls back. Needs Python 3 with PyYAML. Docker's `web` image does not use it.
 - Compose sets `DONNA_CONTAINER_BIND=0.0.0.0` inside the container only. Host publish stays `app.bind` / `APP__BIND`.
 
 ## First boot vs Admin UI
