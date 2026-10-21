@@ -79,8 +79,11 @@ the host follows the listen-address order above (`app.bind`), and the port is
 `APP__WEB_PORT`, else `PORT`, else `app.web_port`. With no config it uses
 `127.0.0.1:3000`. It finds `donna.yaml` the API's way, so export
 `DONNA_CONFIG` as in the API commands above (or keep `config/donna.yaml` in
-the repo); if the config is missing or doesn't load, it falls back to the
-defaults without stopping. It needs Python 3 with PyYAML, which the API
+the repo); if the config is missing or incomplete, it falls back to the
+defaults without stopping (an incomplete file, such as one missing a section
+the API requires, is ignored as a whole, including its `app.bind` and
+`app.web_port`). A `donna.yaml` with a YAML syntax error stops start-up with
+an error instead. It needs Python 3 with PyYAML, which the API
 already needs; it prints the address it starts on. (`npm run dev` is for
 development only and still uses port 3001.) It sends `/v1/` requests to
 the API at `DONNA_API_ORIGIN`, default `http://127.0.0.1:8080`; this is read
