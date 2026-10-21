@@ -1325,6 +1325,43 @@ export function LegalAssistant({
 
   return (
     <div className="chat">
+      <div className="chat-matter-bar">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm text-[var(--muted)] shrink-0">Matter</span>
+          <Select
+            value={matterId || undefined}
+            disabled={!ready}
+            onValueChange={(value) => void onMatterChange(value)}
+          >
+            <SelectTrigger
+              id="la-matter-vault"
+              className="h-9 w-[min(16rem,42vw)] max-w-full"
+              aria-label="Matter"
+            >
+              <SelectValue placeholder="Choose a matter" />
+            </SelectTrigger>
+            <SelectContent>
+              {matters.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.title || "Untitled matter"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <span className="chat-matter-bar-spacer" aria-hidden />
+        <Button
+          variant="secondary"
+          size="sm"
+          type="button"
+          disabled={!ready}
+          aria-label="New chat"
+          title="New chat — archive this thread to Assistant History and start fresh (same matter)"
+          onClick={() => newChat()}
+        >
+          New chat
+        </Button>
+      </div>
       <div className="chat-thread" ref={threadRef}>
         {empty ? (
           <div className="chat-empty">
@@ -1542,43 +1579,6 @@ export function LegalAssistant({
       </div>
 
       <form className="chat-composer" onSubmit={onSubmit}>
-        <div className="chat-matter-bar chat-composer-top" role="group" aria-label="Matter and chat">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-sm text-[var(--muted)] shrink-0">Matter</span>
-            <Select
-              value={matterId || undefined}
-              disabled={!ready}
-              onValueChange={(value) => void onMatterChange(value)}
-            >
-              <SelectTrigger
-                id="la-matter-vault"
-                className="h-9 w-[min(16rem,42vw)] max-w-full"
-                aria-label="Matter"
-              >
-                <SelectValue placeholder="Choose a matter" />
-              </SelectTrigger>
-              <SelectContent>
-                {matters.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.title || "Untitled matter"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <span className="chat-matter-bar-spacer" aria-hidden />
-          <Button
-            variant="secondary"
-            size="sm"
-            type="button"
-            disabled={!ready}
-            aria-label="New chat"
-            title="New chat — archive this thread to Assistant History and start fresh (same matter)"
-            onClick={() => newChat()}
-          >
-            New chat
-          </Button>
-        </div>
         <div className="chat-quick chat-quick-inline" role="group" aria-label="Quick actions">
           <Select
             key={promptsSelectKey}

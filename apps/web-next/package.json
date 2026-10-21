@@ -1,6 +1,6 @@
 {
   "name": "donna-web-next",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "private": true,
   "description": "Donna App Router UI. Compose builds and serves this image on port 3000; optional local Node uses 3001.",
   "scripts": {

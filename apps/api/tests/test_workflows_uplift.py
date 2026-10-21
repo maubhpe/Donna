@@ -265,14 +265,34 @@ def test_composer_five_chips_in_order() -> None:
     assert labels == ["Prompts", "Playbook", "Workflow", "Use Library", "Fill PDF Form"]
 
 
-def test_composer_top_row_matter_and_new_chat_above_chips() -> None:
+def test_matter_bar_at_top_of_pane_not_in_composer() -> None:
+    """LA-TOPBAR-RESTORE (0.5.7): Matter picker + New chat back in the pane's top matter bar
+    (as at 477c1a4, before 0.5.4); the composer starts with the five-chip row."""
+    pane = LA.split('    <div className="chat">\n', 1)[1]
+    bar = pane.split('<div className="chat-thread"', 1)[0]
+    assert bar.lstrip().startswith('<div className="chat-matter-bar">')
+    i_matter = bar.index('aria-label="Matter"')
+    i_spacer = bar.index('className="chat-matter-bar-spacer"')
+    i_new = bar.index('aria-label="New chat"')
+    assert i_matter < i_spacer < i_new
+    assert 'id="la-matter-vault"' in bar
+    assert "onValueChange={(value) => void onMatterChange(value)}" in bar
+    assert "onClick={() => newChat()}" in bar
     form = LA.split('<form className="chat-composer"', 1)[1]
-    i_matter = form.index('aria-label="Matter"')
-    i_new = form.index('aria-label="New chat"')
-    i_chips = form.index('aria-label="Quick actions"')
-    assert i_matter < i_new < i_chips
-    head = LA.split('<form className="chat-composer"', 1)[0]
-    assert 'aria-label="New chat"' not in head
+    assert 'aria-label="Matter"' not in form and 'aria-label="New chat"' not in form
+    assert "chat-composer-top" not in LA and "chat-matter-bar" not in form
+    # Chip row is the composer's first row.
+    assert form.split(">", 1)[1].lstrip().startswith('<div className="chat-quick chat-quick-inline"')
+    css = (WEB / "app" / "globals.css").read_text()
+    assert "chat-composer-top" not in css
+    assert ".chat-matter-bar {" in css and ".chat-matter-bar-spacer {" in css
+
+
+def test_workflow_chip_keeps_matter_context() -> None:
+    chip = LA.split('aria-label="Workflow"', 1)[0].rsplit("<Select\n", 1)[1]
+    assert "!matterId" in chip  # disabled until a matter is open
+    run = LA.split("async function runWorkflow(", 1)[1].split("async function onMatterChange(", 1)[0]
+    assert "matter_id: matterId" in run and "if (!matterId)" in run
 
 
 def test_workflow_chip_inserts_prompt_and_runs_only_on_send() -> None:

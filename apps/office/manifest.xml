@@ -6,7 +6,7 @@
   xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
   xsi:type="TaskPaneApp">
   <Id>a3c0d8e1-4b27-4f6a-9c11-7e2d9a0b1c4f</Id>
-  <Version>0.5.6</Version>
+  <Version>0.5.7</Version>
   <ProviderName>Donna</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Donna"/>

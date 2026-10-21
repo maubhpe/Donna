@@ -301,10 +301,6 @@ h2 { font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0; }
   flex: 1 1 auto;
   min-width: 0.5rem;
 }
-/* 0.5.4: Matter picker + New chat sit on the composer's top row; chips on the row below. */
-.chat-composer .chat-composer-top {
-  padding: 0;
-}
 /* Matter control: plain label + SelectTrigger only (no pill card wrapper). */
 .chat-matter-hint { margin: 0; font-size: 0.82rem; }
 .chat-composer {
