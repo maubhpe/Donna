@@ -12,7 +12,7 @@ Cut: WEB FOLDER (branch `web-folder`). Audience: System Admin.
 
 - **One web folder.** The web app moved from `apps/web-next` to `apps/web`. The Office add-in moved from `apps/office` to `apps/web/office`, and the Word add-in from `apps/word-addin` to `apps/web/word-addin`. The Docker images and Compose files already use the new folders, so a Docker install needs nothing new.
 - **Old Python web screen removed.** The legacy Python web screen (started with `python3 -m donna_web`) is gone. The Next.js app is the only web app.
-- **Starting the web app on a native install.** From `apps/web`, run `npm ci`, then `npm run build`, then `npm run start`. It listens on loopback port `PORT`, default 3000, the same as the default `app.web_port`; if you changed `app.web_port`, run `PORT=<web_port> npm run start`. See [install-ubuntu.md](../install-ubuntu.md).
+- **Starting the web app on a native install.** From `apps/web`, run `npm ci`, then `npm run build`, then `npm run start`. It takes its host and port from the same config as the API (`app.bind` and `app.web_port`; `PORT` is also accepted), defaulting to `127.0.0.1:3000`. Export `DONNA_CONFIG` as for the API, and have Python 3 with PyYAML installed (the API already needs it). See [install-ubuntu.md](../install-ubuntu.md).
 - **Word add-in files.** The static manifest and `sideload.ps1` are now in `apps/web/office`; the sideload catalog folder is `apps/web/office/catalog`.
 
 ## 0.5.8 (2026-10-21)

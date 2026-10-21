@@ -50,8 +50,8 @@ Install Postgres, Redis, and a local S3-compatible store (MinIO or equivalent)
 yourself. Point `postgres.*`, `redis.*`, `s3.*`, and `vector.*` at those
 services in `donna.yaml`. Then run production processes (not a dev server).
 
-Native listen address comes from `app.bind` (default loopback), overlay
-`APP__BIND` or `DONNA_CONTAINER_BIND`. Native never defaults to `0.0.0.0`.
+Native listen address comes from `DONNA_CONTAINER_BIND` if set, else
+`APP__BIND`, else `app.bind`, else loopback. Native never defaults to `0.0.0.0`.
 The Docker install sets `DONNA_CONTAINER_BIND=0.0.0.0` inside its containers;
 that is not the native default. Host publish stays `app.bind`.
 
@@ -74,11 +74,15 @@ npm run build
 npm run start
 ```
 
-`npm run start` runs `next start --hostname 127.0.0.1 --port ${PORT:-3000}`,
-so the native web app listens on loopback port `PORT`, default 3000, which
-matches the default `app.web_port`. If you changed `app.web_port`, start it
-with `PORT=<web_port> npm run start`. (`npm run dev` is for development only
-and still uses port 3001.) It sends `/v1/` requests to
+`npm run start` takes its host and port from the same config as the API:
+the host follows the listen-address order above (`app.bind`), and the port is
+`APP__WEB_PORT`, else `PORT`, else `app.web_port`. With no config it uses
+`127.0.0.1:3000`. It finds `donna.yaml` the API's way, so export
+`DONNA_CONFIG` as in the API commands above (or keep `config/donna.yaml` in
+the repo); if the config is missing or doesn't load, it falls back to the
+defaults without stopping. It needs Python 3 with PyYAML, which the API
+already needs; it prints the address it starts on. (`npm run dev` is for
+development only and still uses port 3001.) It sends `/v1/` requests to
 the API at `DONNA_API_ORIGIN`, default `http://127.0.0.1:8080`; this is read
 when you run `npm run build`, so set it before building if your API listens
 elsewhere. Only loopback or private addresses are accepted.
