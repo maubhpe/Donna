@@ -22,6 +22,6 @@ Short index for product install and operations. All paths assume localhost, a pr
 | [architecture.md](architecture.md) | Components and data flow |
 | [api-surfaces.md](api-surfaces.md) | Developer `/v1` notes (relocated from root README) |
 | [word-addin.md](word-addin.md) | Sideload the local Word add-in |
-| [specs/workflows-scaffold.md](specs/workflows-scaffold.md) | Workflows canvas product note |
+| [internal/workflows-scaffold.md](internal/workflows-scaffold.md) | Workflows canvas product note |
 
 Defaults: local S3-compatible store (MinIO). Optional online stays off until enabled.

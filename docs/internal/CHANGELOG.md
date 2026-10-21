@@ -6,6 +6,15 @@ Donna's version number lives in [`VERSION`](VERSION) and has three parts, `a.b.c
 
 This file is also the cut log: cuts from before numbered versions are listed at the bottom under [Earlier cuts](#earlier-cuts-before-040).
 
+## 0.5.8 (2026-10-21)
+
+Cut: REPO-TIDY (branch `repo-tidy`). Audience: System Admin.
+
+- **Firm Skills folder moved.** The Firm Skills packs now live in `packages/skills/firm-skills` instead of the `skills` folder at the top of the repo. The Docker images, Compose file and example config point at the new folder.
+- **Existing installs keep working.** If your config or environment still sets the old `./skills` path (the default before 0.5.8), Donna reads the new folder instead. Any Skill packs you added to the old folder by hand still load after the new folder's packs. A custom path you set yourself is used as given.
+- **Leaner repo.** The test suite and the `eval` folder are no longer in the repo; the team keeps the tests separately. Nothing changes for running Donna.
+- **Docs moved.** The Workflows canvas note moved from `docs/specs` to `docs/internal`.
+
 ## 0.5.7 (2026-10-21)
 
 Cut: LA-TOPBAR-RESTORE (branch `la-topbar-restore`). Audience: User.

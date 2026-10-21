@@ -75,7 +75,7 @@ Path: `docs/internal/skills/` once it exists; otherwise `.donna-team/skills/`.
 4. Keep Donna Apache-2.0; attribute MIT/Apache code you adapt.
 5. Fail-closed and local-first stay the default.
 6. Legal Assistant stays Single; Send is the approval; multi-step work uses Workflows.
-7. When behaviour changes, add or adjust API tests in the same cut.
+7. When behaviour changes, add or adjust API tests in the same cut. Tests live in `/workspace/donna-tests` on the team computer, never in the repo, and are never committed. They must pass before every push. The run command is in `/workspace/donna-tests/README.txt`.
 8. Docker Compose is the main install path and Linux native the second; those are the only two supported installs.
 9. Route work across existing local model endpoints — do not train or fine-tune a legal model in this repo.
 
@@ -134,7 +134,7 @@ For each cut, name the parts the Description introduces or reuses — plain Engl
 **Living catalogs:** [`definitions.md`](definitions.md) (terms and names), [`reuse.md`](reuse.md), [`CHANGELOG.md`](CHANGELOG.md) (cut log with each locked Description).
 
 
-**Packaging (CP-PACK):** System Tool disk packs live under `packages/tools/donna_tools/packs/` (`paths.tools`). Firm Skills stay under repo-root `skills/` (firm-*) and load via `packages/skills` (`donna_skills`, `paths.skills`). Do not mix System Tools into the Skills path. Admin System Tools ≠ Skills ≠ LA Debug.
+**Packaging (CP-PACK):** System Tool disk packs live under `packages/tools/donna_tools/packs/` (`paths.tools`). Firm Skills live under `packages/skills/firm-skills/` (firm-*; repo-root `skills/` before 0.5.8) and load via `packages/skills` (`donna_skills`, `paths.skills`). Do not mix System Tools into the Skills path. Admin System Tools ≠ Skills ≠ LA Debug.
 
 ## Doc ownership
 
@@ -145,7 +145,7 @@ For each cut, name the parts the Description introduces or reuses — plain Engl
 | Product rules and Reviewer checks | `docs/internal/product-rules.md` | Documenter, on the rule CoS locked with the user |
 | System Admin (host/deploy) | `docs/install-*.md` | Documenter |
 | Developer / architect | `docs/architecture.md`, `docs/api-surfaces.md`, `docs/configuration.md` | Developer, in the same ticket that changes the wiring |
-| UX spec | `docs/specs/` | Researcher MODE B only when asked |
+| UX spec | `docs/internal/` | Researcher MODE B only when asked |
 | Team process | this file, `.donna-team/` | CoS |
 | Standards catalogs | `docs/internal/definitions.md`, `reuse.md` | Documenter |
 | Docs index and archive | `docs/README.md`, `docs/archive/` | Documenter |
